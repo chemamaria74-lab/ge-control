@@ -833,7 +833,6 @@ def _pdf_pemex_fl_fields(text: str) -> dict[str, Any]:
     customer = _regex_first(r"(?:^|\n)\s*CLIENTE[^\S\n]*\n\s*([^\n]+)", text)
     customer_block = _regex_first(r"(?:^|\n)\s*CLIENTE[^\S\n]*\n(.*?)R\.\s*F\.\s*C\.", text, re.S)
     receiver_cp = _regex_first(r"\bC\.?\s*P\.?\s*(\d{5})\b", customer_block)
-    weight = _to_float(_regex_first(r"EQUIVALENCIA EN TONELADAS\s+([\d,]+(?:\.\d+)?)\b", text)) * 1000
 
     return {
         "emisor_nombre": "PETROLEOS MEXICANOS",
@@ -849,9 +848,9 @@ def _pdf_pemex_fl_fields(text: str) -> dict[str, Any]:
         "total": total,
         "importe_carga": total or subtotal,
         "valor_mercancia": total or subtotal,
-        "peso_kg": weight,
-        "kilos": weight,
-        "peso_kg_detectado_explicito": bool(weight),
+        "peso_kg": 0,
+        "kilos": 0,
+        "peso_kg_detectado_explicito": False,
         **({"cliente_nombre": customer, "receptor_nombre": customer, "destino_sugerido": customer} if customer else {}),
         **({"cp_receptor": receiver_cp} if receiver_cp else {}),
     }
@@ -1077,6 +1076,14 @@ def _detect_pdf_document(content: bytes) -> dict[str, Any]:
         "uso_cfdi": uso_cfdi,
     }
     detected.update(_pdf_pemex_fl_fields(upper))
+    toneladas = _regex_first(
+        r"\b(?:EQUIVALENCIA\s+EN\s+TONELADAS\s*:?\s*|TONELADAS\s*:\s*)"
+        r"(\d+(?:\.\d+)?)\s+(?=DENSIDAD\b)",
+        upper,
+    )
+    if toneladas and _to_float(toneladas) > 0:
+        kilos_declarados = round(_to_float(toneladas) * 1000, 3)
+        detected.update(peso_kg=kilos_declarados, kilos=kilos_declarados, peso_kg_detectado_explicito=True)
     if (
         detected["factor_kg_l"]
         and detected["cantidad_litros"] > 1000
