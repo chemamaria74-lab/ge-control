@@ -695,7 +695,8 @@ async def login_global_view(request: Request):
       <a class="back" href="/choice">Cambiar módulo</a>
     </section>
   </main>
-  <script src="/static/js/session_timeout.js?v=inactivity-fix-20260901"></script>
+  <script src="/static/js/remember_session.js?v=20261128"></script>
+  <script src="/static/js/session_timeout.js?v=transport-remember-20261128"></script>
   <script>
     const LOGIN_NEXT = '__NEXT__';
     document.getElementById('loginForm').addEventListener('submit', async (event) => {
@@ -1062,7 +1063,7 @@ def _render_transporte_v2_login(kind: str, title: str, subtitle: str, next_param
     <section class="card">
       <h1>__TITLE__</h1>
       <p class="muted">__SUBTITLE__</p>
-      <form id="loginForm">
+      <form id="loginForm" __REMEMBER_SCOPE__>
         <label for="username">Usuario</label>
         <input id="username" name="username" autocomplete="username" required>
         <label for="password">Contraseña</label>
@@ -1074,7 +1075,8 @@ def _render_transporte_v2_login(kind: str, title: str, subtitle: str, next_param
       <a class="back" href="/transporte-v2/roles">Cambiar acceso</a>
     </section>
   </main>
-  <script src="/static/js/session_timeout.js?v=inactivity-fix-20260901"></script>
+  <script src="/static/js/remember_session.js?v=20261128"></script>
+  <script src="/static/js/session_timeout.js?v=transport-remember-20261128"></script>
   <script>
     const LOGIN_NEXT = '__NEXT__';
     const IS_OPERATOR = __OPERATOR__;
@@ -1153,8 +1155,10 @@ def _render_transporte_v2_login(kind: str, title: str, subtitle: str, next_param
           });
           const data = await response.json().catch(() => ({}));
           if (!response.ok || data.ok === false) throw new Error(data.detail || data.message || 'Acceso operador inválido.');
-          localStorage.setItem('trv2_operator_token', data.token || payload.token || payload.pin);
+          if (!data.token) throw new Error('La respuesta no incluyó token de sesión.');
+          localStorage.setItem('trv2_operator_token', data.token);
           localStorage.setItem('trv2_operator_profile', JSON.stringify(data.operator || {}));
+          window.GESessionTimeout?.markLogin();
           window.location.href = LOGIN_NEXT;
         } catch (err) {
           message.textContent = err.message || 'No se pudo validar el acceso operador.';
@@ -1213,6 +1217,7 @@ def _render_transporte_v2_login(kind: str, title: str, subtitle: str, next_param
         .replace("__SUBTITLE__", subtitle)
         .replace("__NEXT__", next_js)
         .replace("__OPERATOR__", operator_mode)
+        .replace("__REMEMBER_SCOPE__", 'data-remember-key="ge_remember_transport_operator"' if kind == "operador" else "")
     )
     return HTMLResponse(content=_inject_legal_branding(html))
 
