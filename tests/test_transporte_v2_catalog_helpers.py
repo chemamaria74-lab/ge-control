@@ -303,7 +303,7 @@ def test_transport_admin_mobile_shell_and_module_scoped_logout_contract():
     assert "if (path.startsWith('/transporte-v2'))" in timeout
     assert "async function sessionIsInvalid()" in timeout
     assert "await sessionIsInvalid()" in timeout
-    assert "inactivity-fix-20260901" in (root / "templates/transporte_v2.html").read_text(encoding="utf-8")
+    assert "/static/js/session_timeout.js?v=" in (root / "templates/transporte_v2.html").read_text(encoding="utf-8")
 
 
 def test_catalog_bootstrap_validates_once_and_expands_routes_without_extra_queries(monkeypatch):
@@ -540,8 +540,12 @@ Folio Fiscal: 1D047DD8-73C6-4A19-8F39-0BC8C250EF99
     assert result["detected"]["peso_kg_estimado"] is False
 
 
-def test_pdf_document_analysis_reads_pemex_fl_layout(monkeypatch):
-    text = """FACTURA NÚMERO: FOLIO FL 123456
+@pytest.mark.parametrize("weight_line, expected_kg", [
+    ("EQUIVALENCIA EN TONELADAS 18.977 DENSIDAD 525.380", 18977),
+    ("TONELADAS: 18.610 DENSIDAD: 516.750", 18610),
+])
+def test_pdf_document_analysis_reads_pemex_fl_layout(monkeypatch, weight_line, expected_kg):
+    text = f"""FACTURA NÚMERO: FOLIO FL 123456
 R.F.C.: PME380607P35
 FECHA Y HORA DE CERTIFICACIÓN:
 20.11.2026 01:31:23
@@ -555,7 +559,7 @@ Fecha de documento Lugar de expedición
 TOTAL PRODUCTO 36,120.52 Litros Gas Licuado LP 240,035.90
 IVA Tasa 0.160000 38,405.74
 ( IMPORTE EN LETRA 64 /100 M.N ) 278,441.64
-EQUIVALENCIA EN TONELADAS 18.977 DENSIDAD 525.380
+{weight_line}
 """
     monkeypatch.setattr(transporte_v2, "_extract_pdf_text", lambda _: (text, []))
     detected = transporte_v2._detect_document_metadata(b"%PDF", "carga.pdf", "application/pdf")["detected"]
@@ -565,7 +569,9 @@ EQUIVALENCIA EN TONELADAS 18.977 DENSIDAD 525.380
     assert detected["fecha_certificacion"] == "20/11/2026 01:31:23"
     assert detected["receptor_nombre"] == "CLIENTE DE PRUEBA"
     assert detected["cp_receptor"] == "99300"
-    assert detected["kilos"] == 18977
+    assert detected["kilos"] == expected_kg
+    assert detected["peso_kg_detectado_explicito"] is True
+    assert detected["peso_kg_estimado"] is False
     assert (detected["subtotal"], detected["iva"], detected["importe_carga"]) == (240035.90, 38405.74, 278441.64)
 
 

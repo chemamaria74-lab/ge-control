@@ -311,8 +311,8 @@ def test_expense_pages_enforce_the_shared_two_hour_session_policy():
     assert "token.split('.').length !== 3" in timeout
     assert "withFreshQueryToken" in timeout
     assert "if (path.startsWith('/conciliacion/gas-lp'))" in timeout
-    assert "if (path.startsWith('/transporte-v2/operador'))" in timeout
-    assert "noTimeout: true" in timeout
+    assert "path.startsWith('/transporte-v2/operador')" in timeout
+    assert "ge_remember_transport_operator" in timeout
 
 
 def test_change_space_clears_session_and_returns_directly_to_login():
