@@ -1,10 +1,12 @@
 (function () {
   // Dos horas sin actividad, o hasta 24 horas cuando el usuario eligió mantener
   // la sesión en su dispositivo. El backend sigue siendo la autoridad.
-  const REMEMBER_SESSION_KEY = 'ge_remember_session';
-  const TIMEOUT_MS = localStorage.getItem(REMEMBER_SESSION_KEY) === 'true'
-    ? 24 * 60 * 60 * 1000
-    : 2 * 60 * 60 * 1000;
+  function inactivityTimeout() {
+    const key = portal().operator ? 'ge_remember_transport_operator' : 'ge_remember_session';
+    return localStorage.getItem(key) === 'true'
+      ? 24 * 60 * 60 * 1000
+      : 2 * 60 * 60 * 1000;
+  }
   const LAST_ACTIVITY_PREFIX = 'ge_session_last_activity:';
   const SESSION_EXPIRED_REASON = 'session_expired';
   const REFRESH_LOCK_NAME = 'ge-session-refresh';
@@ -35,10 +37,10 @@
         : '/login/control-administrativo?portal=gastos',
       renewable: true,
     };
-    if (path.startsWith('/transporte-v2/operador')) return {
+    if (path.startsWith('/transporte-v2/operador') || path === '/transporte-v2/login-operador') return {
       tokenKeys: ['trv2_operator_token'],
       login: '/transporte-v2/login-operador?next=/transporte-v2/operador',
-      noTimeout: true,
+      operator: true,
     };
     if (path.startsWith('/transporte-v2')) return {
       tokenKeys: ['sat_token', 'zc_token'],
@@ -94,10 +96,18 @@
     const token = activeToken();
     let hash = 0;
     for (let i = 0; i < token.length; i += 1) hash = ((hash << 5) - hash + token.charCodeAt(i)) | 0;
-    return `${LAST_ACTIVITY_PREFIX}${location.pathname.split('/').slice(0, 3).join('/')}:${hash}`;
+    const scope = portal().operator ? '/transporte-v2/operador' : location.pathname.split('/').slice(0, 3).join('/');
+    return `${LAST_ACTIVITY_PREFIX}${scope}:${hash}`;
   }
 
   function clearStoredSession() {
+    if (portal().operator) {
+      localStorage.removeItem(sessionKey());
+      localStorage.removeItem('trv2_operator_token');
+      localStorage.removeItem('trv2_operator_profile');
+      localStorage.removeItem('ge_remember_transport_operator');
+      return;
+    }
     const isolatedFleetManager = (location.pathname.startsWith('/gas-lp/flotilla') || location.pathname.startsWith('/gas-lp/gerentes'))
       && (sessionStorage.getItem('ge_flotilla_auth_mode') === 'internal' || Boolean(sessionStorage.getItem('ge_flotilla_identity')));
     if (!isolatedFleetManager) AUTH_KEYS.forEach(key => localStorage.removeItem(key));
@@ -145,17 +155,16 @@
 
   function lastActivity() { return Number(localStorage.getItem(sessionKey()) || 0) || 0; }
   function isExpired(now = Date.now()) {
-    if (portal().noTimeout) return false;
     const token = activeToken();
     const last = lastActivity();
     // La caducidad corta del JWT no equivale a dos horas de inactividad: el
     // refresh token puede renovarlo. Esto importa cuando Safari suspende los
     // temporizadores de una pestaña en segundo plano y se vuelve a ella después.
-    return Boolean(token) && last > 0 && now - last >= TIMEOUT_MS;
+    return Boolean(token) && last > 0 && now - last >= inactivityTimeout();
   }
 
   function markActivity(force = false) {
-    if (portal().noTimeout || !activeToken()) return;
+    if (!activeToken()) return;
     const now = Date.now();
     if (!force && now - lastWrite < 15000) return;
     lastWrite = now;
@@ -177,7 +186,6 @@
   }
 
   function enforce() {
-    if (portal().noTimeout) return false;
     if (!activeToken()) return false;
     if (!lastActivity()) { markActivity(true); return false; }
     if (isExpired()) { logoutExpired(); return true; }
@@ -194,7 +202,8 @@
   }
 
   window.GESessionTimeout = {
-    timeoutMs: TIMEOUT_MS, clear: clearStoredSession, enforce,
+    get timeoutMs() { return inactivityTimeout(); },
+    clear: clearStoredSession, enforce,
     markLogin: () => markActivity(true), markActivity: () => markActivity(true),
     expire: logoutExpired,
   };
@@ -363,7 +372,7 @@
         response = await nativeFetch(requestInput, requestInit);
       }
     }
-    if (response.status === 401 && activeToken() && !portal().noTimeout) {
+    if (response.status === 401 && activeToken() && !portal().operator) {
       if (isAuthValidationRequest(input) || await sessionIsInvalid()) logoutExpired();
     }
     return response;
