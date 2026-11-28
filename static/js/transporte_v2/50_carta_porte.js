@@ -276,18 +276,19 @@ function trv2RenderStampedCartaPorteList(filter = 'hoy', items = []) {
     const cartaPorte = [item.serie || 'T', item.folio].filter(Boolean).join('-');
     return `
       <tr class="${cancelled ? 'trv2-cp-cancelled-row' : ''}">
-        <td>${trv2Esc(fecha)}</td>
-        <td><strong>${trv2Esc(cartaPorte || 'Sin folio')}</strong></td>
-        <td>${trv2Esc(origen)}</td>
-        <td>${trv2Esc(destino)}</td>
-        <td>${trv2Esc(producto)}</td>
-        <td>${trv2Esc(litros)} L</td>
-        <td>${trv2Esc(peso)} kg</td>
-        <td>${trv2Esc(vehiculo)}</td>
-        <td>${trv2Esc(operador)}</td>
-        <td><code title="${trv2Esc(uuid)}">${trv2Esc(uuid)}</code>${cancelled ? '<span class="trv2-cp-status trv2-cp-status-cancelled">Cancelada</span>' : ''}${cancelError ? '<span class="trv2-cp-status trv2-cp-status-warning">Error cancelación</span>' : ''}</td>
+        <td data-label="${firstColumn}">${trv2Esc(fecha)}</td>
+        <td data-label="Folio"><strong>${trv2Esc(cartaPorte || 'Sin folio')}</strong></td>
+        <td data-label="Origen">${trv2Esc(origen)}</td>
+        <td data-label="Destino">${trv2Esc(destino)}</td>
+        <td data-label="Producto">${trv2Esc(producto)}</td>
+        <td data-label="Litros">${trv2Esc(litros)} L</td>
+        <td data-label="Peso">${trv2Esc(peso)} kg</td>
+        <td data-label="Vehículo">${trv2Esc(vehiculo)}</td>
+        <td data-label="Operador">${trv2Esc(operador)}</td>
+        <td data-label="UUID"><code title="${trv2Esc(uuid)}">${trv2Esc(uuid)}</code>${cancelled ? '<span class="trv2-cp-status trv2-cp-status-cancelled">Cancelada</span>' : ''}${cancelError ? '<span class="trv2-cp-status trv2-cp-status-warning">Error cancelación</span>' : ''}</td>
         <td class="trv2-doc-actions">
           <button class="trv2-mini-btn trv2-mini-btn-primary" type="button" onclick="trv2DownloadCartaPorteFile(${Number(item.viaje_id || 0)}, 'pdf')"><i class="fa-solid fa-file-pdf"></i> PDF</button>
+          <button class="trv2-mini-btn trv2-cp-share" type="button" onclick="trv2DownloadCartaPorteFile(${Number(item.viaje_id || 0)}, 'pdf', {share: true})"><i class="fa-solid fa-share-nodes"></i> Compartir PDF</button>
           <button class="trv2-mini-btn" type="button" onclick="trv2DownloadCartaPorteFile(${Number(item.viaje_id || 0)}, 'xml')"><i class="fa-solid fa-file-code"></i> XML</button>
           ${cancelled ? '' : `<button class="trv2-mini-btn trv2-mini-btn-danger" type="button" onclick="trv2CancelCartaPorte(${Number(item.viaje_id || 0)})"><i class="fa-solid fa-ban"></i> Cancelar</button>`}
         </td>
@@ -368,7 +369,7 @@ async function trv2CancelCartaPorte(viajeId) {
   }
 }
 
-async function trv2DownloadCartaPorteFile(viajeId, type = 'pdf') {
+async function trv2DownloadCartaPorteFile(viajeId, type = 'pdf', {share = false} = {}) {
   const id = Number(viajeId || 0);
   if (!id) {
     trv2Toast('No se encontró el viaje de la Carta Porte.', 'error');
@@ -391,6 +392,17 @@ async function trv2DownloadCartaPorteFile(viajeId, type = 'pdf') {
     const disposition = response.headers.get('Content-Disposition') || '';
     const match = disposition.match(/filename="?([^";]+)"?/i);
     const filename = match?.[1] || `carta_porte_${id}.${isPdf ? 'pdf' : 'xml'}`;
+    if (share && isPdf && typeof navigator.share === 'function' && typeof File === 'function') {
+      const file = new File([blob], filename, {type: 'application/pdf'});
+      if (navigator.canShare?.({files: [file]})) {
+        try {
+          await navigator.share({files: [file]});
+          return;
+        } catch (error) {
+          if (error.name === 'AbortError') return;
+        }
+      }
+    }
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -399,7 +411,9 @@ async function trv2DownloadCartaPorteFile(viajeId, type = 'pdf') {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
-    trv2Toast(`${isPdf ? 'PDF' : 'XML'} Carta Porte descargado.`, 'success');
+    trv2Toast(share
+      ? 'PDF descargado. Ábrelo desde Descargas y usa Compartir para enviarlo.'
+      : `${isPdf ? 'PDF' : 'XML'} Carta Porte descargado.`, 'success');
   } catch (err) {
     trv2Toast(err.message || 'No se pudo descargar Carta Porte.', 'error');
   }
