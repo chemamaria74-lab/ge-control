@@ -14,6 +14,7 @@ import hashlib
 import logging
 import base64
 import json
+import re
 from typing import Optional, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Depends, Request
@@ -340,12 +341,20 @@ def obtener_seccion_usuario(user_id: str, access_token: Optional[str] = None) ->
 
 # ── Validación de token (Supabase JWT) ───────────────────────────────────────
 
+_JWT_ACCESS_TOKEN_FORMAT = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
+
+
+def _has_access_token_format(token: Optional[str]) -> bool:
+    # Solo descarta valores que no pueden ser JWT firmados. Supabase autentica el resto.
+    return bool(token and _JWT_ACCESS_TOKEN_FORMAT.fullmatch(token))
+
+
 def verify_token(token: str) -> Optional[str]:
     """
     Valida un JWT de Supabase y devuelve el user_id si es válido.
     Usa el cliente de sistema (la validación JWT no requiere RLS).
     """
-    if not token:
+    if not _has_access_token_format(token):
         return None
     try:
         result = get_supabase().auth.get_user(token)
@@ -403,7 +412,7 @@ def require_admin(authorization: str = Header(default="")) -> str:
     Crea un cliente fresco para no contaminar el singleton.
     """
     token = _extract_bearer(authorization)
-    if not token:
+    if not _has_access_token_format(token):
         raise HTTPException(status_code=401, detail="No autenticado.")
     try:
         # Usar cliente fresco para la verificación de admin
@@ -623,7 +632,7 @@ async def refresh(request: Request, authorization: str = Header(default="")):
 @router.get("/auth/me")
 async def me(authorization: str = Header(default="")):
     token = _extract_bearer(authorization)
-    if not token:
+    if not _has_access_token_format(token):
         raise HTTPException(status_code=401, detail="No autenticado.")
     try:
         result = get_supabase().auth.get_user(token)
