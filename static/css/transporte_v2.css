@@ -556,3 +556,27 @@ tbody tr:last-child td{border-bottom:0}
   .trv2-form-cv.trv2-report-permit-form,.trv2-form-cv.trv2-quarterly-period-form{grid-template-columns:1fr}
   .trv2-quarterly-period-form .trv2-form-actions,.trv2-quarterly-period-form .trv2-btn{width:100%}
 }
+
+.trv2-cp-share{display:none}
+@media(max-width:720px){
+  .trv2-cp-workflow-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-inline:0;overflow:visible}
+  .trv2-cp-workflow-tabs .trv2-subtab{display:flex;justify-content:center;align-items:center;gap:5px;min-width:0;min-height:44px;padding:8px 4px;font-size:13px}
+  .trv2-cp-workflow-tabs .trv2-subtab>i{display:none}
+  .trv2-cp-workflow-panel,.trv2-cp-workflow-panel .trv2-form label{min-width:0}
+  .trv2-cp-workflow-panel .trv2-form input,.trv2-cp-workflow-panel .trv2-form select{box-sizing:border-box;width:100%;max-width:100%;min-width:0;min-inline-size:0;min-height:44px}
+  .trv2-cp-workflow-panel input[type="datetime-local"]::-webkit-date-and-time-value{text-align:left;min-width:0}
+  #trv2-cp-stamped-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #trv2-cp-stamped-actions[hidden]{display:none}
+  #trv2-cp-stamped-actions label{grid-column:1/-1;min-width:0}
+  .trv2-cp-history-wrap{overflow:visible;border:0}
+  .trv2-cp-history-table,.trv2-cp-history-table tbody{display:block;min-width:0;background:transparent}
+  .trv2-cp-history-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .trv2-cp-history-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px;padding:12px;border:1px solid var(--trv2-line);border-radius:10px;background:#fff}
+  .trv2-cp-history-table td{display:block;min-width:0;padding:0;border:0;white-space:normal;overflow-wrap:anywhere}
+  .trv2-cp-history-table td[data-label]::before{content:attr(data-label);display:block;margin-bottom:3px;color:var(--trv2-muted);font-size:11px}
+  .trv2-cp-history-table td[data-label="UUID"],.trv2-cp-history-table .trv2-doc-actions{grid-column:1/-1}
+  .trv2-cp-history-table code{max-width:100%;white-space:normal}
+  .trv2-cp-history-table .trv2-doc-actions{display:flex;flex-wrap:wrap;gap:6px}
+  .trv2-cp-history-table .trv2-doc-actions button{min-height:44px}
+  .trv2-cp-history-table .trv2-cp-share{display:inline-flex}
+}
