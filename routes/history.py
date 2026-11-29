@@ -107,15 +107,6 @@ async def remove_receipts(periodo: str, payload: RemoveReceiptsPayload,
         raise HTTPException(409, "No se pudieron quitar las entradas. Actualiza el reporte y verifica que el mes esté abierto.")
 
 
-class InventoryAdjustmentPayload(BaseModel):
-    facility_id: int = Field(gt=0)
-    fecha: str = Field(min_length=10, max_length=10)
-    inventario_teorico: float
-    inventario_fisico: float = Field(ge=0)
-    status: str
-    motivo: str = Field(min_length=3, max_length=500)
-
-
 class DeliveryOriginPayload(BaseModel):
     facility_id: int = Field(gt=0)
     uuid: str = Field(default="", max_length=80)
@@ -703,7 +694,6 @@ async def inventory_control(
     from routes.internal_users_mod.core import (
         GAS_LP_FACTURAS_LIST_SELECT, GAS_LP_LIST_LIMIT_MAX,
         _gas_lp_company_facturas_rows,
-        _gas_lp_inventory_adjustments,
         _gas_lp_inventory_movements,
     )
     admin = get_supabase_admin()
@@ -726,7 +716,6 @@ async def inventory_control(
         visibility_log=False,
     )
     movements = _gas_lp_inventory_movements(admin, inventory_user, periodo)
-    adjustments = _gas_lp_inventory_adjustments(admin, inventory_user, periodo)
     stations = []
     for facility in facilities:
         station_id = _safe_int(facility.get("id"))
@@ -752,7 +741,7 @@ async def inventory_control(
             })
             continue
         initial = float(initial_state["value"])
-        ledger = build_station_ledger(facility=facility, invoices=invoices, movements=movements, adjustments=adjustments, initial_inventory=initial)
+        ledger = build_station_ledger(facility=facility, invoices=invoices, movements=movements, initial_inventory=initial)
         stations.append({
             "facility": facility,
             "ledger": {
@@ -767,51 +756,6 @@ async def inventory_control(
             },
         })
     return JSONResponse(content={"periodo": periodo, "stations": stations})
-
-
-@router.post("/history/inventory-adjustments")
-async def save_inventory_adjustment(
-    payload: InventoryAdjustmentPayload,
-    authorization: str = Header(default=""),
-    x_perfil_id: str = Header(default=""),
-):
-    """Acepta o rechaza en Administración una comparación física diaria."""
-    uid, token = _auth(authorization)
-    _deny_assistant_reports(uid, token)
-    perfil_id = _require_perfil(uid, token, x_perfil_id)
-    scope = resolve_profile_scope(uid, "gas_lp", perfil_id, access_token=token)
-    data_user_id = scope.get("data_user_id") or scope.get("owner_user_id") or uid
-    if payload.status not in {"accepted", "rejected"}:
-        raise HTTPException(400, "El estado debe ser accepted o rejected.")
-    try:
-        datetime.strptime(payload.fecha, "%Y-%m-%d")
-    except ValueError:
-        raise HTTPException(400, "La fecha de conciliación no es válida.")
-    facilities = get_facilities(data_user_id, "gas_lp", perfil_id=perfil_id)
-    if not any(int(item.get("id") or 0) == payload.facility_id for item in facilities):
-        raise HTTPException(404, "La instalación no pertenece a la empresa seleccionada.")
-    admin = get_supabase_admin()
-    profile_rows = admin.table("perfiles_empresa").select("tenant_id").eq("id", perfil_id).limit(1).execute().data or []
-    difference = round(float(payload.inventario_fisico) - float(payload.inventario_teorico), 4)
-    row = {
-        "user_id": data_user_id,
-        "tenant_id": profile_rows[0].get("tenant_id") if profile_rows else None,
-        "perfil_id": perfil_id,
-        "facility_id": payload.facility_id,
-        "fecha": payload.fecha,
-        "inventario_teorico": round(float(payload.inventario_teorico), 4),
-        "inventario_fisico": round(float(payload.inventario_fisico), 4),
-        "diferencia_litros": difference,
-        "motivo": payload.motivo.strip(),
-        "status": payload.status,
-        "approved_by": uid,
-        "approved_at": datetime.now(timezone.utc).isoformat(),
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-    }
-    saved = admin.table("gas_lp_inventory_adjustments").upsert(
-        row, on_conflict="user_id,perfil_id,facility_id,fecha"
-    ).execute().data or [row]
-    return JSONResponse(content={"ok": True, "adjustment": saved[0]})
 
 
 def _daily_sat_context(uid: str, token: str, perfil_id: int, facility_id: int, fecha: str) -> dict:
@@ -830,7 +774,6 @@ def _daily_sat_context(uid: str, token: str, perfil_id: int, facility_id: int, f
     from routes.internal_users_mod.core import (
         GAS_LP_FACTURAS_LIST_SELECT, GAS_LP_LIST_LIMIT_MAX,
         _gas_lp_company_facturas_rows,
-        _gas_lp_inventory_adjustments,
         _gas_lp_inventory_movements,
     )
     admin = get_supabase_admin()
@@ -857,12 +800,10 @@ def _daily_sat_context(uid: str, token: str, perfil_id: int, facility_id: int, f
         visibility_log=False,
     )
     movements = _gas_lp_inventory_movements(admin, inventory_user, periodo)
-    adjustments = _gas_lp_inventory_adjustments(admin, inventory_user, periodo)
     ledger = build_station_ledger(
         facility=facility,
         invoices=invoices,
         movements=movements,
-        adjustments=adjustments,
         initial_inventory=float(initial_state["value"]),
     )
     matching = next((day for day in ledger.get("days") or [] if day.get("fecha") == fecha), None)

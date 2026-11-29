@@ -32,7 +32,6 @@ from routes.internal_users_mod.core import (
     GAS_LP_FACTURAS_LIST_SELECT, GAS_LP_LIST_LIMIT_MAX,
     _gas_lp_admin_facilities, _gas_lp_cfdi_timezone,
     _gas_lp_company_facturas_rows,
-    _gas_lp_inventory_adjustments,
     _gas_lp_inventory_movements,
 )
 from services.flotilla_portal_auth import (
@@ -332,7 +331,6 @@ def manager_inventory(
         company_fallback=True, visibility_log=False,
     )
     movements = _gas_lp_inventory_movements(sb, user, month)
-    adjustments = _gas_lp_inventory_adjustments(sb, user, month)
     stations = []
     for facility in facilities:
         initial_state = resolve_initial_inventory(user, month, int(facility.get("id")))
@@ -345,11 +343,15 @@ def manager_inventory(
             })
             continue
         initial = float(initial_state["value"])
-        ledger = build_station_ledger(facility=facility, invoices=rows, movements=movements, adjustments=adjustments, initial_inventory=initial)
+        ledger = build_station_ledger(facility=facility, invoices=rows, movements=movements, initial_inventory=initial)
         stations.append({
             "id": facility.get("id"), "name": facility.get("nombre") or "Estación",
             "inventory": ledger["current_inventory"], "capacity": ledger["capacity"],
-            "available": ledger["available_to_transfer"], "alerts": ledger["alerts"],
+            "available": min(
+                ledger["available_to_transfer"],
+                max(0, ledger["capacity"] - max(0, ledger["current_inventory"])),
+            ),
+            "alerts": ledger["alerts"],
             "days": ledger["days"], "initial_pending": False,
             "initial_inventory": initial, "initial_source": initial_state.get("source"),
         })
