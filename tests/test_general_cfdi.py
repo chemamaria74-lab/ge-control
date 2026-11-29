@@ -260,6 +260,22 @@ def test_two_units_at_219_with_iva_included_total_exactly_438():
     assert payload["Total"] == "438.00"
 
 
+def test_starter_kit_preserves_captured_price_with_iva_included():
+    concepts = [
+        {
+            "clave_prod_serv": "47132102", "cantidad": quantity, "clave_unidad": "XKI",
+            "descripcion": label, "valor_unitario": price,
+            "iva_tasa": "0.16", "iva_incluido": True,
+        }
+        for label, quantity, price in [
+            ("Otro concepto", 1, 958), ("Bolas", 2, 199),
+            ("Envío", 2, 50), ("Starter Kit", 1, 389),
+        ]
+    ]
+    assert build_general_cfdi(base(conceptos=concepts[-1:]))["Total"] == "389.00"
+    assert build_general_cfdi(base(conceptos=concepts))["Total"] == "1845.00"
+
+
 def test_global_invoice_adds_sat_information_global():
     payload = build_general_cfdi(base(
         informacion_global_periodicidad="04",

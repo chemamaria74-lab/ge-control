@@ -211,7 +211,8 @@ def test_manual_invoice_uses_cfdi_cent_rounding_and_allows_period_description():
     discount_calculation = SOURCE.split("function invoiceDiscountAmounts", 1)[1].split("function calculateTotals", 1)[0]
     assert "unitBase=c.includeIva&&rate?price/(1+rate):price" in discount_calculation
     assert "taxableBase=roundMoney(Math.max(0,row.base-calculation.discounts[index]))" in calculation
-    assert "vat=roundMoney(taxableBase*row.rate)" in calculation
+    assert "row.includesIva&&row.rate&&!calculation.discount" in calculation
+    assert "roundMoney(row.gross-row.base):roundMoney(taxableBase*row.rate)" in calculation
     assert "roundMoney(base*isrRate)" in calculation
     assert "roundMoney(base*ivaRetentionRate)" in calculation
     assert 'data-field="description"' in SOURCE
