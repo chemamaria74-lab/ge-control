@@ -64,6 +64,8 @@
       if($('directionDownloads')) $('directionDownloads').hidden=internal;
       if($('zonePdfDownload')) $('zonePdfDownload').hidden=internal;
       if(!internal){
+        document.querySelector('[data-manager-tab="expenses"]')?.remove();
+        $('managerExpensesPanel')?.remove();
         $('fleetPortalTitle').textContent='Supervisión · Flotilla';
         $('fleetWorkspaceTitle').textContent='Supervisión de Flotilla';
         $('fleetWorkspaceDescription').textContent='Control integral de todas las zonas, unidades y choferes del cliente.';
@@ -622,14 +624,14 @@
     const inventory=name==='inventory',expenses=name==='expenses';
     $('managerGpsPanel').hidden=name!=='gps';
     $('managerInventoryPanel').hidden=!inventory;
-    $('managerExpensesPanel').hidden=!expenses;
+    const expensesPanel=$('managerExpensesPanel');
+    if(expensesPanel) expensesPanel.hidden=!expenses;
     document.querySelectorAll('[data-manager-tab]').forEach(button=>{
       const active=button.dataset.managerTab===name;
       button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active));
     });
     if(inventory&&!state.inventoryData){const host=$('managerInventoryResults');host.className='empty';host.textContent='Selecciona el mes y presiona “Consultar”.';}
     if(inventory&&state.identity?.identity_type==='official') loadInventoryCompanies();
-    if(expenses&&state.identity?.identity_type==='official') loadExpenseCompanies();
   }
 
   function loadExpenseCompanies(){
@@ -680,7 +682,7 @@
   function renderManagerInventory(){
     const stations=state.inventoryData?.stations||[],host=$('managerInventoryResults');
     if(!stations.length){host.className='empty';host.textContent='No se encontraron estaciones de inventario para la zona asignada.';return;}
-    host.className='';host.innerHTML=stations.map(station=>{const inventory=Number(station.inventory||0),capacity=Number(station.capacity||0),level=capacity>0?Math.max(0,Math.min(inventory/capacity*100,100)):0,warning=inventory<0||(capacity>0&&inventory>capacity*1.03),tone=warning?'#991b1b':'#166534',soft=warning?'#fef2f2':'#effaf3',status=warning?'Requiere revisión':'Dentro de rango';return `<article class="inventory-station"><div class="inventory-station-head"><h3>${esc(station.name)}</h3><span class="inventory-status-pill" style="background:${soft};color:${tone}">${status}</span></div>${state.inventoryView==='physical'?inventoryPhysicalTable(station):`<div class="inventory-station-body"><div class="inventory-level-card"><small>Inventario teórico</small><strong>${inventoryLiters(inventory)}</strong><span>${inventoryPercent(inventory,capacity)} de capacidad</span><div class="inventory-capacity-track"><i style="width:${level}%;background:${tone}"></i></div><div class="inventory-message" style="color:${tone}">${warning?'Revisa los movimientos o lecturas capturadas.':'Nivel operativo esperado.'}</div><div class="inventory-mini-stats"><div class="inventory-stat"><small>Capacidad</small><strong>${inventoryLiters(capacity)}</strong></div><div class="inventory-stat"><small>Puedes recibir</small><strong>${inventoryLiters(station.available)}</strong></div></div></div><div class="inventory-chart-wrap"><div class="inventory-chart-title"><span>Movimiento diario</span><span>Últimos 14 días con datos</span></div>${inventoryChart(station.days)}</div></div>`}</article>`;}).join('');
+    host.className='';host.innerHTML=stations.map(station=>{const inventory=Number(station.inventory||0),capacity=Number(station.capacity||0),level=capacity>0?Math.max(0,Math.min(inventory/capacity*100,100)):0,overCapacity=capacity>0&&inventory>capacity,warning=inventory<0||overCapacity,tone=warning?'#991b1b':'#166534',soft=warning?'#fef2f2':'#effaf3',status=overCapacity?'Sobre capacidad':warning?'Requiere revisión':'Dentro de rango';return `<article class="inventory-station"><div class="inventory-station-head"><h3>${esc(station.name)}</h3><span class="inventory-status-pill" style="background:${soft};color:${tone}">${status}</span></div>${state.inventoryView==='physical'?inventoryPhysicalTable(station):`<div class="inventory-station-body"><div class="inventory-level-card"><small>Inventario teórico</small><strong>${inventoryLiters(inventory)}</strong><span>${inventoryPercent(inventory,capacity)} de capacidad</span><div class="inventory-capacity-track"><i style="width:${level}%;background:${tone}"></i></div><div class="inventory-message" style="color:${tone}">${overCapacity?`Exceso teórico de ${inventoryLiters(inventory-capacity)}. Revisa los movimientos o lecturas.`:warning?'Revisa los movimientos o lecturas capturadas.':'Nivel operativo esperado.'}</div><div class="inventory-mini-stats"><div class="inventory-stat"><small>Capacidad</small><strong>${inventoryLiters(capacity)}</strong></div><div class="inventory-stat"><small>Puedes recibir</small><strong>${inventoryLiters(station.available)}</strong></div></div></div><div class="inventory-chart-wrap"><div class="inventory-chart-title"><span>Movimiento diario</span><span>Últimos 14 días con datos</span></div>${inventoryChart(station.days)}</div></div>`}</article>`;}).join('');
   }
   async function loadInventoryCompanies(selectId='inventoryCompany', buttonId='loadManagerInventory', hostId='managerInventoryResults'){
     const field=$(`${selectId}Field`), select=$(selectId);
