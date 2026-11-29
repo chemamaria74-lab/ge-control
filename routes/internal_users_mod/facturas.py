@@ -383,7 +383,6 @@ async def gas_lp_internal_station_inventory(token: str, mes: str | None = None, 
         raise _safe_internal_error("gas_lp_station_inventory", exc)
     stations = []
     movements = _gas_lp_inventory_movements(sb, user, month)
-    adjustments = _gas_lp_inventory_adjustments(sb, user, month)
     for facility in _gas_lp_admin_facilities(user):
         initial_state = _gas_lp_resolve_initial_inventory(inventory_user, month, int(facility.get("id")))
         initial = initial_state["value"]
@@ -402,7 +401,7 @@ async def gas_lp_internal_station_inventory(token: str, mes: str | None = None, 
                 "inventario_pendiente": True,
             })
             continue
-        ledger = build_station_ledger(facility=facility, invoices=rows, movements=movements, adjustments=adjustments, initial_inventory=initial)
+        ledger = build_station_ledger(facility=facility, invoices=rows, movements=movements, initial_inventory=initial)
         stations.append({
             "id": facility.get("id"), "nombre": facility.get("nombre") or "Estación",
             "inventario": ledger["current_inventory"], "capacidad": ledger["capacity"],

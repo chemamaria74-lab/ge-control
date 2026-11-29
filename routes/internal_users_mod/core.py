@@ -2900,8 +2900,7 @@ def _gas_lp_transfer_inventory_check(sb, user: dict, destino: dict, litros) -> d
             company_fallback=True, visibility_log=False,
         )
         movements = _gas_lp_inventory_movements(sb, user, month)
-        adjustments = _gas_lp_inventory_adjustments(sb, user, month)
-        ledger = build_station_ledger(facility=destino, invoices=rows, movements=movements, adjustments=adjustments, initial_inventory=initial)
+        ledger = build_station_ledger(facility=destino, invoices=rows, movements=movements, initial_inventory=initial)
     except Exception as exc:
         logger.warning("gas_lp_transfer_inventory_check_failed facility=%s err=%s", facility_id, exc)
         return {"ok": True, "code": "gas_lp_inventory_unavailable", "available": None}
@@ -2946,26 +2945,6 @@ def _gas_lp_inventory_movements(sb, user: dict, month: str) -> list[dict]:
         )
     except Exception as exc:
         logger.warning("gas_lp_inventory_movements_failed perfil=%s month=%s err=%s", perfil_id, month, exc)
-        return []
-
-
-def _gas_lp_inventory_adjustments(sb, user: dict, month: str) -> list[dict]:
-    owner_user_id = user.get("owner_user_id") or user.get("id")
-    perfil_id = _safe_int_id(user.get("perfil_id"))
-    if not owner_user_id or not perfil_id:
-        return []
-    try:
-        return (
-            sb.table("gas_lp_inventory_adjustments")
-            .select("id,facility_id,fecha,inventario_teorico,inventario_fisico,diferencia_litros,motivo,status,approved_at")
-            .eq("user_id", owner_user_id)
-            .eq("perfil_id", perfil_id)
-            .gte("fecha", f"{month}-01")
-            .lt("fecha", f"{_gas_lp_next_month(month)}-01")
-            .execute().data or []
-        )
-    except Exception as exc:
-        logger.warning("gas_lp_inventory_adjustments_failed perfil=%s month=%s err=%s", perfil_id, month, exc)
         return []
 
 
