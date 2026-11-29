@@ -263,11 +263,28 @@ def _inventory_scope_words(value: Any) -> set[str]:
     return {word for word in re.findall(r"[a-z0-9]+", normalized) if len(word) > 2 and word not in ignored}
 
 
+@router.get("/flotilla/inventory/companies")
+def inventory_companies(
+    authorization: str = Header(default=""),
+    x_flotilla_access: str = Header(default="", alias="X-Flotilla-Access"),
+):
+    ctx = _context(authorization, x_flotilla_access)
+    if ctx.get("identity_type") != "official":
+        raise HTTPException(403, "La empresa está asignada a tu cuenta.")
+    rows = (
+        get_supabase_admin().table("perfiles_empresa").select("id,nombre,rfc")
+        .eq("tenant_id", ctx["tenant_id"]).eq("activo", True)
+        .order("nombre").execute().data or []
+    )
+    return {"items": rows}
+
+
 @router.get("/flotilla/inventory")
 def manager_inventory(
     month: str = Query(default=""), group_id: int | None = Query(default=None),
     authorization: str = Header(default=""),
     x_flotilla_access: str = Header(default="", alias="X-Flotilla-Access"),
+    perfil_id: int | None = None,
 ):
     """Inventario operativo de estaciones para las pestañas del Portal de Gerentes."""
     ctx = _context(authorization, x_flotilla_access)
@@ -276,6 +293,10 @@ def manager_inventory(
     if not re.fullmatch(r"\d{4}-\d{2}", month):
         raise HTTPException(400, "Mes inválido.")
     profile_id = ctx.get("perfil_id")
+    if perfil_id is not None:
+        if ctx.get("identity_type") != "official" and perfil_id != profile_id:
+            raise HTTPException(403, "La empresa solicitada no está asignada a este usuario.")
+        profile_id = perfil_id
     if not profile_id:
         raise HTTPException(422, "Selecciona una empresa para consultar su inventario.")
     sb = get_supabase_admin()
@@ -340,10 +361,22 @@ def manager_office_expenses(
     start_date: date | None = Query(default=None), end_date: date | None = Query(default=None),
     group_id: int | None = Query(default=None), authorization: str = Header(default=""),
     x_flotilla_access: str = Header(default="", alias="X-Flotilla-Access"),
+    perfil_id: int | None = None,
 ):
     """Gastos administrativos capturados en GE Control, separados de Motive."""
     ctx = _context(authorization, x_flotilla_access)
     _require_group_access(ctx, group_id)
+    if perfil_id is not None:
+        if ctx.get("identity_type") != "official":
+            raise HTTPException(403, "La empresa está asignada a tu cuenta.")
+        profile = (
+            get_supabase_admin().table("perfiles_empresa").select("id")
+            .eq("tenant_id", ctx["tenant_id"]).eq("id", perfil_id)
+            .eq("activo", True).limit(1).execute().data or []
+        )
+        if not profile:
+            raise HTTPException(403, "La empresa no está activa en este cliente.")
+        ctx = {**ctx, "perfil_id": perfil_id}
     start, end = _dates(start_date, end_date)
     data = _report_rows(ctx, start, end, group_id)
     rows = [
