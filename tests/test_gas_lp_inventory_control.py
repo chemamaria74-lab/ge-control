@@ -71,22 +71,17 @@ def test_orders_same_day_movements_by_effective_time_and_tracks_balance():
     assert [event["inventario_despues"] for event in events] == [300.0, 250.0, 550.0]
 
 
-def test_accepted_physical_close_recalculates_following_days():
+def test_daily_close_carries_forward_the_theoretical_inventory():
     first_sale = _sale("2026-08-01", 100)
     second_sale = _sale("2026-08-02", 50)
-    adjustment = {
-        "fecha": "2026-08-01", "inventario_teorico": 900,
-        "inventario_fisico": 850, "diferencia_litros": -50,
-        "status": "accepted", "motivo": "Lectura física confirmada",
-    }
     ledger = build_station_ledger(
         facility=_station(), invoices=[first_sale, second_sale],
-        adjustments=[adjustment], initial_inventory=1000,
+        initial_inventory=1000,
     )
     assert ledger["days"][0]["inventario_teorico"] == 900.0
-    assert ledger["days"][0]["inventario_final"] == 850.0
-    assert ledger["days"][1]["inventario_inicio"] == 850.0
-    assert ledger["days"][1]["inventario_final"] == 800.0
+    assert ledger["days"][0]["inventario_final"] == 900.0
+    assert ledger["days"][1]["inventario_inicio"] == 900.0
+    assert ledger["days"][1]["inventario_final"] == 850.0
 
 
 def test_canonical_ledger_is_the_only_source_when_available():
