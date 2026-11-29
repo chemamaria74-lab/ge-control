@@ -32,7 +32,7 @@ def station_capacity(facility: dict) -> Decimal:
     return Decimal("0")
 
 
-def build_station_ledger(*, facility: dict, invoices: list[dict], movements: list[dict] | None = None, adjustments: list[dict] | None = None, initial_inventory=0, tolerance_rate="0.03") -> dict:
+def build_station_ledger(*, facility: dict, invoices: list[dict], movements: list[dict] | None = None, initial_inventory=0, tolerance_rate="0.03") -> dict:
     facility_id = _id(facility.get("id"))
     capacity = station_capacity(facility)
     tolerance = (capacity * _number(tolerance_rate)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -119,7 +119,6 @@ def build_station_ledger(*, facility: dict, invoices: list[dict], movements: lis
         elif len(day) == 10 and liters > 0 and movement_type == "salida" and is_manual_output:
             days[day]["autoconsumo"] += liters
             days[day]["eventos"].append({"fecha_hora": str(movement.get("fecha_operacion") or movement.get("fecha") or movement.get("created_at") or day), "tipo": "autoconsumo", "litros": liters, "delta": -liters, "id": movement.get("id")})
-    adjustments_by_day = {str(item.get("fecha") or "")[:10]: item for item in adjustments or []}
     running = _number(initial_inventory)
     entries = []
     alerts = []
@@ -150,9 +149,6 @@ def build_station_ledger(*, facility: dict, invoices: list[dict], movements: lis
                 physical_candidates.append((str(transfer.get("fecha_operacion") or day), _number(control.get("despues_litros"))))
         physical_close = sorted(physical_candidates, key=lambda item: item[0])[-1][1] if physical_candidates else None
         physical_difference = physical_close - theoretical_close if physical_close is not None else None
-        adjustment = adjustments_by_day.get(day)
-        if adjustment and str(adjustment.get("status") or "") == "accepted":
-            running = _number(adjustment.get("inventario_fisico"))
         status = "ok"
         message = "Inventario dentro del rango esperado."
         if running < 0:
@@ -169,13 +165,6 @@ def build_station_ledger(*, facility: dict, invoices: list[dict], movements: lis
             "inventario_teorico": float(theoretical_close),
             "lectura_fisica": float(physical_close) if physical_close is not None else None,
             "diferencia_fisica": float(physical_difference) if physical_difference is not None else None,
-            "ajuste_fisico": ({
-                "status": adjustment.get("status"),
-                "inventario_fisico": float(_number(adjustment.get("inventario_fisico"))),
-                "diferencia_litros": float(_number(adjustment.get("diferencia_litros"))),
-                "motivo": str(adjustment.get("motivo") or ""),
-                "approved_at": adjustment.get("approved_at"),
-            } if adjustment else None),
             "inventario_final": float(running), "estado": status, "mensaje": message,
             "traspasos": row["traspasos"], "movimientos": public_events,
         }

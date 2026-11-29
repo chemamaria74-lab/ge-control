@@ -25,7 +25,6 @@ def resolve_initial_inventory(user: dict, month: str, facility_id: int) -> dict:
     """Usa apertura explícita, cierre oficial o cierre teórico recalculado."""
     from routes.internal_users_mod.core import (
         _gas_lp_admin_facilities,
-        _gas_lp_inventory_adjustments,
         _gas_lp_inventory_movements,
         _safe_int_id,
         get_supabase_admin,
@@ -73,7 +72,6 @@ def resolve_initial_inventory(user: dict, month: str, facility_id: int) -> dict:
                     facility=facility,
                     invoices=[],
                     movements=_gas_lp_inventory_movements(sb, user, previous_month),
-                    adjustments=_gas_lp_inventory_adjustments(sb, user, previous_month),
                     initial_inventory=float(draft["inventario_inicial"]),
                 )
                 return {
