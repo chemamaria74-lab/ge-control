@@ -305,43 +305,16 @@ function _transferPhysicalTable(days, stationCapacity = 0) {
   return `<div style="font-size:12px;color:#64748b;margin:10px 0 7px">Lecturas y litros capturados por la asistente para cada traspaso.</div><div style="overflow:auto"><table style="width:100%;min-width:1080px;font-size:12px"><thead><tr><th>Fecha</th><th>Antes</th><th>Después</th><th>Litros reportados por el chofer</th><th>Litros facturados (CFDI)</th><th>Diferencia chofer vs. CFDI</th><th>Capacidad del tanque</th><th>Inventario teórico</th><th>Nivel teórico</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
-function _transferDailyTable(days, facilityId) {
+function _transferDailyTable(days) {
   if (!(days || []).length) return '';
   const rows = days.map(day => {
     const physical = day.lectura_fisica;
-    const adjustment = day.ajuste_fisico || null;
     const diff = day.diferencia_fisica;
     const physicalCell = physical == null ? '<span style="color:#64748b">Sin lectura</span>' : _transferLiters(physical);
     const diffCell = diff == null ? '—' : `<b style="color:${Math.abs(diff) > .01 ? '#991b1b' : '#166534'}">${diff > 0 ? '+' : ''}${_transferLiters(diff)}</b>`;
-    let action = '<span style="color:#64748b">No requiere decisión</span>';
-    if (physical != null) {
-      const state = adjustment?.status === 'accepted' ? '<b style="color:#166534">Ajuste aceptado</b>' : adjustment?.status === 'rejected' ? '<b style="color:#92400e">No aplicado</b>' : '<b style="color:#475569">Pendiente</b>';
-      action = `${state}<div style="display:flex;gap:5px;margin-top:4px"><button type="button" class="btn-save" style="padding:.25rem .45rem;font-size:11px;background:#166534" onclick="saveInventoryPhysicalDecision(${Number(facilityId)},'${escapeHtml(day.fecha)}','accepted')">Aceptar ajuste</button><button type="button" class="btn-save" style="padding:.25rem .45rem;font-size:11px;background:#92400e" onclick="saveInventoryPhysicalDecision(${Number(facilityId)},'${escapeHtml(day.fecha)}','rejected')">No aplicar</button></div>`;
-    }
-    return `<tr><td>${escapeHtml(day.fecha)}</td><td>${_transferLiters(day.inventario_inicio)}</td><td>${_transferLiters(day.recepciones)}</td><td>${_transferLiters(day.traspasos_recibidos)}</td><td>${_transferLiters(day.ventas)}</td><td>${_transferLiters(day.traspasos_enviados)}</td><td>${_transferLiters(day.autoconsumo)}</td><td>${_transferLiters(day.inventario_teorico)}</td><td>${physicalCell}</td><td>${diffCell}</td><td><b>${_transferLiters(day.inventario_final)}</b></td><td>${action}</td></tr>`;
+    return `<tr><td>${escapeHtml(day.fecha)}</td><td>${_transferLiters(day.inventario_inicio)}</td><td>${_transferLiters(day.recepciones)}</td><td>${_transferLiters(day.traspasos_recibidos)}</td><td>${_transferLiters(day.ventas)}</td><td>${_transferLiters(day.traspasos_enviados)}</td><td>${_transferLiters(day.autoconsumo)}</td><td>${_transferLiters(day.inventario_teorico)}</td><td>${physicalCell}</td><td>${diffCell}</td></tr>`;
   }).join('');
-  return `<details open style="margin-top:12px"><summary style="cursor:pointer;font-weight:800;color:#475569">Desglose diario y comparación física</summary><div style="font-size:11px;color:#64748b;margin:6px 0">Aceptar usa la lectura física como cierre del día y recalcula automáticamente los días posteriores. No aplicar conserva el teórico. Ninguna opción bloquea facturación.</div><div style="overflow:auto"><table style="width:100%;min-width:1450px;font-size:11px"><thead><tr><th>Fecha</th><th>Apertura</th><th>Recepciones</th><th>Trasp. recibidos</th><th>Ventas</th><th>Trasp. enviados</th><th>Autoconsumo</th><th>Cierre teórico</th><th>Última lectura física</th><th>Diferencia</th><th>Cierre aplicado</th><th>Administración</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
-}
-
-async function saveInventoryPhysicalDecision(facilityId, dayKey, status) {
-  const station = (transferAnalysisData?.stations || []).find(item => Number(item.facility?.id) === Number(facilityId));
-  const day = (station?.ledger?.days || []).find(item => item.fecha === dayKey);
-  if (!day || day.lectura_fisica == null) return alert('No existe una lectura física disponible para ese día.');
-  const reason = prompt(status === 'accepted' ? 'Motivo para aceptar el ajuste físico:' : 'Motivo para conservar el inventario teórico:');
-  if (!reason || reason.trim().length < 3) return;
-  try {
-    const response = await fetch('/api/history/inventory-adjustments', {
-      method: 'POST', headers: {'Content-Type':'application/json', ...authHeader()},
-      body: JSON.stringify({
-        facility_id: Number(facilityId), fecha: dayKey,
-        inventario_teorico: Number(day.inventario_teorico), inventario_fisico: Number(day.lectura_fisica),
-        status, motivo: reason.trim(),
-      }),
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.detail || 'No fue posible guardar la decisión.');
-    document.getElementById('btnLoadTransferAnalysis')?.click();
-  } catch (error) { alert(error.message || 'No fue posible guardar la decisión.'); }
+  return `<details style="margin-top:12px"><summary style="cursor:pointer;font-weight:800;color:#475569">Desglose diario y comparación física</summary><div style="overflow:auto"><table style="width:100%;min-width:1200px;font-size:11px"><thead><tr><th>Fecha</th><th>Apertura</th><th>Recepciones</th><th>Trasp. recibidos</th><th>Ventas</th><th>Trasp. enviados</th><th>Autoconsumo</th><th>Cierre teórico</th><th>Última lectura física</th><th>Diferencia</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
 }
 
 function renderTransferAnalysis(data) {
@@ -358,7 +331,7 @@ function renderTransferAnalysis(data) {
     const tone = negative || overCapacity ? '#991b1b' : '#166534';
     const message = negative ? 'El cálculo está en negativo: registra las ventas o el traspaso recibido que esté pendiente.' : overCapacity ? 'El inventario teórico supera la capacidad configurada; revisa los registros pendientes.' : 'Inventario teórico dentro del rango esperado. Revisa la línea por día para ver ventas y recibidos.';
     const level = capacity > 0 ? `${(inventory / capacity * 100).toLocaleString('es-MX', {maximumFractionDigits: 1})}%` : '—';
-    const content = (transferAnalysisView === 'fisico' ? _transferPhysicalTable(ledger.days, ledger.capacity) : _transferChart(ledger.days)) + _transferDailyTable(ledger.days, facility.id);
+    const content = (transferAnalysisView === 'fisico' ? _transferPhysicalTable(ledger.days, ledger.capacity) : _transferChart(ledger.days)) + _transferDailyTable(ledger.days);
     return `<div style="border:1px solid #e5e7eb;border-left:4px solid ${tone};border-radius:8px;padding:14px;margin-bottom:10px;background:#fff"><b>${escapeHtml(facility.nombre || 'Instalación')}</b><div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:8px"><div><small style="color:#64748b">Inventario teórico</small><br><b style="${negative ? 'color:#dc2626' : ''}">${_transferLiters(inventory)}</b></div><div><small style="color:#64748b">Nivel teórico</small><br><b style="${negative ? 'color:#dc2626' : ''}">${level}</b></div><div><small style="color:#64748b">Capacidad</small><br><b>${_transferLiters(capacity)}</b></div><div><small style="color:#64748b">Puedes recibir</small><br><b>${_transferLiters(ledger.available_to_transfer)}</b></div></div><div style="margin-top:8px;color:#64748b;font-size:12px">Estimación calculada con los movimientos registrados; no es una medición física del tanque.</div><div style="margin-top:6px;color:${tone};font-weight:800;font-size:13px">${escapeHtml(message)}</div>${content}</div>`;
   }).join('');
 }
