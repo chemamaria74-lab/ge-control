@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <link rel="stylesheet" href="/static/css/ge-brand.css">
   <link rel="stylesheet" href="/static/css/gas_lp/flotilla.css?v=20260825-sync-success-1">
-  <link rel="stylesheet" href="/static/css/gas_lp/flotilla_reports.css?v=20260804-inspection-detail">
+  <link rel="stylesheet" href="/static/css/gas_lp/flotilla_reports.css?v=20261129-filter-font">
   <link rel="stylesheet" href="/static/css/gas_lp/flotilla_explorer.css?v=20260727a">
   <link rel="stylesheet" href="/static/css/gas_lp/flotilla_downloads.css?v=20260725a">
   <link rel="stylesheet" href="/static/css/gas_lp/flotilla_auth_gate.css?v=20260724b">
@@ -168,7 +168,13 @@
     <section class="manager-workspace-panel inventory-shell" id="managerInventoryPanel" hidden>
       <section class="fleet-card inventory-toolbar">
         <div><span class="eyebrow"><i class="fa-solid fa-warehouse"></i> Inventario</span><h2>Instalaciones de tu zona</h2><p>Consulta plantas y estaciones, con sus gráficas y desglose de traspasos.</p></div>
-        <div class="inventory-controls"><label>Mes<input id="managerInventoryMonth" type="month"></label><button class="btn-primary" id="loadManagerInventory" type="button"><i class="fa-solid fa-magnifying-glass"></i> Consultar</button></div>
+        <div class="inventory-controls">
+          <label id="inventoryCompanyField" hidden style="display:none">Empresa
+            <select id="inventoryCompany" style="max-width:100%;padding:10px 12px;border:1px solid #d8d0c7;border-radius:9px;font:inherit;font-size:16px"></select>
+          </label>
+          <label>Mes<input id="managerInventoryMonth" type="month"></label>
+          <button class="btn-primary" id="loadManagerInventory" type="button"><i class="fa-solid fa-magnifying-glass"></i> Consultar</button>
+        </div>
       </section>
       <section class="fleet-card inventory-content-card">
         <div class="inventory-view-tabs" aria-label="Vista de inventario"><button class="inventory-view-tab active" data-inventory-view="charts" type="button"><i class="fa-solid fa-chart-line"></i> Gráficas</button><button class="inventory-view-tab" data-inventory-view="physical" type="button"><i class="fa-solid fa-right-left"></i> Desglose de traspasos</button></div>
@@ -179,7 +185,7 @@
     <section class="manager-workspace-panel inventory-shell" id="managerExpensesPanel" hidden>
       <section class="fleet-card inventory-toolbar">
         <div><span class="eyebrow"><i class="fa-solid fa-receipt"></i> Gastos de oficina</span><h2>Gastos capturados en GE Control</h2><p>Facturas, caja chica, materiales, vales, refacciones y demás registros administrativos de tu zona.</p></div>
-        <div class="inventory-controls office-expense-controls"><label>Desde<input id="officeExpenseStart" type="date"></label><label>Hasta<input id="officeExpenseEnd" type="date"></label><button class="btn-primary" id="loadOfficeExpenses" type="button"><i class="fa-solid fa-magnifying-glass"></i> Consultar</button></div>
+        <div class="inventory-controls office-expense-controls"><label id="expenseCompanyField" hidden style="display:none">Empresa<select id="expenseCompany" style="max-width:100%;padding:10px 12px;border:1px solid #d8d0c7;border-radius:9px;font:inherit;font-size:16px"></select></label><label>Desde<input id="officeExpenseStart" type="date"></label><label>Hasta<input id="officeExpenseEnd" type="date"></label><button class="btn-primary" id="loadOfficeExpenses" type="button"><i class="fa-solid fa-magnifying-glass"></i> Consultar</button></div>
       </section>
       <section class="fleet-card inventory-content-card">
         <div id="officeExpenseResults" class="empty">Selecciona las fechas y presiona “Consultar”.</div>
@@ -194,6 +200,6 @@
   <div class="drawer-backdrop" id="drawerBackdrop"></div>
 
   <script src="/static/js/session_timeout.js?v=inactivity-fix-20260901"></script>
-  <script src="/static/js/gas_lp/flotilla.js?v=20261101-monthly-rollforward-na"></script>
+  <script src="/static/js/gas_lp/flotilla.js?v=20261129-inventory-company"></script>
 </body>
 </html>
