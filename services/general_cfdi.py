@@ -170,12 +170,16 @@ def build_general_cfdi(payload: GeneralCfdiRequest) -> dict:
             "ObjetoImp": item.objeto_imp,
         }
         if item.iva_tasa > 0:
+            iva = base_gravable * item.iva_tasa
+            if item.iva_incluido and not descuento_objetivo:
+                # Preserve the captured gross price after rounding the net amount.
+                iva = _money_decimal(item.cantidad * item.valor_unitario) - importe
             concepto["Impuestos"] = {"Traslados": [{
                 "Base": _money(base_gravable),
                 "Impuesto": "002",
                 "TipoFactor": "Tasa",
                 "TasaOCuota": _sat_rate(item.iva_tasa),
-                "Importe": _money(base_gravable * item.iva_tasa),
+                "Importe": _money(iva),
             }]}
         conceptos.append(concepto)
     # SAT valida Total contra los importes monetarios ya redondeados que viajan
