@@ -199,3 +199,18 @@ def test_refresh_does_not_validate_expired_access_token_against_auth(monkeypatch
     response = asyncio.run(auth.refresh(request, authorization=f"Bearer {expired_token}"))
 
     assert response.status_code == 200
+
+
+@pytest.mark.parametrize("token", ["undefined", "clave-de-operador", "header..signature", "header.payload.bad!"])
+def test_auth_does_not_forward_malformed_access_tokens(monkeypatch, token):
+    def unexpected_client(*_args):
+        pytest.fail("A malformed access token must be rejected before contacting Supabase")
+
+    monkeypatch.setattr(auth, "get_supabase", unexpected_client)
+    monkeypatch.setattr(auth, "get_supabase_for_user", unexpected_client)
+
+    assert auth.verify_token(token) is None
+    for check in (lambda: auth.require_admin(f"Bearer {token}"), lambda: asyncio.run(auth.me(f"Bearer {token}"))):
+        with pytest.raises(HTTPException) as exc:
+            check()
+        assert exc.value.status_code == 401
