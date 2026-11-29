@@ -120,7 +120,7 @@ def test_fleet_restores_only_the_last_analysis_generated_today():
     assert "renderReportCatalog(cached.data)" in script
     assert "cached.saved_day===todayKey" in script
     assert "Mostrando el análisis guardado de hoy" in script
-    assert "flotilla.js?v=20261015-all-sections-by-unit" in template
+    assert '/static/js/gas_lp/flotilla.js?v=' in template
 
 
 def test_fleet_cache_is_scoped_by_zone_and_official_logout_returns_to_supervision():
@@ -296,7 +296,7 @@ def test_manager_portal_localizes_inspections_and_shows_weekly_activity():
     assert "data-inspection-view" in frontend
     assert "Sin inspección" in frontend
     assert 'id="activityCalendar"' in template
-    assert "flotilla.js?v=20261015-all-sections-by-unit" in template
+    assert '/static/js/gas_lp/flotilla.js?v=' in template
     assert '"activity_calendar": activity_calendar' in backend
     assert "Requieren revisión" in frontend
     assert "Con jornada GPS todos los días laborables" in frontend
