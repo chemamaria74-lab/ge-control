@@ -628,11 +628,23 @@
       button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active));
     });
     if(inventory&&!state.inventoryData){const host=$('managerInventoryResults');host.className='empty';host.textContent='Selecciona el mes y presiona “Consultar”.';}
+    if(inventory&&state.identity?.identity_type==='official') loadInventoryCompanies();
+    if(expenses&&state.identity?.identity_type==='official') loadExpenseCompanies();
   }
 
+  function loadExpenseCompanies(){
+    return loadInventoryCompanies('expenseCompany', 'loadOfficeExpenses', 'officeExpenseResults');
+  }
   async function loadOfficeExpenses(){
     const button=$('loadOfficeExpenses'),host=$('officeExpenseResults'),p=new URLSearchParams({start_date:$('officeExpenseStart').value,end_date:$('officeExpenseEnd').value});
-    if($('reportGroup').value)p.set('group_id',$('reportGroup').value);
+    const company=$('expenseCompany');
+    if(state.identity?.identity_type==='official'){
+      if(!company.dataset.loaded) await loadExpenseCompanies();
+      if(!company.dataset.loaded) return;
+      if(!company.value){host.textContent='Selecciona una empresa para consultar sus gastos.';company.focus();return;}
+      p.set('perfil_id',company.value);
+    }else if($('reportGroup').value)p.set('group_id',$('reportGroup').value);
+    company.disabled=true;
     button.disabled=true;host.className='empty';host.textContent='Consultando gastos capturados en GE Control…';
     try{
       const data=await api(`/office-expenses?${p}`),items=data.items||[];
@@ -643,7 +655,7 @@
       host.className='office-expense-content';
       host.innerHTML=`<div class="expense-summary"><strong>${money(data.total_mxn,'MXN')}</strong><span>${fmt(data.count)} registro${Number(data.count)===1?'':'s'} administrativo${Number(data.count)===1?'':'s'}</span><small>Capturados en GE Control; no provienen de Motive.</small></div>${conceptHtml}${detailHtml}`;
     }catch(error){host.className='empty';host.textContent=error.message;}
-    finally{button.disabled=false;}
+    finally{button.disabled=false;company.disabled=false;}
   }
   const inventoryLiters=value=>`${fmt(value)} L`;
   const inventoryPercent=(value,capacity)=>Number(capacity||0)>0?`${fmt(Number(value||0)/Number(capacity)*100)}%`:'—';
@@ -670,13 +682,46 @@
     if(!stations.length){host.className='empty';host.textContent='No se encontraron estaciones de inventario para la zona asignada.';return;}
     host.className='';host.innerHTML=stations.map(station=>{const inventory=Number(station.inventory||0),capacity=Number(station.capacity||0),level=capacity>0?Math.max(0,Math.min(inventory/capacity*100,100)):0,warning=inventory<0||(capacity>0&&inventory>capacity*1.03),tone=warning?'#991b1b':'#166534',soft=warning?'#fef2f2':'#effaf3',status=warning?'Requiere revisión':'Dentro de rango';return `<article class="inventory-station"><div class="inventory-station-head"><h3>${esc(station.name)}</h3><span class="inventory-status-pill" style="background:${soft};color:${tone}">${status}</span></div>${state.inventoryView==='physical'?inventoryPhysicalTable(station):`<div class="inventory-station-body"><div class="inventory-level-card"><small>Inventario teórico</small><strong>${inventoryLiters(inventory)}</strong><span>${inventoryPercent(inventory,capacity)} de capacidad</span><div class="inventory-capacity-track"><i style="width:${level}%;background:${tone}"></i></div><div class="inventory-message" style="color:${tone}">${warning?'Revisa los movimientos o lecturas capturadas.':'Nivel operativo esperado.'}</div><div class="inventory-mini-stats"><div class="inventory-stat"><small>Capacidad</small><strong>${inventoryLiters(capacity)}</strong></div><div class="inventory-stat"><small>Puedes recibir</small><strong>${inventoryLiters(station.available)}</strong></div></div></div><div class="inventory-chart-wrap"><div class="inventory-chart-title"><span>Movimiento diario</span><span>Últimos 14 días con datos</span></div>${inventoryChart(station.days)}</div></div>`}</article>`;}).join('');
   }
+  async function loadInventoryCompanies(selectId='inventoryCompany', buttonId='loadManagerInventory', hostId='managerInventoryResults'){
+    const field=$(`${selectId}Field`), select=$(selectId);
+    const button=$(buttonId), host=$(hostId);
+    field.hidden=false;
+    field.style.removeProperty('display');
+    if(select.disabled||select.dataset.loaded) return;
+    select.disabled=true;
+    button.disabled=true;
+    select.innerHTML='<option value="">Cargando empresas…</option>';
+    try{
+      const {items=[]}=await api('/inventory/companies');
+      select.replaceChildren(new Option(items.length?'Selecciona una empresa':'Sin empresas activas',''));
+      for(const item of items){
+        select.add(new Option([item.nombre,item.rfc].filter(Boolean).join(' · '),String(item.id)));
+      }
+      if(items.length===1) select.selectedIndex=1;
+      select.dataset.loaded='true';
+    }catch(error){
+      select.replaceChildren(new Option('No se pudieron cargar las empresas',''));
+      host.textContent=error.message;
+    }finally{
+      select.disabled=false;
+      button.disabled=false;
+    }
+  }
   async function loadManagerInventory(){
     const button=$('loadManagerInventory'),host=$('managerInventoryResults'),p=new URLSearchParams({month:$('managerInventoryMonth').value});
+    const company=$('inventoryCompany');
+    if(state.identity?.identity_type==='official'){
+      if(!company.dataset.loaded) await loadInventoryCompanies();
+      if(!company.dataset.loaded) return;
+      if(!company.value){host.textContent='Selecciona una empresa para consultar su inventario.';company.focus();return;}
+      p.set('perfil_id',company.value);
+    }
     if($('reportGroup').value)p.set('group_id',$('reportGroup').value);
+    company.disabled=true;
     button.disabled=true;host.className='empty';host.textContent='Consultando gráficas y desglose de traspasos…';
     try{state.inventoryData=await api(`/inventory?${p}`);renderManagerInventory();}
     catch(error){host.textContent=error.message;}
-    finally{button.disabled=false;}
+    finally{button.disabled=false;company.disabled=false;}
   }
   async function loadGroups(){
     try{
@@ -722,8 +767,19 @@
   document.querySelectorAll('[data-manager-tab]').forEach(button=>button.addEventListener('click',()=>switchManagerWorkspace(button.dataset.managerTab)));
   document.querySelectorAll('[data-inventory-view]').forEach(button=>button.addEventListener('click',()=>{state.inventoryView=button.dataset.inventoryView;document.querySelectorAll('[data-inventory-view]').forEach(item=>item.classList.toggle('active',item===button));renderManagerInventory();}));
   $('managerInventoryMonth').addEventListener('change',()=>{state.inventoryData=null;$('managerInventoryResults').className='empty';$('managerInventoryResults').textContent='Presiona “Consultar” para cargar el mes seleccionado.';});
+  $('inventoryCompany').addEventListener('change',()=>{
+    state.inventoryData=null;
+    const host=$('managerInventoryResults');
+    host.className='empty';
+    host.textContent='Selecciona el mes y presiona “Consultar”.';
+  });
   $('loadManagerInventory').onclick=loadManagerInventory;
   $('loadOfficeExpenses').onclick=loadOfficeExpenses;
+  $('expenseCompany').onchange=()=>{
+    const host=$('officeExpenseResults');
+    host.className='empty';
+    host.textContent='Selecciona el periodo y presiona “Consultar”.';
+  };
   document.querySelectorAll('.report-download').forEach(button=>button.addEventListener('click',()=>downloadReport(button.dataset.reportType,button.dataset.format,button)));
   validatePortalSession().then(ok=>{if(ok){loadOverview();loadGroups();}});
 })();
