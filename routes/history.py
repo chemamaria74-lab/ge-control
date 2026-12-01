@@ -325,20 +325,6 @@ def _next_period(periodo: str) -> str:
         return ""
 
 
-def _previous_inventory_final(user_id: str, periodo: str, facility_id: Optional[int], perfil_id: int) -> Optional[float]:
-    prev = _previous_period(periodo)
-    if not prev:
-        return None
-    try:
-        reports = get_reports(user_id, prev, facility_id=facility_id, perfil_id=perfil_id)
-        if not reports:
-            return None
-        value = reports[0].get("vol_existencias")
-        return float(value) if value is not None else None
-    except Exception:
-        return None
-
-
 def _invoice_facility_id(row: dict) -> Optional[int]:
     md = _metadata(row)
     return _safe_int(
@@ -748,7 +734,10 @@ async def inventory_control(
                 "facility_id": station_id,
                 "current_inventory": ledger.get("current_inventory") or 0,
                 "capacity": ledger.get("capacity") or 0,
-                "available_to_transfer": ledger.get("available_to_transfer") or 0,
+                "available_to_transfer": min(
+                    ledger["available_to_transfer"],
+                    max(0, ledger["capacity"] - max(0, ledger["current_inventory"])),
+                ),
                 "alerts": ledger.get("alerts") or [],
                 "initial_pending": False,
                 "initial_source": initial_state.get("source"),
@@ -812,7 +801,8 @@ def _daily_sat_context(uid: str, token: str, perfil_id: int, facility_id: int, f
         for prior in ledger.get("days") or []:
             if str(prior.get("fecha") or "") >= fecha:
                 break
-            opening = float(prior.get("inventario_final") or opening)
+            if prior.get("inventario_final") is not None:
+                opening = float(prior["inventario_final"])
         matching = {
             "fecha": fecha,
             "inventario_inicio": opening,
@@ -1208,7 +1198,11 @@ async def get_history(
             totals = _totals_from_records(records)
             source = "archived_legacy"
     latest    = reports[0] if reports else None
-    prev_inventory_final = _previous_inventory_final(data_user_id, periodo, facility_id, perfil_id)
+    opening = resolve_initial_inventory(
+        {"owner_user_id": data_user_id, "perfil_id": perfil_id, "tenant_id": scope.get("tenant_id")},
+        periodo, facility_id,
+    )
+    prev_inventory_final = opening["value"] if opening["source"] != "current_report" else None
 
     sat_zip_filename = None
     if latest:
@@ -1234,6 +1228,8 @@ async def get_history(
         "zip_filename": sat_zip_filename,
         "previous_inventory_final": prev_inventory_final,
         "previous_period": _previous_period(periodo),
+        "initial_inventory": opening["value"],
+        "initial_inventory_source": opening["source"],
         "source":       source,
     })
 
@@ -1429,16 +1425,20 @@ def _regenerate_history_report(
     if periodo and len(periodo) >= 7:
         anio, mes = int(periodo[:4]), int(periodo[5:7])
 
-    inv_inicial = _safe_float(rep.get("inventario_inicial"))
-    if inv_inicial <= 0:
-        prev_inv = _previous_inventory_final(data_user_id, periodo, effective_facility_id, perfil_id)
-        if prev_inv is not None:
-            inv_inicial = prev_inv
+    inv_inicial = rep.get("inventario_inicial")
+    if inv_inicial is None:
+        opening = resolve_initial_inventory(
+            {"owner_user_id": data_user_id, "perfil_id": perfil_id, "tenant_id": scope.get("tenant_id")},
+            periodo, effective_facility_id,
+        )
+        inv_inicial = opening["value"]
+    if inv_inicial is None:
+        raise HTTPException(409, "No se pudo determinar el saldo inicial de la instalación para este mes.")
 
     sat_dict, sat_meta = build_sat_report(
         movimientos=movimientos,
         settings=settings,
-        inventario_inicial_litros=inv_inicial,
+        inventario_inicial_litros=float(inv_inicial),
         anio=anio,
         mes=mes,
         capacidad_tanque=capacidad_tanque,
@@ -1501,10 +1501,7 @@ async def close_month_report(
     """Cierra el mes con los movimientos vigentes y devuelve el ZIP SAT.
 
     Permite cerrar meses alimentados directamente por facturación aunque todavía
-    no exista una fila en ``reports``. El inventario inicial se toma únicamente
-    del inventario final del mes calendario inmediato anterior para la misma
-    instalación; si no existe, el cierre se bloquea hasta que el usuario capture
-    o procese una lectura inicial válida.
+    no exista una fila en ``reports``. Usa la apertura compartida de la instalación.
     """
     uid, token = _auth(authorization)
     _deny_assistant_reports(uid, token)
@@ -1515,13 +1512,6 @@ async def close_month_report(
     scope = resolve_profile_scope(uid, "gas_lp", perfil_id, access_token=token)
     data_user_id = scope.get("data_user_id") or scope.get("owner_user_id") or uid
     existing = get_reports(data_user_id, periodo, facility_id=facility_id, perfil_id=perfil_id)
-    previous_inventory = _previous_inventory_final(data_user_id, periodo, facility_id, perfil_id)
-    if not existing and previous_inventory is None:
-        raise HTTPException(
-            409,
-            "No existe inventario final del mes anterior para esta planta. "
-            "Captura o procesa el inventario inicial antes de cerrar el mes.",
-        )
     rep = existing[0] if existing else {}
     sat_dict, sat_meta, settings = _regenerate_history_report(
         uid, token, periodo, perfil_id, facility_id, rep,
@@ -1628,10 +1618,12 @@ async def download_report(
     uid, token = _auth(authorization)
     _deny_assistant_reports(uid, token)
     perfil_id = _require_perfil(uid, token, x_perfil_id)
-    reps = get_reports(uid, periodo, facility_id=facility_id, perfil_id=perfil_id)
-    if not reps:
+    scope = resolve_profile_scope(uid, "gas_lp", perfil_id, access_token=token)
+    data_user_id = scope.get("data_user_id") or scope.get("owner_user_id") or uid
+    reps = get_reports(data_user_id, periodo, facility_id=facility_id, perfil_id=perfil_id)
+    if not reps and facility_id is None:
         raise HTTPException(404, f"No se encontró reporte para el periodo {periodo}.")
-    rep   = reps[0]
+    rep = reps[0] if reps else {}
     fmt_l = fmt.lower()
     if fmt_l not in {"xml", "json", "zip"}:
         raise HTTPException(400, "Formato no soportado.")

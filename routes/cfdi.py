@@ -35,6 +35,7 @@ from routes.auth import obtener_acceso_modulo, resolve_profile_scope, verify_tok
 from routes.settings import _load as load_settings
 from routes.facilities import validate_sat_installation_key
 from services.cfdi_parser import extract_cancelled_uuids_from_upload, parse_xml, parse_zip
+from services.gas_lp_initial_inventory import resolve_initial_inventory
 from services.database import (
     delete_period,
     get_facility,
@@ -110,14 +111,6 @@ def _periodo_form_valido(value: str) -> str:
     return ""
 
 
-def _periodo_anterior(periodo: str) -> str:
-    anio = int(periodo[:4])
-    mes = int(periodo[5:7])
-    if mes == 1:
-        return f"{anio - 1}-12"
-    return f"{anio}-{mes - 1:02d}"
-
-
 def _record_to_movement(row: dict, tipo: str, display_name: str) -> dict:
     fecha = str(row.get("fecha") or "")[:10]
     volumen = abs(float(row.get("volumen_litros") or 0))
@@ -173,18 +166,6 @@ def _merge_movements(base: list[dict], extras: list[dict], cancelled_uuids: set[
         seen.add(marker)
         merged.append(mov)
     return merged, skipped
-
-
-def _inventario_inicial_desde_mes_anterior(user_id: str, periodo: str, facility_id: Optional[int], perfil_id: int) -> Optional[float]:
-    try:
-        prev = _periodo_anterior(periodo)
-        reports = get_reports(user_id, prev, facility_id=facility_id, perfil_id=perfil_id)
-        if not reports:
-            return None
-        value = reports[0].get("vol_existencias")
-        return float(value) if value is not None else None
-    except Exception:
-        return None
 
 
 @router.post(
@@ -623,15 +604,16 @@ async def _upload_cfdi_impl(
         todos_logs.append(f"Inventario inicial: {inventario_inicial_litros:,.4f} L")
     else:
         inv_prev = (
-            _inventario_inicial_desde_mes_anterior(data_user_id, periodo_inferido, fid, perfil_id)
+            resolve_initial_inventory({"owner_user_id": data_user_id, "perfil_id": perfil_id, "tenant_id": scope.get("tenant_id")}, periodo_inferido, fid)["value"]
             if periodo_inferido else None
         )
         if inv_prev is not None:
             inventario_inicial_litros = inv_prev
             todos_logs.append(
-                f"Inventario inicial tomado del inventario final del mes anterior "
-                f"({_periodo_anterior(periodo_inferido)}): {inventario_inicial_litros:,.4f} L"
+                f"Inventario inicial de la instalación: {inventario_inicial_litros:,.4f} L"
             )
+        elif fid and periodo_inferido:
+            raise HTTPException(409, "No se pudo determinar el saldo inicial de la instalación para este mes.")
         else:
             inventario_inicial_litros = 0.0
             todas_alertas.append(
