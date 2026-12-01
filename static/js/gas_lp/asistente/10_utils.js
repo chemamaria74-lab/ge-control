@@ -298,7 +298,7 @@ async function loadAssistantStationControl(options={}){
     host.className = '';
     host.innerHTML = stations.map(s => {
       if(s.inventario_pendiente){
-        return `<div class="card" style="margin-bottom:10px;border-left:4px solid #d97706"><b>${esc(s.nombre)}</b><div style="margin-top:8px;color:#92400e;font-weight:900">Inventario inicial pendiente</div><div class="muted" style="margin-top:5px;font-size:12px">No existe inventario inicial capturado para el mes ni un cierre del mes anterior. Captura el inventario inicial antes de usar este saldo para decisiones operativas.</div></div>`;
+        return `<div class="card" style="margin-bottom:10px;border-left:4px solid #d97706"><b>${esc(s.nombre)}</b><div style="margin-top:8px;color:#92400e;font-weight:900">Inventario inicial pendiente</div><div class="muted" style="margin-top:5px;font-size:12px">No se encontró un saldo de referencia para esta estación. Revisa su historial de inventario.</div></div>`;
       }
       if(ASSISTANT_STATION_VIEW === 'fisico'){
         return `<div class="card" style="margin-bottom:10px"><b>${esc(s.nombre)}</b>${assistantStationPhysicalTable(s)}</div>`;
@@ -309,7 +309,9 @@ async function loadAssistantStationControl(options={}){
       const msg = negative ? 'El cálculo está en negativo: registra las ventas o el traspaso recibido que esté pendiente.' : overCapacity ? 'El inventario teórico supera la capacidad configurada; revisa los registros pendientes.' : 'Inventario teórico dentro del rango esperado. Revisa la línea por día para ver ventas y recibidos.';
       const initialSource = s.inventario_inicial_fuente === 'previous_closed_report'
         ? `cierre de ${s.inventario_inicial_mes_fuente || 'mes anterior'}`
-        : 'capturado para el mes';
+        : s.inventario_inicial_fuente === 'previous_calculated_report'
+          ? `arrastre de movimientos desde ${s.inventario_inicial_mes_fuente}`
+          : 'registrado para el mes';
       const detail = assistantStationChart(s.dias) + assistantStationDailyTable(s.dias);
       return `<div class="card" style="margin-bottom:10px;border-left:4px solid ${tone}"><b>${esc(s.nombre)}</b><div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:8px"><div><small class="muted">Inventario teórico</small><br><b style="${Number(s.inventario)<0?'color:#dc2626':''}">${assistantStationLiters(s.inventario)}</b></div><div><small class="muted">Nivel teórico</small><br><b style="${Number(s.inventario)<0?'color:#dc2626':''}">${assistantStationPercent(s.inventario,s.capacidad)}</b></div><div><small class="muted">Capacidad</small><br><b>${assistantStationLiters(s.capacidad)}</b></div><div><small class="muted">Puedes recibir</small><br><b>${assistantStationLiters(s.disponible)}</b></div></div><div class="muted" style="margin-top:8px;font-size:12px">Inventario inicial: <b>${assistantStationLiters(s.inventario_inicial)}</b> (${esc(initialSource)}). Estimación calculada con los movimientos registrados; no es una medición física del tanque.</div><div style="margin-top:6px;color:${tone};font-weight:800;font-size:13px">${esc(msg)}</div>${detail}</div>`;
     }).join('');
@@ -373,7 +375,7 @@ async function refreshTransferInventoryHint(){
     if(station.inventario_pendiente){
       hint.classList.remove('hide');
       hint.style.cssText = 'border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:8px;padding:10px 12px;font-size:13px;font-weight:800';
-      hint.textContent = 'Inventario inicial pendiente: captura el saldo del mes o cierra el mes anterior para validar la capacidad de esta estación.';
+      hint.textContent = 'Inventario inicial pendiente: revisa el saldo de referencia de la estación para validar su capacidad.';
       return;
     }
     const liters = Number(litersInput?.value || 0);
