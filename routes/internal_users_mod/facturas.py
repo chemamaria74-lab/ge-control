@@ -405,7 +405,7 @@ async def gas_lp_internal_station_inventory(token: str, mes: str | None = None, 
         stations.append({
             "id": facility.get("id"), "nombre": facility.get("nombre") or "Estación",
             "inventario": ledger["current_inventory"], "capacidad": ledger["capacity"],
-            "disponible": ledger["available_to_transfer"], "alertas": ledger["alerts"],
+            "disponible": max(0, ledger["capacity"] - ledger["current_inventory"]) if ledger["capacity"] > 0 else None, "alertas": ledger["alerts"],
             "dias": ledger["days"],
             "inventario_inicial": initial,
             "inventario_inicial_fuente": initial_state["source"],

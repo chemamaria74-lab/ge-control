@@ -2822,43 +2822,36 @@ def _gas_lp_transfer_inventory_check(sb, user: dict, destino: dict, litros) -> d
     except Exception:
         qty = Decimal("0")
     facility_id = _safe_int_id(destino.get("id"))
-    cap = destino.get("cap_operativa_tanque") or destino.get("cap_util_tanque") or destino.get("capacidad_tanque") or destino.get("cap_total_tanque")
-    try:
-        capacity = Decimal(str(cap or 0))
-    except Exception:
-        capacity = Decimal("0")
-    if not facility_id or qty <= 0 or capacity <= 0:
-        return {"ok": True, "code": "gas_lp_inventory_unavailable", "available": None}
+    from services.gas_lp_inventory_control import build_station_ledger, station_capacity
+
+    capacity = station_capacity(destino)
+    if not facility_id or not qty.is_finite() or qty <= 0 or capacity <= 0:
+        return {"ok": False, "code": "gas_lp_inventory_unavailable", "available": None}
     month = datetime.now(_gas_lp_cfdi_timezone()).strftime("%Y-%m")
     from services.gas_lp_initial_inventory import resolve_initial_inventory
 
     initial_state = resolve_initial_inventory(user, month, facility_id)
     if initial_state["pending"]:
         return {
-            "ok": True,
+            "ok": False,
             "code": "gas_lp_inventory_initial_pending",
             "available": None,
             "initial_source": initial_state["source"],
         }
     initial = Decimal(str(initial_state["value"]))
     try:
-        from services.gas_lp_inventory_control import build_station_ledger
-
-        profile = _gas_lp_profile(user)
-        rows = _gas_lp_company_facturas_rows(
-            sb, user, profile, month=month, limit=GAS_LP_LIST_LIMIT_MAX,
-            include_carta_porte=False, select=GAS_LP_FACTURAS_LIST_SELECT,
-            company_fallback=True, visibility_log=False,
+        movements = _gas_lp_inventory_movements(sb, user, month, require_canonical=True)
+        ledger = build_station_ledger(
+            facility=destino, invoices=[], movements=movements,
+            initial_inventory=initial, tolerance_rate="0",
         )
-        movements = _gas_lp_inventory_movements(sb, user, month)
-        ledger = build_station_ledger(facility=destino, invoices=rows, movements=movements, initial_inventory=initial)
     except Exception as exc:
         logger.warning("gas_lp_transfer_inventory_check_failed facility=%s err=%s", facility_id, exc)
-        return {"ok": True, "code": "gas_lp_inventory_unavailable", "available": None}
-    current = Decimal(str(ledger["current_inventory"])).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    projected = (current + qty).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    maximum = (capacity * Decimal("1.03")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    available = max(Decimal("0"), maximum - current).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        return {"ok": False, "code": "gas_lp_inventory_unavailable", "available": None}
+    current = Decimal(str(ledger["current_inventory"]))
+    projected = current + qty
+    maximum = capacity
+    available = max(Decimal("0"), maximum - current)
     result = {"current": float(current), "projected": float(projected), "capacity": float(capacity), "maximum": float(maximum), "available": float(available), "initial_inventory": float(initial), "initial_source": initial_state["source"]}
     if projected > maximum:
         return {"ok": False, "code": "gas_lp_inventory_over_capacity", **result}

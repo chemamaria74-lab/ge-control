@@ -135,7 +135,11 @@ async def _gas_lp_internal_crear_factura_impl(payload: GasLpInternalFacturaPaylo
         inventory_check = _gas_lp_transfer_inventory_check(sb, user, destino, payload.litros)
         if not inventory_check.get("ok"):
             raise HTTPException(400, {
-                "message": "El traspaso supera la capacidad operativa de la estación. Revisa las ventas y los litros capturados antes de timbrar.",
+                "message": (
+                    "El traspaso supera la capacidad operativa de la estación. Revisa el saldo y los litros antes de timbrar."
+                    if inventory_check.get("code") == "gas_lp_inventory_over_capacity"
+                    else "No se pudo verificar el saldo y la capacidad de la estación. Revisa su inventario antes de timbrar."
+                ),
                 "code": inventory_check.get("code"),
                 "inventory": inventory_check,
             })
