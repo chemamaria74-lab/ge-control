@@ -2815,57 +2815,6 @@ def _gas_lp_next_month(month: str) -> str:
         return ""
 
 
-def _gas_lp_resolve_initial_inventory(user: dict, month: str, facility_id: int) -> dict:
-    """Resuelve el inventario inicial sin asumir cero silenciosamente."""
-    owner_user_id = user.get("owner_user_id") or user.get("id")
-    perfil_id = user.get("perfil_id")
-    try:
-        current_reports = get_reports(
-            owner_user_id,
-            month,
-            facility_id=facility_id,
-            perfil_id=perfil_id,
-        )
-    except Exception as exc:
-        logger.warning("gas_lp_initial_inventory_current_failed facility=%s month=%s err=%s", facility_id, month, exc)
-        current_reports = []
-    if current_reports:
-        value = current_reports[0].get("inventario_inicial")
-        if value is not None:
-            return {"value": float(value), "source": "current_report", "pending": False}
-
-    previous_month = _gas_lp_previous_month(month)
-    if previous_month:
-        try:
-            previous_reports = get_reports(
-                owner_user_id,
-                previous_month,
-                facility_id=facility_id,
-                perfil_id=perfil_id,
-            )
-        except Exception as exc:
-            logger.warning("gas_lp_initial_inventory_previous_failed facility=%s month=%s err=%s", facility_id, previous_month, exc)
-            previous_reports = []
-        previous_closed = next(
-            (report for report in previous_reports if report_is_closed(report, previous_month)),
-            None,
-        )
-        if previous_closed and previous_closed.get("vol_existencias") is not None:
-            return {
-                "value": float(previous_closed["vol_existencias"]),
-                "source": "previous_closed_report",
-                "source_month": previous_month,
-                "pending": False,
-            }
-
-    return {
-        "value": None,
-        "source": "pending",
-        "source_month": previous_month,
-        "pending": True,
-    }
-
-
 def _gas_lp_transfer_inventory_check(sb, user: dict, destino: dict, litros) -> dict:
     """Valida con el mismo libro operativo que se muestra al asistente."""
     try:
@@ -2881,7 +2830,9 @@ def _gas_lp_transfer_inventory_check(sb, user: dict, destino: dict, litros) -> d
     if not facility_id or qty <= 0 or capacity <= 0:
         return {"ok": True, "code": "gas_lp_inventory_unavailable", "available": None}
     month = datetime.now(_gas_lp_cfdi_timezone()).strftime("%Y-%m")
-    initial_state = _gas_lp_resolve_initial_inventory(user, month, facility_id)
+    from services.gas_lp_initial_inventory import resolve_initial_inventory
+
+    initial_state = resolve_initial_inventory(user, month, facility_id)
     if initial_state["pending"]:
         return {
             "ok": True,
@@ -2916,25 +2867,33 @@ def _gas_lp_transfer_inventory_check(sb, user: dict, destino: dict, litros) -> d
     return {"ok": True, "code": "gas_lp_inventory_ok", **result}
 
 
-def _gas_lp_inventory_movements(sb, user: dict, month: str) -> list[dict]:
+def _gas_lp_inventory_movements(sb, user: dict, month: str, *, require_canonical: bool = False) -> list[dict]:
     """Carga el libro mayor canónico; conserva fallback mientras despliega la migración."""
     owner_user_id = user.get("owner_user_id") or user.get("id")
     perfil_id = _safe_int_id(user.get("perfil_id"))
     if not owner_user_id or not perfil_id: return []
     try:
-        rows = (
-            sb.table("gas_lp_movement_ledger_canonical")
-            .select("id,source_id,facility_id,effective_at,movement_type,direction,liters,metadata")
-            .eq("user_id", str(owner_user_id))
-            .eq("perfil_id", perfil_id)
-            .gte("effective_at", f"{month}-01T00:00:00-06:00")
-            .lt("effective_at", f"{_gas_lp_next_month(month)}-01T00:00:00-06:00")
-            .order("effective_at")
-            .execute().data or []
-        )
+        rows = []
+        while True:
+            batch = (
+                sb.table("gas_lp_movement_ledger_canonical")
+                .select("id,source_id,facility_id,effective_at,movement_type,direction,liters,metadata")
+                .eq("user_id", str(owner_user_id))
+                .eq("perfil_id", perfil_id)
+                .gte("effective_at", f"{month}-01T00:00:00-06:00")
+                .lt("effective_at", f"{_gas_lp_next_month(month)}-01T00:00:00-06:00")
+                .order("effective_at").order("id")
+                .range(len(rows), len(rows) + 499)
+                .execute().data or []
+            )
+            rows.extend(batch)
+            if len(batch) < 500:
+                break
         for row in rows: row["_canonical_ledger"] = True
         return rows
     except Exception as exc:
+        if require_canonical:
+            raise
         logger.warning("gas_lp_canonical_ledger_unavailable perfil=%s month=%s err=%s", perfil_id, month, exc)
     try:
         return (
