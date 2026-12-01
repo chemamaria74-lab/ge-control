@@ -604,9 +604,9 @@ def update_report_totals(
 
 def get_reports(user_id: str, periodo: Optional[str] = None,
                 facility_id: Optional[int] = None,
-                perfil_id: Optional[int] = None) -> list:
+                perfil_id: Optional[int] = None, *, columns: str = "*") -> list:
     try:
-        q = get_supabase_admin().table("reports").select("*").eq("user_id", user_id)
+        q = get_supabase_admin().table("reports").select(columns).eq("user_id", user_id)
         if periodo:
             q = q.eq("periodo", periodo)
         if facility_id is not None:

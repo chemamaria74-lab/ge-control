@@ -11,18 +11,13 @@ from services.gas_lp_inventory_control import build_station_ledger
 logger = logging.getLogger(__name__)
 
 
-def _previous_month(month: str) -> str:
-    try:
-        year, number = (int(part) for part in str(month).split("-", 1))
-        if number == 1:
-            return f"{year - 1}-12"
-        return f"{year}-{number - 1:02d}"
-    except (TypeError, ValueError):
-        return ""
+def _next_month(month: str) -> str:
+    year, number = map(int, month.split("-"))
+    return f"{year + 1:04d}-01" if number == 12 else f"{year:04d}-{number + 1:02d}"
 
 
-def resolve_initial_inventory(user: dict, month: str, facility_id: int) -> dict:
-    """Usa apertura explícita, cierre oficial o cierre teórico recalculado."""
+def resolve_initial_inventory(user: dict, month: str, facility_id: int | None) -> dict:
+    """Arrastra la última apertura o cierre verificable de la misma instalación."""
     from routes.internal_users_mod.core import (
         _gas_lp_admin_facilities,
         _gas_lp_inventory_movements,
@@ -30,57 +25,62 @@ def resolve_initial_inventory(user: dict, month: str, facility_id: int) -> dict:
         get_supabase_admin,
     )
 
-    owner_user_id = user.get("owner_user_id") or user.get("id")
-    perfil_id = user.get("perfil_id")
-    try:
-        current_reports = get_reports(
-            owner_user_id, month, facility_id=facility_id, perfil_id=perfil_id,
-        )
-    except Exception as exc:
-        logger.warning("gas_lp_initial_current_failed facility=%s month=%s err=%s", facility_id, month, exc)
-        current_reports = []
-    if current_reports and current_reports[0].get("inventario_inicial") is not None:
-        return {"value": float(current_reports[0]["inventario_inicial"]), "source": "current_report", "pending": False}
+    owner = user.get("owner_user_id") or user.get("id")
+    profile = user.get("perfil_id")
+    pending = {"value": None, "source": "pending", "pending": True}
+    if len(month) != 7 or not month[:4].isdigit() or month[4:] not in {f"-{n:02d}" for n in range(1, 13)}:
+        return pending
+    if not owner or not profile or not facility_id:
+        return pending
 
-    previous_month = _previous_month(month)
-    try:
-        previous_reports = get_reports(
-            owner_user_id, previous_month, facility_id=facility_id, perfil_id=perfil_id,
-        ) if previous_month else []
-    except Exception as exc:
-        logger.warning("gas_lp_initial_previous_failed facility=%s month=%s err=%s", facility_id, previous_month, exc)
-        previous_reports = []
+    reports = get_reports(
+        owner, facility_id=facility_id, perfil_id=profile,
+        columns="periodo,status,closed_at,inventario_inicial,vol_existencias",
+    )
+    for report in reports:
+        if report.get("periodo") == month and report.get("inventario_inicial") is not None:
+            return {"value": float(report["inventario_inicial"]), "source": "current_report", "pending": False}
 
-    closed = next((report for report in previous_reports if report_is_closed(report, previous_month)), None)
-    if closed and closed.get("vol_existencias") is not None:
-        return {
-            "value": float(closed["vol_existencias"]), "source": "previous_closed_report",
-            "source_month": previous_month, "pending": False,
-        }
+    history = sorted(
+        (report for report in reports if report.get("periodo") and report["periodo"] < month),
+        key=lambda report: (report["periodo"], report_is_closed(report)),
+        reverse=True,
+    )
+    for report in history:
+        anchor = report["periodo"]
+        if report_is_closed(report) and report.get("vol_existencias") is not None:
+            opening = float(report["vol_existencias"])
+            start = _next_month(anchor)
+        elif report.get("inventario_inicial") is not None:
+            opening = float(report["inventario_inicial"])
+            start = anchor
+        else:
+            continue
 
-    draft = next((report for report in previous_reports if report.get("inventario_inicial") is not None), None)
-    if draft:
+        if start == month:
+            return {"value": opening, "source": "previous_closed_report", "source_month": anchor, "pending": False}
+
         try:
+            inventory_user = {**user, "owner_user_id": owner, "perfil_id": profile}
             facility = next(
-                (item for item in _gas_lp_admin_facilities(user)
-                 if _safe_int_id(item.get("id")) == _safe_int_id(facility_id)),
+                (row for row in _gas_lp_admin_facilities(inventory_user)
+                 if _safe_int_id(row.get("id")) == _safe_int_id(facility_id)),
                 None,
             )
-            if facility:
-                sb = get_supabase_admin()
+            if facility is None:
+                return pending
+            sb = get_supabase_admin()
+            while start < month:
                 ledger = build_station_ledger(
                     facility=facility,
                     invoices=[],
-                    movements=_gas_lp_inventory_movements(sb, user, previous_month),
-                    initial_inventory=float(draft["inventario_inicial"]),
+                    movements=_gas_lp_inventory_movements(sb, inventory_user, start, require_canonical=True),
+                    initial_inventory=opening,
                 )
-                return {
-                    "value": float(ledger["current_inventory"]),
-                    "source": "previous_calculated_report",
-                    "source_month": previous_month,
-                    "pending": False,
-                }
-        except Exception as exc:
-            logger.warning("gas_lp_initial_recalculation_failed facility=%s month=%s err=%s", facility_id, previous_month, exc)
-
-    return {"value": None, "source": "pending", "source_month": previous_month, "pending": True}
+                opening = float(ledger["current_inventory"])
+                start = _next_month(start)
+            return {"value": opening, "source": "previous_calculated_report", "source_month": anchor, "pending": False}
+        except Exception:
+            logger.exception("No se pudo arrastrar el inventario facility=%s month=%s", facility_id, month)
+            return pending
+    return pending
