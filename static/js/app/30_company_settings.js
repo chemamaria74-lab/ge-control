@@ -245,6 +245,7 @@ function resetAppState() {
   const started = performance.now();
   console.info('[GE] Gas LP cambio de empresa iniciado', { perfil_id: perfilId() });
   _appState.invalidate();  // forzar re-fetch de settings del nuevo perfil
+  if (typeof resetAdminInventory === 'function') resetAdminInventory();
 
   // ── 1. Limpiar campos de Configuración básica ──────────────────────────────
   ['rfc','fiscal_name','fiscal_cp','fiscal_regimen','sat_rfc_rep','sat_rfc_prov','factor_conversion'].forEach(id => {

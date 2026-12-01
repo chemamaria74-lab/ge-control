@@ -256,6 +256,22 @@ function _transferLiters(value) {
 
 let transferAnalysisView = 'grafica';
 let transferAnalysisData = null;
+let adminInventoryGeneration = 0;
+
+function resetAdminInventory() {
+  adminInventoryGeneration++;
+  transferAnalysisData = null;
+  adminAutoconsumoRows = [];
+  adminAutoconsumoEditingId = null;
+  if (adminAutoconsumoConfirmResolve) resolveAdminAutoconsumoConfirm(false);
+  const facility = document.getElementById('controlesFacility');
+  if (facility) facility.value = '';
+  const host = document.getElementById('transferAnalysisResults');
+  if (host) {
+    host.replaceChildren();
+    host.style.display = 'none';
+  }
+}
 let adminAutoconsumoRows = [];
 let adminAutoconsumoEditingId = null;
 let adminAutoconsumoConfirmResolve = null;
@@ -327,12 +343,12 @@ function renderTransferAnalysis(data) {
     const inventory = _transferNumber(ledger.current_inventory);
     const capacity = _transferNumber(ledger.capacity);
     const negative = inventory < 0;
-    const overCapacity = capacity > 0 && inventory > capacity * 1.03;
+    const overCapacity = capacity > 0 && inventory > capacity;
     const tone = negative || overCapacity ? '#991b1b' : '#166534';
-    const message = negative ? 'El cálculo está en negativo: registra las ventas o el traspaso recibido que esté pendiente.' : overCapacity ? 'El inventario teórico supera la capacidad configurada; revisa los registros pendientes.' : 'Inventario teórico dentro del rango esperado. Revisa la línea por día para ver ventas y recibidos.';
+    const message = negative ? 'Saldo teórico negativo. Revisa el inventario inicial, las entradas y las salidas antes de usar este saldo.' : overCapacity ? `El inventario teórico supera la capacidad configurada por ${_transferLiters(inventory - capacity)}. Revisa los movimientos y las lecturas.` : 'Inventario teórico dentro del rango esperado. Revisa la línea por día para ver ventas y recibidos.';
     const level = capacity > 0 ? `${(inventory / capacity * 100).toLocaleString('es-MX', {maximumFractionDigits: 1})}%` : '—';
     const content = (transferAnalysisView === 'fisico' ? _transferPhysicalTable(ledger.days, ledger.capacity) : _transferChart(ledger.days)) + _transferDailyTable(ledger.days);
-    return `<div style="border:1px solid #e5e7eb;border-left:4px solid ${tone};border-radius:8px;padding:14px;margin-bottom:10px;background:#fff"><b>${escapeHtml(facility.nombre || 'Instalación')}</b><div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:8px"><div><small style="color:#64748b">Inventario teórico</small><br><b style="${negative ? 'color:#dc2626' : ''}">${_transferLiters(inventory)}</b></div><div><small style="color:#64748b">Nivel teórico</small><br><b style="${negative ? 'color:#dc2626' : ''}">${level}</b></div><div><small style="color:#64748b">Capacidad</small><br><b>${_transferLiters(capacity)}</b></div><div><small style="color:#64748b">Puedes recibir</small><br><b>${_transferLiters(ledger.available_to_transfer)}</b></div></div><div style="margin-top:8px;color:#64748b;font-size:12px">Estimación calculada con los movimientos registrados; no es una medición física del tanque.</div><div style="margin-top:6px;color:${tone};font-weight:800;font-size:13px">${escapeHtml(message)}</div>${content}</div>`;
+    return `<div style="border:1px solid #e5e7eb;border-left:4px solid ${tone};border-radius:8px;padding:14px;margin-bottom:10px;background:#fff"><b>${escapeHtml(facility.nombre || 'Instalación')}</b><div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:8px"><div><small style="color:#64748b">Inventario teórico</small><br><b style="${negative ? 'color:#dc2626' : ''}">${_transferLiters(inventory)}</b></div><div><small style="color:#64748b">Nivel teórico</small><br><b style="${negative ? 'color:#dc2626' : ''}">${level}</b></div><div><small style="color:#64748b">Capacidad</small><br><b>${_transferLiters(capacity)}</b></div><div><small style="color:#64748b">Puedes recibir</small><br><b>${negative || ledger.available_to_transfer == null ? 'Por verificar' : _transferLiters(ledger.available_to_transfer)}</b></div></div><div style="margin-top:8px;color:#64748b;font-size:12px">Estimación calculada con los movimientos registrados; no es una medición física del tanque.</div><div style="margin-top:6px;color:${tone};font-weight:800;font-size:13px">${escapeHtml(message)}</div>${content}</div>`;
   }).join('');
 }
 
@@ -437,6 +453,7 @@ function renderAdminAutoconsumos(rows){
 }
 
 async function cargarAdminAutoconsumos(){
+  const generation = adminInventoryGeneration;
   const host = document.getElementById('transferAnalysisResults');
   const month = document.getElementById('transferAnalysisMonth')?.value || _adminInventoryCurrentMonth();
   const facilityId = document.getElementById('controlesFacility')?.value || '';
@@ -446,13 +463,15 @@ async function cargarAdminAutoconsumos(){
     if(facilityId) query.set('facility_id', facilityId);
     const response = await fetch(`/api/movimientos/autoconsumo?${query}`, {headers:authHeader()});
     const data = await response.json().catch(() => ({}));
+    if (generation !== adminInventoryGeneration) return;
     if(!response.ok) throw new Error(data.detail || 'No fue posible cargar los autoconsumos.');
     adminAutoconsumoRows = data.autoconsumos || [];
     renderAdminAutoconsumos(adminAutoconsumoRows);
-  }catch(error){ if(host) host.textContent=error.message || 'No fue posible cargar los autoconsumos.'; }
+  }catch(error){ if(host && generation === adminInventoryGeneration) host.textContent=error.message || 'No fue posible cargar los autoconsumos.'; }
 }
 
 async function guardarAdminAutoconsumo(id){
+  const generation = adminInventoryGeneration;
   const row = adminAutoconsumoRows.find(item => Number(item.id)===Number(id));
   const facilityId = Number(row?.facility_id || 0);
   const litersRaw = document.getElementById(`adminAutoLitros-${id}`)?.value || '';
@@ -462,11 +481,12 @@ async function guardarAdminAutoconsumo(id){
   if(!row || !facilityId || liters<=0 || !Number.isInteger(units) || units<=0 || !effectiveAt) return alert('Revisa instalación, fecha, litros y camionetas.');
   const facility = _adminAutoconsumoFacilities().find(item => String(item.id)===String(facilityId));
   const confirmed = await openAdminAutoconsumoConfirm({title:'Guardar corrección',text:'Verifica los datos antes de actualizar el inventario y los reportes.',data:`<b>Instalación:</b> ${escapeHtml(facility?.nombre || 'Sin instalación')}<br><b>Litros:</b> ${liters.toLocaleString('es-MX')} L<br><b>Camionetas:</b> ${units}<br><b>Fecha:</b> ${escapeHtml(effectiveAt.replace('T',' '))}`});
-  if(!confirmed) return;
+  if(!confirmed || generation !== adminInventoryGeneration) return;
   try{
     const response = await fetch(`/api/movimientos/autoconsumo/${id}`, {method:'PUT', headers:{'Content-Type':'application/json',...authHeader()}, body:JSON.stringify({volumen_litros:liters, volumen_litros_raw:litersRaw, fecha:effectiveAt, periodo:effectiveAt.slice(0,7), rfc_contribuyente:_perfilSeleccionado?.rfc || '', tipo_movimiento:'autoconsumo', descripcion:'Autoconsumo', facility_id:facilityId, cantidad_unidades:units})});
     const data = await response.json().catch(() => ({}));
     if(!response.ok) throw new Error(data.detail || 'No fue posible actualizar el autoconsumo.');
+    if (generation !== adminInventoryGeneration) return;
     showToast('Autoconsumo actualizado.', 'success');
     adminAutoconsumoEditingId = null;
     await cargarAdminAutoconsumos();
@@ -474,15 +494,17 @@ async function guardarAdminAutoconsumo(id){
 }
 
 async function eliminarAdminAutoconsumo(id){
+  const generation = adminInventoryGeneration;
   const row = adminAutoconsumoRows.find(item => Number(item.id)===Number(id));
   if(!row) return;
   const facility = _adminAutoconsumoFacilities().find(item => String(item.id)===String(row.facility_id));
   const confirmed = await openAdminAutoconsumoConfirm({title:'Eliminar autoconsumo',text:'Esta acción quitará el movimiento del inventario y de los reportes.',danger:true,data:`<b>Instalación:</b> ${escapeHtml(facility?.nombre || 'Sin instalación')}<br><b>Litros:</b> ${Number(row.volumen_litros||0).toLocaleString('es-MX')} L<br><b>UUID:</b> ${escapeHtml(row.uuid || id)}`});
-  if(!confirmed) return;
+  if(!confirmed || generation !== adminInventoryGeneration) return;
   try{
     const response = await fetch(`/api/movimientos/autoconsumo/${id}`, {method:'DELETE', headers:authHeader()});
     const data = await response.json().catch(() => ({}));
     if(!response.ok) throw new Error(data.detail || 'No fue posible eliminar el autoconsumo.');
+    if (generation !== adminInventoryGeneration) return;
     showToast('Autoconsumo eliminado.', 'info');
     await cargarAdminAutoconsumos();
   }catch(error){ alert(error.message || 'No fue posible eliminar el autoconsumo.'); }
@@ -490,6 +512,7 @@ async function eliminarAdminAutoconsumo(id){
 
 document.getElementById('btnLoadTransferAnalysis')?.addEventListener('click', async () => {
   if(transferAnalysisView === 'autoconsumos') return cargarAdminAutoconsumos();
+  const generation = adminInventoryGeneration;
   const monthInput = document.getElementById('transferAnalysisMonth');
   const month = monthInput?.value || new Date().toISOString().slice(0, 7);
   if (monthInput && !monthInput.value) monthInput.value = month;
@@ -500,11 +523,12 @@ document.getElementById('btnLoadTransferAnalysis')?.addEventListener('click', as
     const suffix = facilityId ? `?facility_id=${encodeURIComponent(facilityId)}` : '';
     const res = await fetch(`/api/history/${month}/inventory-control${suffix}`, {headers: authHeader()});
     const data = await res.json().catch(() => ({}));
+    if (generation !== adminInventoryGeneration) return;
     if (!res.ok) throw new Error(data.detail || 'No fue posible cargar el análisis.');
     transferAnalysisData = data;
     renderTransferAnalysis(data);
   } catch (error) {
-    if (host) host.textContent = error.message || 'No fue posible cargar el análisis.';
+    if (host && generation === adminInventoryGeneration) host.textContent = error.message || 'No fue posible cargar el análisis.';
   }
 });
 
@@ -1668,15 +1692,11 @@ async function loadHistorial() {
     const totals = data.totals || {};
     const rep    = data.report || {};
     _histMonthClosed = data.is_closed === true;
-    const prevInv = data.previous_inventory_final != null ? parseFloat(data.previous_inventory_final) : null;
     histZipFilename = data.zip_filename || null;
 
     // Prefer values from the saved SAT report (exact); fallback to aggregated records
     const hasReport = !!(rep && Object.keys(rep).length && (rep.id != null || rep.periodo || rep.total_recepciones != null));
-    // Cero es un inventario válido. Si aún no hay cierre, mostrar el cierre del
-    // mes calendario inmediato anterior como inventario inicial propuesto.
-    let invIni = (hasReport && rep.inventario_inicial != null) ? Number(rep.inventario_inicial) : null;
-    if (invIni == null && prevInv != null) invIni = prevInv;
+    const invIni = data.initial_inventory != null ? Number(data.initial_inventory) : null;
     const liveRecepciones = Number(totals.total_entradas || 0);
     const liveEntregas = Number(totals.total_salidas || 0);
     let invFin = (hasReport && rep.vol_existencias != null) ? Number(rep.vol_existencias) : null;
@@ -1684,10 +1704,6 @@ async function loadHistorial() {
       // Un borrador siempre refleja los movimientos vigentes, incluidos
       // autoconsumos y traspasos agregados después de generar el último archivo.
       invFin = invIni + liveRecepciones - liveEntregas;
-    }
-    if (invIni == null && hasReport && invFin != null) {
-      const calc = invFin + (rep.total_entregas || 0) - (rep.total_recepciones || 0);
-      if (calc > 0) invIni = calc;
     }
     const reportInfo = document.getElementById('histReportInfo');
     reportInfo.style.display = hasReport ? '' : 'none';
@@ -1878,9 +1894,9 @@ async function loadHistorial() {
     if (_histMonthClosed && data.report) {
       document.getElementById('btnDlHistZIP').style.display = '';
     }
-    const missingInitialInventory = !data.report && data.previous_inventory_final == null && hasAnyData;
+    const missingInitialInventory = invIni == null && hasAnyData;
     setHistCloseInfo(missingInitialInventory
-      ? `Hay movimientos, pero falta el inventario final de ${data.previous_period || 'mes anterior'}. Captura el inventario inicial antes de cerrar.`
+      ? 'Hay movimientos, pero no se encontró un saldo de referencia para esta instalación.'
       : (_histMonthClosed
       ? 'Mes cerrado. La información está bloqueada contra cambios y el ZIP permanece disponible para descarga.'
       : (hasAnyData
