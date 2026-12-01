@@ -98,3 +98,40 @@ def test_canonical_ledger_is_the_only_source_when_available():
     assert ledger["days"][0]["recepciones"] == 600.0
     assert ledger["days"][0]["autoconsumo"] == 100.0
     assert ledger["days"][0]["ventas"] == 200.0
+
+
+
+def test_opening_carries_closed_october_through_november_without_report(monkeypatch):
+    from routes.internal_users_mod import core
+    from services import gas_lp_initial_inventory as inventory
+
+    reports = [
+        {"periodo": "2026-10", "status": "closed", "vol_existencias": "3799.55"},
+    ]
+    movements = [
+        {"facility_id": 8, "effective_at": "2026-11-10", "movement_type": "transfer_in",
+         "direction": 1, "liters": "41365", "_canonical_ledger": True},
+        {"facility_id": 8, "effective_at": "2026-11-28", "movement_type": "sale",
+         "direction": -1, "liters": "44612.966", "_canonical_ledger": True},
+        {"facility_id": 9, "effective_at": "2026-11-28", "movement_type": "sale",
+         "direction": -1, "liters": "9000", "_canonical_ledger": True},
+    ]
+    def load_movements(_db, _user, month, *, require_canonical):
+        assert month == "2026-11"
+        assert require_canonical
+        return movements
+
+    monkeypatch.setattr(inventory, "get_reports", lambda *args, **kwargs: reports)
+    monkeypatch.setattr(core, "_gas_lp_admin_facilities", lambda user: [{"id": 8}])
+    monkeypatch.setattr(core, "get_supabase_admin", lambda: object())
+    monkeypatch.setattr(core, "_gas_lp_inventory_movements", load_movements)
+
+    user = {"owner_user_id": "owner", "perfil_id": 5}
+    assert inventory.resolve_initial_inventory(user, "2026-12", 8) == {
+        "value": 551.584, "source": "previous_calculated_report",
+        "source_month": "2026-10", "pending": False,
+    }
+    reports.insert(0, {"periodo": "2026-12", "inventario_inicial": 0})
+    assert inventory.resolve_initial_inventory(user, "2026-12", 8) == {
+        "value": 0.0, "source": "current_report", "pending": False,
+    }
