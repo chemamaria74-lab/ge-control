@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GE CONTROL | Portal Gas LP</title>
+  <link rel="icon" href="/static/img/favicon.svg">
+  <link rel="stylesheet" href="/static/css/ge-brand.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="/static/css/gas_lp/asistente.css?v=autoconsumos-uniformes-20261104">
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><img src="/static/img/ge-isotype-light.svg" alt="GE"><span>GE CONTROL</span></div>
+    <span class="badge"><i class="fa-solid fa-fire-flame-curved"></i> Gas LP</span>
+    <span class="badge" id="roleBadge">Rol -</span>
+    <div class="right">
+      <span class="badge" id="nameBadge">-</span>
+      <button class="btn sm" onclick="logout()">Salir</button>
+    </div>
+  </header>
+  <main>
+    <div class="hero">
+      <div>
+        <h1>Facturación Gas LP</h1>
+        <p class="muted">Captura clientes de consumo y timbra facturas de la empresa asignada.</p>
+      </div>
+    </div>
+    <section class="company-band">
+      <div>
+        <span class="muted">Empresa asignada</span>
+        <strong id="companyNameTop">—</strong>
+      </div>
+      <span class="pill" id="companyRfcTop">RFC —</span>
+    </section>
+    <nav class="tabs" aria-label="Secciones de facturación">
+      <button class="tab-btn active" id="tab-facturacion" type="button" onclick="switchPortalTab('facturacion','facturar')"><i class="fa-solid fa-file-invoice-dollar"></i> Facturación</button>
+      <button class="tab-btn" id="tab-clientes" type="button" onclick="switchPortalTab('clientes','clientes')"><i class="fa-solid fa-users"></i> Clientes</button>
+      <button class="tab-btn" id="tab-carta-porte" type="button" onclick="switchPortalTab('carta-porte')"><i class="fa-solid fa-truck-moving"></i> Carta Porte</button>
+      <button class="tab-btn" id="tab-inventario" type="button" onclick="switchPortalTab('inventario','estaciones')"><i class="fa-solid fa-gas-pump"></i> Inventario</button>
+    </nav>
+  <!-- ge-include: gas_lp/asistente/_facturacion.html -->
+  <!-- ge-include: gas_lp/asistente/_clientes.html -->
+  <!-- ge-include: gas_lp/asistente/_carta_porte.html -->
+  <!-- ge-include: gas_lp/asistente/_inventario.html -->
+  </main>
+  <!-- ge-include: gas_lp/asistente/_modals.html -->
+  <script src="/static/js/session_timeout.js?v=inactivity-fix-20260901"></script>
+  <script src="/static/js/gas_lp/asistente/00_state.js"></script>
+<script src="/static/js/gas_lp/asistente/10_utils.js?v=timbrado-zona-mx-20261103-inventory-20261201b"></script>
+  <script src="/static/js/gas_lp/asistente/20_clientes.js?v=autoconsumos-uniformes-20261104"></script>
+  <script src="/static/js/gas_lp/asistente/30_carta_porte.js?v=cp-gaslp-catalogos-ayudantes-folio-20260716"></script>
+  <script src="/static/js/gas_lp/asistente/40_facturacion.js?v=transfer-operation-date-20261031"></script>
+  <script src="/static/js/gas_lp/asistente/45_autoconsumo.js?v=autoconsumos-uniformes-20261104"></script>
+  <script src="/static/js/gas_lp/asistente/50_facturas_pagos.js?v=timbrado-20261102-2"></script>
+  <script src="/static/js/gas_lp/asistente/90_init.js"></script>
+</body>
+</html>
