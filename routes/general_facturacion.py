@@ -782,7 +782,6 @@ async def timbrar_factura_general(
 ):
     """Timbra una factura general mediante SW Sapien con idempotencia por empresa."""
     scope = _scope_required(authorization, x_perfil_id)
-    cfdi = build_general_cfdi(payload.factura)
     existing = _sb_list(FACTURAS, scope, active_only=False, order="created_at", desc=True)
     previous = next((row for row in existing if row.get("idempotency_key") == payload.idempotency_key), None)
     if previous:
@@ -794,6 +793,10 @@ async def timbrar_factura_general(
             )
         return {"ok": previous.get("status") == "timbrada", "reused": True, "factura": previous}
 
+    try:
+        cfdi = build_general_cfdi(payload.factura)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     sb = get_supabase_admin()
     stamp_slot = acquire_general_stamp_slot(
         sb, tenant_id=scope["tenant_id"], perfil_id=scope["perfil_id"]
