@@ -1309,10 +1309,10 @@
       <label for="histDeliveryOriginFacility">La factura salió de</label>
       <select id="histDeliveryOriginFacility" style="width:100%;padding:.55rem;border:1px solid #cbd5e1;border-radius:7px"></select>
     </div>
-    <div id="histDeliveryOriginError" style="display:none;color:#b91c1c;font-size:.75rem;margin-top:.55rem"></div>
-    <div style="display:flex;justify-content:flex-end;gap:.5rem;margin-top:1rem">
-      <button type="button" class="btn-secondary" id="histDeliveryOriginCancel">Cancelar</button>
-      <button type="button" class="btn-save" id="histDeliveryOriginSave"><i class="fa-solid fa-check" style="margin-right:.3rem"></i>Guardar corrección</button>
+    <div id="histDeliveryOriginError" role="alert" style="display:none;color:#b91c1c;font-size:.75rem;margin-top:.55rem"></div>
+    <div class="hist-delivery-origin-actions">
+      <button type="button" class="admin-auto-btn secondary" id="histDeliveryOriginCancel">Cancelar</button>
+      <button type="button" class="admin-auto-btn primary" id="histDeliveryOriginSave"><i class="fa-solid fa-check" style="margin-right:.3rem"></i>Guardar corrección</button>
     </div>
   </div>
 </div>
@@ -1322,7 +1322,7 @@
      ══════════════════════════════════════════════════════════════ -->
 <div class="main-panel" id="mpanel-config">
 
-<div class="admin-config-grid">
+<div class="admin-config-grid" hidden aria-hidden="true" style="display:none">
 <!-- ── Suscripción ─────────────────────────────────────────────────────── -->
 <div class="card subscription-card">
   <div class="subscription-head">
