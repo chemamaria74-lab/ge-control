@@ -1,7 +1,7 @@
 """Núcleo general para construir y validar CFDI 4.0 antes de SW Sapien."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Literal, Optional, Union
 from zoneinfo import ZoneInfo
@@ -89,6 +89,7 @@ class GeneralCfdiRequest(BaseModel):
     informacion_global_periodicidad: Optional[str] = Field(default=None, pattern=r"^(01|02|03|04|05)$")
     informacion_global_meses: Optional[str] = Field(default=None, pattern=r"^(0[1-9]|1[0-2])$")
     informacion_global_anio: Optional[int] = Field(default=None, ge=2021, le=2100)
+    fecha_emision: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$")
     notas: Optional[str] = Field(default=None, max_length=1000)
 
     @field_validator("moneda", "lugar_expedicion", "serie", "folio", mode="before")
@@ -112,6 +113,27 @@ class GeneralCfdiRequest(BaseModel):
                 "El CFDI de pago no se emite con conceptos comerciales generales.",
             ])
         return errors
+
+
+def _resolve_cfdi_issue_time(payload: GeneralCfdiRequest) -> str:
+    current = _cfdi_issue_time()
+    if payload.fecha_emision is None:
+        return current
+    if (
+        payload.tipo_comprobante != "I"
+        or payload.receptor.rfc != "XAXX010101000"
+        or payload.receptor.nombre != "PUBLICO EN GENERAL"
+        or not payload.informacion_global_periodicidad
+    ):
+        raise ValueError("La fecha de emisión manual solo aplica a facturas globales de Público en general.")
+    try:
+        requested = datetime.fromisoformat(payload.fecha_emision)
+    except ValueError as exc:
+        raise ValueError("Captura una fecha y hora de emisión válida.") from exc
+    now = datetime.fromisoformat(current)
+    if not now - timedelta(hours=72) <= requested <= now:
+        raise ValueError("La fecha de emisión debe estar dentro de las últimas 72 horas y no puede ser futura.")
+    return requested.isoformat(timespec="seconds")
 
 
 def build_general_cfdi(payload: GeneralCfdiRequest) -> dict:
@@ -197,7 +219,7 @@ def build_general_cfdi(payload: GeneralCfdiRequest) -> dict:
         "Version": "4.0",
         "Serie": payload.serie or "",
         "Folio": payload.folio or "",
-        "Fecha": _cfdi_issue_time(),
+        "Fecha": _resolve_cfdi_issue_time(payload),
         "FormaPago": payload.forma_pago or "",
         "MetodoPago": payload.metodo_pago or "",
         "SubTotal": _money(subtotal),
