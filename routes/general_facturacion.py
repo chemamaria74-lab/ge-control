@@ -892,6 +892,19 @@ async def timbrar_factura_general(
     return {"ok": True, "reused": False, "factura": row}
 
 
+def _filter_invoice_issue_month(query, period: str):
+    year, month = map(int, period.split("-"))
+    mexico = ZoneInfo("America/Mexico_City")
+    start = datetime(year, month, 1, tzinfo=mexico).astimezone(timezone.utc).isoformat()
+    end = datetime(year + (month == 12), month % 12 + 1, 1, tzinfo=mexico).astimezone(timezone.utc).isoformat()
+    issue_date = "cfdi_json->>Fecha"
+    return query.or_(
+        f"{issue_date}.like.{period}-*,"
+        f"and({issue_date}.is.null,created_at.gte.{start},created_at.lt.{end}),"
+        f'and({issue_date}.eq."",created_at.gte.{start},created_at.lt.{end})'
+    )
+
+
 @router.get("/facturas")
 async def listar_facturas_generales(
     mes: Optional[str] = Query(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
@@ -905,13 +918,8 @@ async def listar_facturas_generales(
         scope,
         "id,status,tipo_comprobante,serie,folio,uuid_sat,cfdi_json,created_at,updated_at,estado_pago,fecha_pago,fecha_vencimiento,saldo_pendiente,cancelacion_status,email_delivery,pago_verificado_banco,pago_verificado_at,pago_referencia_bancaria,pago_movimiento_id"
     )
-    start_utc = end_utc = None
     if mes:
-        year, month = map(int, mes.split("-"))
-        start_local = datetime(year, month, 1, tzinfo=ZoneInfo("America/Mexico_City"))
-        end_local = datetime(year + (month == 12), month % 12 + 1, 1, tzinfo=ZoneInfo("America/Mexico_City"))
-        start_utc, end_utc = start_local.astimezone(timezone.utc).isoformat(), end_local.astimezone(timezone.utc).isoformat()
-        query = query.gte("created_at", start_utc).lt("created_at", end_utc)
+        query = _filter_invoice_issue_month(query, mes)
     status_map = {"vigentes": "timbrada", "canceladas": "cancelada", "cancelacion_en_proceso": "cancelacion_en_proceso"}
     if estado in status_map:
         query = query.eq("status", status_map[estado])
@@ -922,8 +930,6 @@ async def listar_facturas_generales(
             scope,
             "id,status,tipo_comprobante,serie,folio,uuid_sat,cfdi_json,created_at,updated_at,estado_pago,fecha_pago,fecha_vencimiento,saldo_pendiente,cancelacion_status,email_delivery,pago_verificado_banco,pago_verificado_at,pago_referencia_bancaria,pago_movimiento_id"
         )
-        if start_utc and end_utc:
-            query = query.gte("created_at", start_utc).lt("created_at", end_utc)
         if estado in status_map:
             query = query.eq("status", status_map[estado])
         rows = (query.order("created_at", desc=True).limit(1000).execute().data or [])
@@ -1221,13 +1227,8 @@ async def exportar_facturas_generales_excel(
     from openpyxl.utils import get_column_letter
 
     scope = _scope_required(authorization, x_perfil_id)
-    year, month = map(int, mes.split("-"))
-    start_local = datetime(year, month, 1, tzinfo=ZoneInfo("America/Mexico_City"))
-    end_local = datetime(year + (month == 12), month % 12 + 1, 1, tzinfo=ZoneInfo("America/Mexico_City"))
     fields = "id,status,serie,folio,uuid_sat,cfdi_json,created_at,estado_pago,fecha_pago,fecha_vencimiento,saldo_pendiente"
-    query = (_profile_invoice_query(scope, fields)
-             .gte("created_at", start_local.astimezone(timezone.utc).isoformat())
-             .lt("created_at", end_local.astimezone(timezone.utc).isoformat()))
+    query = _filter_invoice_issue_month(_profile_invoice_query(scope, fields), mes)
     status_map = {"vigentes": "timbrada", "canceladas": "cancelada", "cancelacion_en_proceso": "cancelacion_en_proceso"}
     if estado in status_map:
         query = query.eq("status", status_map[estado])
