@@ -1062,6 +1062,10 @@ def _detect_pdf_document(content: bytes) -> dict[str, Any]:
         "valor_mercancia": total or subtotal,
         "origen_sugerido": origen,
         "destino_sugerido": receptor_nombre,
+        "destino_estacion": _regex_first(
+            r"\bPRODUCTO\s+DESTINO\s+FECHA\s+DE\s+CARGA\b[^\f]{0,240}?\b(ES\s*\d{5})\b\s+\d{2}/\d{2}/\d{4}\b",
+            upper,
+        ),
         "orden": mgc_operational.get("orden", ""),
         "operador_nombre": mgc_operational.get("operador_nombre", ""),
         "vehiculo_alias": mgc_operational.get("vehiculo_alias", ""),
@@ -3097,6 +3101,7 @@ def _expand_route_with_installations(
     }
     metadata["destino_instalacion"] = {
         "id": destino.get("id"),
+        "clave_instalacion": _first_text(destino.get("clave_instalacion"), _meta(destino).get("clave_instalacion")),
         "nombre": expanded["nombre_destino"],
         "rfc": destino.get("rfc"),
         "cp": expanded["cp_destino"],
