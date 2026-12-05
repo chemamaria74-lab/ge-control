@@ -366,7 +366,7 @@ function trv2RouteMatchesClient(route = {}, cliente = {}) {
   const clienteId = Number(cliente?.id || 0);
   if (!clienteId || !route) return false;
   const meta = route.metadata && typeof route.metadata === 'object' ? route.metadata : {};
-  const destino = trv2FindCatalog('destinos', route.destino_id);
+  const destino = trv2RouteDestination(route);
   if (Number(route.cliente_id || meta.cliente_id || meta.destino_cliente_id || 0) === clienteId) return true;
   if (Number(destino?.cliente_id || 0) === clienteId) return true;
   const clienteCp = String(cliente.cp || '').trim();
@@ -405,21 +405,35 @@ function trv2RouteMatchScore(route = {}, cliente = {}, detected = {}) {
   if (proveedorText && routeOrigenText && (routeOrigenText.includes(proveedorText) || proveedorText.includes(routeOrigenText))) score += 50;
   score += trv2DocTokenOverlapScore(proveedorText, routeOrigenRaw) * 25;
   const origenDetectado = trv2DocNormalizeText(detected.origen_sugerido || detected.origen || '');
-  if (origenDetectado && routeOrigenText && (routeOrigenText.includes(origenDetectado) || origenDetectado.includes(routeOrigenText))) score += 15;
+  const originNames = [route.nombre_origen, route.origen, meta.nombre_origen, meta.origen_instalacion?.nombre, origen?.nombre];
+  if (origenDetectado && originNames.some(name => {
+    const normalized = trv2DocNormalizeText(name || '');
+    return normalized && (origenDetectado === normalized || origenDetectado.startsWith(normalized + ' ') || normalized.startsWith(origenDetectado + ' '));
+  })) score += 15;
   const clienteText = trv2DocNormalizeText(cliente.nombre || cliente.razon_social || detected.cliente_nombre || detected.receptor_nombre || '');
   const routeDestinoText = trv2DocNormalizeText(`${route.nombre_destino || route.destino || meta.nombre_destino || meta.destino_nombre || ''}`);
   if (clienteText && routeDestinoText && (routeDestinoText.includes(clienteText) || clienteText.includes(routeDestinoText))) score += 20;
   return score;
 }
 
+function trv2StationKey(value) {
+  return String(value || '').trim().toUpperCase().replace(/^ES\s*/, '').replace(/^0+(?=\d)/, '');
+}
+
+function trv2RouteDestination(route) {
+  const saved = route.metadata?.destino_instalacion;
+  const id = route.destino_id || route.destino_catalogo_id || saved?.id;
+  return {...saved, ...(id ? trv2FindCatalog('destinos', id) : null)};
+}
+
 function trv2DefaultRouteForClient(cliente = {}, detected = {}) {
-  const station = String(detected.destino_estacion || '').trim().toUpperCase().replace(/^ES\s*/, '');
+  const station = trv2StationKey(detected.destino_estacion);
   const matches = (TRV2_CATALOGS.rutas || [])
     .filter(route => {
       if (!station) return true;
-      const destination = trv2FindCatalog('destinos', route.destino_id) || route.metadata?.destino_instalacion;
-      const key = destination?.clave_instalacion || destination?.metadata?.clave_instalacion;
-      return destination?.activo !== false && String(key || '').trim().toUpperCase().replace(/^ES\s*/, '') === station;
+      const destination = trv2RouteDestination(route);
+      const key = destination.clave_instalacion || destination.metadata?.clave_instalacion || route.metadata?.destino_instalacion?.clave_instalacion;
+      return destination.activo !== false && trv2StationKey(key) === station;
     })
     .map(route => ({route, score: trv2RouteMatchScore(route, cliente, detected)}))
     .filter(item => item.score > 0)
@@ -523,7 +537,10 @@ function trv2UpdateTripDatesFromRoute(scope = TRV2_DOCUMENT_SCOPE || 'carga') {
   if (hint) {
     const distance = Number(route?.distancia_km || 0);
     const arrival = llegadaInput?.value ? llegadaInput.value.replace('T', ' ') : 'Pendiente';
-    hint.textContent = route ? `Distancia: ${distance || 0} km · Duración: ${duration || 0} min · Llegada estimada: ${arrival}` : '';
+    const station = TRV2_DOCUMENT_DETECTED?.detected?.destino_estacion;
+    hint.textContent = route
+      ? `Distancia: ${distance || 0} km · Duración: ${duration || 0} min · Llegada estimada: ${arrival}`
+      : station ? `Destino de la factura ${station}. Selecciona una ruta o verifica en Catálogos que haya una ruta activa vinculada a esa instalación.` : '';
   }
   trv2UpdateDocumentPending(scope);
 }
