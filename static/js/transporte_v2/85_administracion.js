@@ -122,7 +122,10 @@ function trv2RenderOperatorDashboard(data = {}) {
           </div>
           <div class="trv2-route-card-actions">
             <em class="${String(item.estado || '').toUpperCase() === 'DESCANSO' ? 'warning' : 'active'}">${trv2Esc(trv2AdminStatusLabel(item.estado))}</em>
-            ${isPretrip ? '<span class="trv2-status warning">Previo a carga</span>' : `<button class="trv2-mini-btn trv2-mini-btn-danger" type="button" onclick="trv2AdminFinalizeTrip(${Number(item.viaje_id)})">
+            ${isPretrip ? `<span class="trv2-status warning">Previo a carga</span>
+              ${Number(item.access_id) > 0 ? `<button class="trv2-mini-btn trv2-mini-btn-danger" type="button"
+                data-recorrido-iniciado-at="${trv2Esc(item.recorrido_iniciado_at || '')}"
+                onclick="trv2AdminStopPretrip(this, ${Number(item.access_id)})">Detener recorrido</button>` : ''}` : `<button class="trv2-mini-btn trv2-mini-btn-danger" type="button" onclick="trv2AdminFinalizeTrip(${Number(item.viaje_id)})">
               <i class="fa-solid fa-flag-checkered"></i> Finalizar viaje
             </button>`}
           </div>
@@ -169,6 +172,27 @@ async function trv2LoadOperatorDashboard(options = {}) {
     return;
   }
   trv2RenderOperatorDashboard(data);
+}
+
+async function trv2AdminStopPretrip(button, accessId) {
+  const note = prompt('Para detener este recorrido y conservar su historial, indica el motivo.');
+  if (note === null) return;
+  if (!note.trim() || note.trim().length > 500) {
+    trv2Toast('Indica un motivo de hasta 500 caracteres.', 'error');
+    return;
+  }
+  button.disabled = true;
+  try {
+    const data = await trv2Api('POST', `/api/tr-v2/operator/dashboard/pretrip/${accessId}/stop`, {
+      nota: note.trim(),
+      recorrido_iniciado_at: button.dataset.recorridoIniciadoAt,
+    });
+    if (!data?.ok) return;
+    trv2Toast('Recorrido detenido por administración.', 'success');
+    await trv2LoadOperatorDashboard({search: true, force: true});
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function trv2AdminFinalizeTrip(viajeId) {
