@@ -7981,6 +7981,7 @@ async def transporte_v2_operator_dashboard(
         items.append({
             "viaje_id": 0,
             "access_id": access.get("id"),
+            "recorrido_iniciado_at": (events[0] if events else {}).get("created_at"),
             "estado": estado,
             "operador_id": chofer_id,
             "operador_nombre": _first_text(choferes.get(chofer_id, {}).get("nombre"), f"Operador #{chofer_id}"),
@@ -8003,6 +8004,71 @@ async def transporte_v2_operator_dashboard(
             } for event in events[-8:]],
         })
     return {"ok": True, "summary": summary, "items": items}
+
+
+def _save_operator_pretrip(sb: Any, access: dict[str, Any], pretrip: dict[str, Any]) -> None:
+    query = (
+        sb.table(TBL_OPERADOR_ACCESOS)
+        .update({"pretrip_json": pretrip, "updated_at": _now_iso()})
+        .eq("id", access["id"])
+        .eq("status", "activo")
+    )
+    if access.get("updated_at"):
+        query = query.eq("updated_at", access["updated_at"])
+    else:
+        query = query.is_("updated_at", "null")
+    if not query.execute().data:
+        raise HTTPException(409, "El recorrido cambió. Actualiza la pantalla e inténtalo de nuevo.")
+
+
+@router.post("/tr-v2/operator/dashboard/pretrip/{access_id}/stop")
+async def transporte_v2_operator_dashboard_stop_pretrip(
+    access_id: int,
+    payload: dict[str, Any],
+    authorization: str = Header(default=""),
+    perfil_id: Optional[int] = Query(default=None),
+    x_perfil_id: str = Header(default=""),
+):
+    uid, token = _auth(authorization)
+    pid = _profile_id(perfil_id, x_perfil_id)
+    _require_profile_if_present(uid, token, pid)
+    note = _first_text(payload.get("nota"))
+    if not note or len(note) > 500:
+        raise HTTPException(400, "Indica un motivo de hasta 500 caracteres.")
+    sb = _sb(token)
+    rows = (
+        sb.table(TBL_OPERADOR_ACCESOS)
+        .select("id,chofer_id,pretrip_json,updated_at")
+        .eq("id", access_id)
+        .eq("user_id", uid)
+        .eq("perfil_id", pid)
+        .eq("status", "activo")
+        .limit(1).execute().data or []
+    )
+    if not rows:
+        raise HTTPException(404, "Recorrido no encontrado para esta empresa.")
+    access = rows[0]
+    pretrip = _parse_json_value(access.get("pretrip_json"), {})
+    events = pretrip.get("eventos") if isinstance(pretrip.get("eventos"), list) else []
+    started_at = _first_text((events[0] if events else {}).get("created_at"))
+    if (
+        _first_text(pretrip.get("estado")).upper() not in {"EN_RUTA_VACIO", "EN_TERMINAL"}
+        or started_at != _first_text(payload.get("recorrido_iniciado_at"))
+    ):
+        raise HTTPException(409, "El recorrido mostrado ya no está activo. Actualiza la pantalla.")
+    state = "FINALIZADO_SIN_CARGA"
+    event = {
+        "accion": "DETENER_ADMINISTRACION",
+        "estado": state,
+        "etapa": "TRASLADO_VACIO",
+        "nota": note,
+        "created_at": _now_iso(),
+        "operador_id": access.get("chofer_id"),
+        "origen_evento": "ADMINISTRACION",
+        "administrador_id": uid,
+    }
+    _save_operator_pretrip(sb, access, {**pretrip, "estado": state, "eventos": [*events, event]})
+    return {"ok": True}
 
 
 @router.post("/tr-v2/operator/dashboard/{viaje_id}/finalize")
@@ -8465,10 +8531,7 @@ async def transporte_v2_operator_pretrip(payload: dict[str, Any], authorization:
         })
         pretrip = {"estado": "SIN_INICIAR", "etapa": "TRASLADO_VACIO", "eventos": [], "historial": history[-25:]}
         try:
-            sb.table(TBL_OPERADOR_ACCESOS).update({
-                "pretrip_json": pretrip,
-                "updated_at": _now_iso(),
-            }).eq("id", acc.get("id")).execute()
+            _save_operator_pretrip(sb, acc, pretrip)
         except Exception as exc:
             if _missing_column_from_error(exc) == "pretrip_json":
                 raise HTTPException(409, "La migración diferida de prebitácora aún no ha sido aplicada.") from exc
@@ -8515,12 +8578,9 @@ async def transporte_v2_operator_pretrip(payload: dict[str, Any], authorization:
         event["ubicacion"] = location
     events = pretrip.get("eventos") if isinstance(pretrip.get("eventos"), list) else []
     events.append(event)
-    pretrip = {"estado": new_state, "etapa": "TRASLADO_VACIO", "eventos": events}
+    pretrip = {**pretrip, "estado": new_state, "etapa": "TRASLADO_VACIO", "eventos": events}
     try:
-        sb.table(TBL_OPERADOR_ACCESOS).update({
-            "pretrip_json": pretrip,
-            "updated_at": _now_iso(),
-        }).eq("id", acc.get("id")).execute()
+        _save_operator_pretrip(sb, acc, pretrip)
     except Exception as exc:
         if _missing_column_from_error(exc) == "pretrip_json":
             raise HTTPException(409, "La migración diferida de prebitácora aún no ha sido aplicada.") from exc
