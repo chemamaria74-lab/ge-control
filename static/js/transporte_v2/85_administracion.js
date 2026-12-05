@@ -175,22 +175,20 @@ async function trv2LoadOperatorDashboard(options = {}) {
 }
 
 async function trv2AdminStopPretrip(button, accessId) {
-  const note = prompt('Para detener este recorrido y conservar su historial, indica el motivo.');
-  if (note === null) return;
-  if (!note.trim() || note.trim().length > 500) {
-    trv2Toast('Indica un motivo de hasta 500 caracteres.', 'error');
-    return;
-  }
+  if (button.disabled) return;
   button.disabled = true;
+  const label = button.textContent;
+  button.textContent = 'Deteniendo…';
   try {
     const data = await trv2Api('POST', `/api/tr-v2/operator/dashboard/pretrip/${accessId}/stop`, {
-      nota: note.trim(),
+      nota: 'Detenido manualmente por administración.',
       recorrido_iniciado_at: button.dataset.recorridoIniciadoAt,
     });
     if (!data?.ok) return;
     trv2Toast('Recorrido detenido por administración.', 'success');
     await trv2LoadOperatorDashboard({search: true, force: true});
   } finally {
+    button.textContent = label;
     button.disabled = false;
   }
 }
