@@ -23,6 +23,7 @@ const TRV2_DOC_FIELDS = [
   ['total', 'Total', 'number'],
   ['origen_sugerido', 'Origen sugerido'],
   ['destino_sugerido', 'Destino sugerido'],
+  ['destino_estacion', 'Clave de estación de destino'],
   ['pg', 'PG'],
   ['lugar_expedicion', 'Lugar expedición'],
   ['fecha_factura', 'Fecha factura'],
@@ -412,11 +413,19 @@ function trv2RouteMatchScore(route = {}, cliente = {}, detected = {}) {
 }
 
 function trv2DefaultRouteForClient(cliente = {}, detected = {}) {
+  const station = String(detected.destino_estacion || '').trim().toUpperCase().replace(/^ES\s*/, '');
   const matches = (TRV2_CATALOGS.rutas || [])
+    .filter(route => {
+      if (!station) return true;
+      const destination = trv2FindCatalog('destinos', route.destino_id) || route.metadata?.destino_instalacion;
+      const key = destination?.clave_instalacion || destination?.metadata?.clave_instalacion;
+      return destination?.activo !== false && String(key || '').trim().toUpperCase().replace(/^ES\s*/, '') === station;
+    })
     .map(route => ({route, score: trv2RouteMatchScore(route, cliente, detected)}))
     .filter(item => item.score > 0)
     .sort((a, b) => b.score - a.score);
   if (!matches.length) return null;
+  if (station && matches[0].score === matches[1]?.score) return null;
   return matches[0].route;
 }
 
@@ -434,7 +443,7 @@ function trv2ApplyClientRouteDefault(scope = TRV2_DOCUMENT_SCOPE || 'carga', man
   if (
     currentRoute
     && trv2RouteMatchesDetectedFamily(currentRoute, detected)
-    && (!providerDetected || (route?.id && Number(route.id) === Number(currentRoute.id)))
+    && (!(providerDetected || detected.destino_estacion) || (route?.id && Number(route.id) === Number(currentRoute.id)))
     && trv2RouteMatchesClient(currentRoute, cliente)
   ) {
     trv2UpdateTripDatesFromRoute(scope);
@@ -444,6 +453,11 @@ function trv2ApplyClientRouteDefault(scope = TRV2_DOCUMENT_SCOPE || 'carga', man
     routeSelect.value = String(route.id);
     trv2UpdateTripDatesFromRoute(scope);
     if (manual) trv2Toast('Ruta del cliente aplicada automáticamente.', 'info');
+    return;
+  }
+  if (detected.destino_estacion) {
+    routeSelect.value = '';
+    trv2UpdateTripDatesFromRoute(scope);
     return;
   }
   trv2UpdateDocumentPending(scope);
