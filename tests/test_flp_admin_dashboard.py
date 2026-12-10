@@ -152,6 +152,18 @@ def test_reassigned_uuid_is_removed_from_old_facility_snapshot():
     assert merged["salidas"] == []
 
 
+def test_invoice_summary_prefers_corrected_origin_column_over_stale_metadata():
+    from routes.internal_users_mod.facturas import _gas_lp_compact_factura_for_list
+
+    factura = _gas_lp_compact_factura_for_list({
+        "id": 77,
+        "origen_nombre": "Estación Zacatecas",
+        "metadata": {"origen_nombre": "Planta y Bodega Aure Gas"},
+    })
+
+    assert factura["origen_nombre"] == "Estación Zacatecas"
+
+
 def test_history_capacity_uses_admin_total_before_legacy_mirror(monkeypatch):
     import routes.history as history
 
