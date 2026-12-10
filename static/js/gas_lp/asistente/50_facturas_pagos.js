@@ -562,7 +562,12 @@ function facturaView(f){
     const isTraspaso = !isCartaPorte && (md.tipo_operacion === 'traspaso' || md.is_transfer);
     const op = isCartaPorte ? 'Carta Porte' : (isTraspaso ? 'Traspaso' : 'Venta');
     const transferReceiver = f.receptor_nombre || md.receptor_nombre || f.empresa_nombre || md.empresa_nombre || f.cliente_nombre || md.cliente_nombre || f.nombre_receptor || issuerFiscalName();
-    const transferRoute = [md.origen_nombre, md.destino_nombre].filter(Boolean).join(' → ');
+    // Las reasignaciones administrativas actualizan las columnas canónicas de
+    // la factura. El metadata conserva el dato histórico del timbrado, así que
+    // para el resumen/buscador debe ganar siempre el nombre canónico actual.
+    const currentOriginName = f.origen_nombre || md.origen_nombre || '';
+    const currentDestinationName = f.destino_nombre || md.destino_nombre || '';
+    const transferRoute = [currentOriginName, currentDestinationName].filter(Boolean).join(' → ');
     const cartaPorteRoute = [cp.origen_nombre || md.origen_nombre, cp.destino_nombre || md.destino_nombre].filter(Boolean).join(' → ');
     const destino = isCartaPorte ? (cp.destino_nombre || f.destino_nombre || md.destino_nombre || 'Carta Porte') : (isTraspaso ? (transferReceiver || 'Misma empresa') : (f.cliente_nombre || md.cliente_nombre || f.rfc_receptor || '—'));
     const assistant = assistantInfo(f).name;
@@ -588,7 +593,7 @@ function facturaView(f){
       isCartaPorte,
       isTraspaso,
       op,
-      origen: isCartaPorte ? (cp.origen_nombre || md.origen_nombre || cartaPorteRoute || '—') : (isTraspaso ? (transferRoute || md.origen_nombre || '—') : (md.origen_nombre || '—')),
+      origen: isCartaPorte ? (cp.origen_nombre || currentOriginName || cartaPorteRoute || '—') : (isTraspaso ? (transferRoute || currentOriginName || '—') : (currentOriginName || '—')),
       destino: destino || '—',
       destinoSub: isCartaPorte ? 'Carta Porte tipo T' : (isTraspaso ? 'misma empresa · Uso CFDI S01' : ''),
       litros: litrosValue.toLocaleString('es-MX',{minimumFractionDigits:4,maximumFractionDigits:4}),
