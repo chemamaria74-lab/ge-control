@@ -607,7 +607,7 @@ function facturaView(f){
       folio: facturaFolioLabel(f),
       uuid: f.uuid_sat || '—',
       docs,
-      search: [facturaFolioLabel(f),facturaObservaciones(f),f.uuid_sat,f.rfc_receptor,f.cliente_nombre,md.cliente_nombre,f.destino_nombre,md.destino_nombre,f.origen_nombre,md.origen_nombre,cp.origen_nombre,cp.destino_nombre,assistant,pago,paymentStatus,op].join(' ').toLowerCase()
+      search: [facturaFolioLabel(f),facturaObservaciones(f),f.uuid_sat,f.rfc_receptor,f.cliente_nombre,md.cliente_nombre,currentDestinationName,currentOriginName,cp.origen_nombre,cp.destino_nombre,assistant,pago,paymentStatus,op].join(' ').toLowerCase()
     };
 }
 function renderFacturasTable(rows, tbody, emptyText){
