@@ -985,6 +985,7 @@ async def update_delivery_origins_bulk(
     sb = get_supabase_admin()
     updated_invoice_count = 0
     updated_record_count = 0
+    target_name = target.get("nombre") or target.get("clave_instalacion") or ""
     for start in range(0, len(invoice_ids), 100):
         chunk = invoice_ids[start:start + 100]
         if not chunk:
@@ -994,6 +995,10 @@ async def update_delivery_origins_bulk(
             .update({
                 "facility_id": payload.facility_id,
                 "origen_facility_id": payload.facility_id,
+                # Facturas/Buscador muestra este campo descriptivo. Mantenerlo
+                # alineado con el ID evita que el portal Asistente conserve el
+                # nombre de la planta donde se timbró originalmente.
+                "origen_nombre": target_name,
             })
             .eq("perfil_id", perfil_id)
             .in_("id", chunk)
@@ -1032,7 +1037,7 @@ async def update_delivery_origins_bulk(
         "updated_invoices": updated_invoice_count,
         "updated_records": updated_record_count,
         "facility_id": payload.facility_id,
-        "facility_name": target.get("nombre") or target.get("clave_instalacion") or "",
+        "facility_name": target_name,
     })
 
 
@@ -1105,17 +1110,20 @@ async def update_delivery_origin(
             raise HTTPException(409, "No se puede mover la salida porque el mes está cerrado en una de las instalaciones. Reabre el mes antes de corregirla.")
 
     if invoice:
+        target_name = target.get("nombre") or target.get("clave_instalacion") or ""
         metadata = dict(_metadata(invoice))
         metadata.update({
             "facility_id": payload.facility_id,
             "origen_facility_id": payload.facility_id,
-            "origen_facility_name": target.get("nombre") or target.get("clave_instalacion") or "",
+            "origen_facility_name": target_name,
+            "origen_nombre": target_name,
             "origin_corrected_from_facility_id": previous_facility_id,
             "origin_corrected_by": uid,
         })
         update_payload = {
             "facility_id": payload.facility_id,
             "origen_facility_id": payload.facility_id,
+            "origen_nombre": target_name,
             "metadata": metadata,
         }
         update_query = (
