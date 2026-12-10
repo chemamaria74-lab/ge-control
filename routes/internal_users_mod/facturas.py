@@ -108,9 +108,14 @@ _GAS_LP_FACTURA_LIST_METADATA_KEYS = {
 }
 
 
-def _gas_lp_compact_factura_for_list(row: dict) -> dict:
+def _gas_lp_compact_factura_for_list(row: dict, facility_names: dict[int, str] | None = None) -> dict:
     md = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
     compact_md = {key: md.get(key) for key in _GAS_LP_FACTURA_LIST_METADATA_KEYS if key in md}
+    origin_name = row.get("origen_nombre") or compact_md.get("origen_nombre") or ""
+    operation = str(row.get("tipo_operacion") or md.get("tipo_operacion") or "").lower()
+    if operation != "traspaso" and not (row.get("is_transfer") or md.get("is_transfer")) and not _gas_lp_factura_is_carta_porte(row):
+        facility_id = _safe_int_id(row.get("facility_id") or md.get("facility_id"))
+        origin_name = (facility_names or {}).get(facility_id) or origin_name
     return {
         "id": row.get("id"),
         "uuid_sat": row.get("uuid_sat") or "",
@@ -135,7 +140,7 @@ def _gas_lp_compact_factura_for_list(row: dict) -> dict:
         "cliente_id": row.get("cliente_id") or compact_md.get("cliente_id"),
         "cliente_nombre": row.get("cliente_nombre") or compact_md.get("cliente_nombre") or compact_md.get("receptor_nombre") or "",
         "receptor_nombre": row.get("receptor_nombre") or compact_md.get("receptor_nombre") or compact_md.get("cliente_nombre") or "",
-        "origen_nombre": row.get("origen_nombre") or compact_md.get("origen_nombre") or "",
+        "origen_nombre": origin_name,
         "destino_nombre": row.get("destino_nombre") or compact_md.get("destino_nombre") or "",
         "serie": row.get("serie") or compact_md.get("serie") or "",
         "folio_usuario": row.get("folio_usuario") or compact_md.get("folio_usuario") or "",
@@ -538,6 +543,16 @@ async def gas_lp_internal_facturas(
             reason = _gas_lp_factura_pending_ppd_reason(row)
             ppd_diagnostics[reason] = ppd_diagnostics.get(reason, 0) + 1
         rows = [row for row in rows if _gas_lp_factura_is_pending_ppd(row)]
+    facility_names = {}
+    if rows:
+        try:
+            facility_names = {
+                _safe_int_id(facility.get("id")): facility.get("nombre") or facility.get("clave_instalacion") or ""
+                for facility in _gas_lp_admin_facilities(user)
+                if _safe_int_id(facility.get("id"))
+            }
+        except Exception as exc:
+            logger.warning("gas_lp_facturas_facilities_failed perfil=%s err=%s", user.get("perfil_id"), exc)
     elapsed_ms = int((datetime.now(timezone.utc) - started_at).total_seconds() * 1000)
     logger.info(
         "gas_lp_facturas_list perfil=%s tenant=%s month=%s facturas=%s complemento_ids=%s complemento_rows=%s complemento_chunks=%s complemento_chunk_size=%s elapsed_ms=%s select=light complementos=%s",
@@ -554,7 +569,7 @@ async def gas_lp_internal_facturas(
     )
     return JSONResponse({
         "ok": True,
-        "facturas": [_gas_lp_compact_factura_for_list(row) for row in rows],
+        "facturas": [_gas_lp_compact_factura_for_list(row, facility_names) for row in rows],
         "limit": page_limit,
         "month": month,
         "deep": bool(deep),
