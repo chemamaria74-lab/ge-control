@@ -76,8 +76,10 @@ def test_invoice_accounting_export_produces_one_simple_accounting_sheet(monkeypa
     }]
 
     class Query:
-        def gte(self, *_): return self
-        def lt(self, *_): return self
+        def or_(self, expression):
+            assert "cfdi_json->>Fecha.like.2026-10-*" in expression
+            assert "cfdi_json->>Fecha.is.null,created_at.gte." in expression
+            return self
         def eq(self, *_): return self
         def order(self, *_args, **_kwargs): return self
         def limit(self, *_): return self
@@ -212,6 +214,16 @@ def test_payment_method_is_a_client_preference_not_an_issuer_default():
     assert "Método predeterminado" not in template
 
 
+def test_duplicate_client_rfc_returns_an_actionable_conflict():
+    endpoint = SOURCE.split("async def create_general_client", 1)[1].split("@router.put(\"/clientes/{cliente_id}\")", 1)[0]
+
+    assert "payload.rfc.strip().upper()" in endpoint
+    assert "HTTPException(" in endpoint
+    assert "409" in endpoint
+    assert "Este cliente ya está guardado." in endpoint
+    assert '"cliente_id": duplicate.get("id")' in endpoint
+
+
 def test_manual_invoice_inherits_client_retentions_and_payment_defaults():
     template = (Path(__file__).parents[1] / "templates/control_administrativo_facturacion.html").read_text()
 
@@ -291,7 +303,8 @@ def test_invoice_history_is_filtered_at_database_by_month_and_status():
     endpoint = SOURCE.split("async def listar_facturas_generales", 1)[1].split("@router.post", 1)[0]
 
     assert 'mes: Optional[str] = Query' in endpoint
-    assert '.gte("created_at", start_utc).lt("created_at", end_utc)' in endpoint
+    assert "_filter_invoice_issue_month(query, mes)" in endpoint
+    assert 'issue_date = "cfdi_json->>Fecha"' in SOURCE
     assert 'query.eq("status", status_map[estado])' in endpoint
     assert '.limit(1000)' in endpoint
     assert 'needle = buscar.strip().casefold()' in endpoint

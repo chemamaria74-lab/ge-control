@@ -288,3 +288,34 @@ def test_global_invoice_adds_sat_information_global():
         "Meses": "08",
         "Año": "2026",
     }
+
+
+@pytest.mark.parametrize(
+    ("selected", "expected"),
+    [
+        ("2026-11-30T18:45", "2026-11-30T18:45:00"),
+        ("2026-11-29T12:00:00", "2026-11-29T12:00:00"),
+        ("2026-11-29T11:59:59", None),
+        ("2026-12-02T12:00:01", None),
+    ],
+)
+def test_manual_issue_time_for_global_invoice(monkeypatch, selected, expected):
+    monkeypatch.setattr("services.general_cfdi._cfdi_issue_time", lambda: "2026-12-02T12:00:00")
+    request = base(
+        fecha_emision=selected,
+        informacion_global_periodicidad="04",
+        informacion_global_meses="11",
+        informacion_global_anio=2026,
+    )
+    if expected is None:
+        with pytest.raises(ValueError, match="72 horas"):
+            build_general_cfdi(request)
+    else:
+        cfdi = build_general_cfdi(request)
+        assert cfdi["Fecha"] == expected
+        assert cfdi["InformacionGlobal"]["Meses"] == "11"
+
+
+def test_manual_issue_time_is_rejected_for_non_global_invoice():
+    with pytest.raises(ValueError, match="solo aplica a facturas globales"):
+        build_general_cfdi(base(fecha_emision="2026-11-30T18:45"))

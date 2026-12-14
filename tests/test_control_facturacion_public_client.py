@@ -23,6 +23,14 @@ def test_virtual_publico_general_is_not_rendered_as_editable_catalog_row():
     assert "!c.virtual" in function
 
 
+def test_new_client_with_existing_rfc_reports_that_it_is_already_saved():
+    editor = SOURCE.split("function openClient", 1)[1].split("function openProduct", 1)[0]
+
+    assert "state.clients.find(row=>String(row.rfc||'').trim().toUpperCase()" in editor
+    assert "if(existing)throw new Error('Este cliente ya está guardado.')" in editor
+    assert "const targetId=id||existing?.id" not in editor
+
+
 def test_invoice_screen_uses_one_step_automatic_validation_and_stamp():
     assert 'id="stampInvoice"' in TEMPLATE
     assert 'id="validateInvoice"' not in TEMPLATE
@@ -96,7 +104,7 @@ def test_fiscal_config_starts_as_a_summary_and_opens_only_for_editing():
     assert "state.config&&state.config!==previous" in disclosure
     assert "syncConfigDisclosure()" in disclosure
     assert "syncConfig任选Disclosure" not in SOURCE
-    assert 'src="/static/js/control_facturacion.js"' in TEMPLATE
+    assert 'src="/static/js/control_facturacion.js?v=' in TEMPLATE
 
 
 def test_invoice_documents_are_named_with_receiver_period_and_invoice_number():
@@ -106,7 +114,11 @@ def test_invoice_documents_are_named_with_receiver_period_and_invoice_number():
     assert "receiver.Nombre||receiver.Rfc" in naming
     assert "months[Number(period[2])-1]" in naming
     assert "row?.serie||cfdi.Serie,row?.folio||cfdi.Folio" in naming
-    assert "new File([blob],documentName(row,'pdf')" in SOURCE
+    assert "function pdfDocumentName" in SOURCE
+    assert "cfdi.Emisor" in SOURCE
+    assert "`FACTURA_${safe(folio" in SOURCE
+    assert "saveDocument(await protectedDocument(`/facturas/${id}/pdf`),pdfDocumentName(row))" in SOURCE
+    assert "new File([blob]" not in SOURCE
 
 
 def test_schedule_product_selector_explains_price_treatment_without_internal_id():
@@ -226,11 +238,11 @@ def test_facturation_bootstrap_is_single_and_static_javascript_is_revalidated():
     main = (Path(__file__).parents[1] / "main.py").read_text(encoding="utf-8")
 
     assert SOURCE.count("async function init()") == 1
-    assert "if(invoiceGlobal)" in SOURCE
+    assert "globalMonth.addEventListener('change',invalidate)" in SOURCE
     assert "if(stampPayment)" in SOURCE
     assert 'request.url.path.startswith("/static/js/")' in main
     assert 'response.headers["Cache-Control"] = "no-cache, must-revalidate"' in main
-    assert 'src="/static/js/control_facturacion.js"' in TEMPLATE
+    assert 'src="/static/js/control_facturacion.js?v=' in TEMPLATE
 
 
 def test_successful_stamp_with_email_problem_is_a_warning_not_an_error():
@@ -266,3 +278,13 @@ def test_visible_invoice_delivery_status_refreshes_without_manual_search():
     assert "visibilitychange" in init
     assert "window.addEventListener('focus',refreshVisibleData)" in init
     assert "setInterval(refreshVisibleData,15000)" in init
+
+
+
+def test_public_invoice_exposes_and_sends_selected_global_month():
+    assert '<div id="globalFields" hidden>' in TEMPLATE
+    assert '<input id="globalMonth" type="month"' in TEMPLATE
+    assert "$('globalFields').hidden=!isPublic" in SOURCE
+    assert "$('globalMonth').required=isPublic" in SOURCE
+    assert "informacion_global_meses:isGlobal?period[1]:null" in SOURCE
+    assert "informacion_global_anio:isGlobal?Number(period[0]):null" in SOURCE

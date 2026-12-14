@@ -135,3 +135,26 @@ def test_opening_carries_closed_october_through_november_without_report(monkeypa
     assert inventory.resolve_initial_inventory(user, "2026-12", 8) == {
         "value": 0.0, "source": "current_report", "pending": False,
     }
+
+
+
+def test_transfer_capacity_blocks_overflow_and_missing_inventory(monkeypatch):
+    from routes.internal_users_mod import core
+    from services import gas_lp_initial_inventory as inventory
+
+    opening = {"value": 6806.584, "source": "previous_calculated_report", "pending": False}
+    monkeypatch.setattr(inventory, "resolve_initial_inventory", lambda *_: opening)
+    monkeypatch.setattr(core, "_gas_lp_inventory_movements", lambda *_, **__: [])
+    station = {"id": 8, "capacidad_tanque": 5000}
+
+    result = core._gas_lp_transfer_inventory_check(object(), {}, station, 1)
+    assert result["ok"] is False
+    assert result["available"] == 0
+    assert result["code"] == "gas_lp_inventory_over_capacity"
+
+    opening["value"] = 4900
+    assert core._gas_lp_transfer_inventory_check(object(), {}, station, 100)["ok"]
+    assert not core._gas_lp_transfer_inventory_check(object(), {}, station, 100.001)["ok"]
+
+    opening["pending"] = True
+    assert not core._gas_lp_transfer_inventory_check(object(), {}, station, 1)["ok"]
