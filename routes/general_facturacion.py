@@ -643,6 +643,21 @@ async def list_general_clients(authorization: str = Header(default=""), x_perfil
 @router.post("/clientes")
 async def create_general_client(payload: GeneralCliente, authorization: str = Header(default=""), x_perfil_id: str = Header(default="")):
     scope = _scope_required(authorization, x_perfil_id)
+    duplicate = next(
+        (
+            client for client in _sb_list(CLIENTES, scope, active_only=True, order="nombre", desc=False)
+            if str(client.get("rfc") or "").strip().upper() == payload.rfc.strip().upper()
+        ),
+        None,
+    )
+    if duplicate:
+        raise HTTPException(
+            409,
+            detail={
+                "message": "Este cliente ya está guardado.",
+                "cliente_id": duplicate.get("id"),
+            },
+        )
     row = _sb_insert(CLIENTES, _scope_row(scope, {**payload.model_dump(mode="json", exclude_none=True), "email": str(payload.email or "")}))
     if not row:
         raise HTTPException(500, "No se pudo guardar el cliente.")
