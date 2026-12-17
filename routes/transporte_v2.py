@@ -3429,6 +3429,7 @@ def _normalize_catalog_row(catalogo: str, row: dict[str, Any]) -> dict[str, Any]
         item["localidad_sat"] = _first_text(item.get("localidad_sat"), install_meta.get("localidad_sat"))
         item["referencia"] = _first_text(item.get("referencia"), install_meta.get("referencia"))
     elif catalogo == "rutas":
+        route_meta = _meta(item)
         item["nombre"] = _first_text(item.get("nombre"), f"{item.get('nombre_origen') or 'Origen'} -> {item.get('nombre_destino') or 'Destino'}")
         item["origen"] = _first_text(item.get("origen"), item.get("nombre_origen"))
         item["destino"] = _first_text(item.get("destino"), item.get("nombre_destino"))
@@ -3436,6 +3437,7 @@ def _normalize_catalog_row(catalogo: str, row: dict[str, Any]) -> dict[str, Any]
         item["cp_destino"] = _first_text(item.get("cp_destino"))
         item["distancia_km"] = _num(item.get("distancia_km"))
         item["duracion_estimada_min"] = int(_num(item.get("duracion_estimada_min")) or 0)
+        item["operador_predeterminado_id"] = item.get("operador_predeterminado_id") or route_meta.get("operador_predeterminado_id") or route_meta.get("operador_id")
     elif catalogo == "remolques":
         trailer_meta = _meta(item)
         item["alias"] = _first_text(item.get("alias"), item.get("numero_economico"), trailer_meta.get("alias"), trailer_meta.get("numero_economico"), item.get("placas"))
