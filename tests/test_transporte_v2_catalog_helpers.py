@@ -363,7 +363,7 @@ def test_catalogos_no_conservan_buscador_global_que_oculte_registros():
     assert "trv2-catalog-search" not in template
     assert "trv2-catalog-search" not in frontend
     assert "No hay resultados para la búsqueda." not in frontend
-    assert "operator-safe-deactivation-20260730a" in shell
+    assert "route-operator-default-20261216a" in shell
 
 
 def test_cartas_ingreso_priorizan_tarifa_de_ruta_aunque_varie_producto_operativo():
