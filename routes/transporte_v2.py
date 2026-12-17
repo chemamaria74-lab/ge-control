@@ -756,6 +756,7 @@ def _propane_fop_totals_block(text: str) -> tuple[float, float, float]:
 def _pdf_invoice_total(text: str) -> float:
     patterns = [
         r"TOTAL\s+[\d,]+(?:\.\d+)?\s+L\s+([\d,]+\.\d{2})\s*MXN",
+        r"\$\s*([\d,]+\.\d{2})\s*TOTAL\s*:",
         r"\|\|4\.0\|(?:[^|]*\|){8}([\d,]+\.\d{2})\|I\|",
         r"CADENA\s+ORIGINAL.*?\|\|4\.0\|(?:[^|]*\|){8}([\d,]+\.\d{2})\|I\|",
     ]
@@ -920,6 +921,10 @@ def _detect_pdf_document(content: bytes) -> dict[str, Any]:
         intersim_density = _to_float(_regex_first(r"DENSIDAD\s*:?\s*([\d,]+(?:\.\d+)?)", upper))
         if intersim_kilos and intersim_density:
             liters = str(intersim_kilos / intersim_density)
+    intersim_importe_carga = _to_float(_regex_first(
+        r"15111510\s+LT\s+GAS\s+L\.?P\.?\s+\$\s*[\d,]+(?:\.\d+)?\s+\$\s*([\d,]+\.\d{2})",
+        upper,
+    )) if intersim_receptor_rfc else 0.0
     if not liters and propane_fop_layout:
         # pypdf coloca Cantidad antes de ``BaseImp``; pdfplumber la conserva
         # junto a GAS LP. Ambas variantes provienen del mismo PDF.
@@ -1075,8 +1080,8 @@ def _detect_pdf_document(content: bytes) -> dict[str, Any]:
         "subtotal": subtotal,
         "iva": iva,
         "total": total,
-        "importe_carga": total or subtotal,
-        "valor_mercancia": total or subtotal,
+        "importe_carga": intersim_importe_carga or total or subtotal,
+        "valor_mercancia": intersim_importe_carga or total or subtotal,
         "origen_sugerido": origen,
         "destino_sugerido": receptor_nombre,
         "destino_estacion": _regex_first(
