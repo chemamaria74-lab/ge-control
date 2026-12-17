@@ -860,8 +860,16 @@ def _detect_pdf_document(content: bytes) -> dict[str, Any]:
     text, warnings = _extract_pdf_text(content)
     text = _clean_pdf_text(text)
     upper = text.upper()
+    # INTERSIM imprime el RFC del receptor con separadores (GLU-760309-457).
+    # Si se ignora, el siguiente RFC continuo suele ser el del PAC dentro de la
+    # cadena original y termina atribuyéndose erróneamente al cliente.
+    intersim_receptor_rfc = _regex_first(
+        r"FACTURADO\s+A\s+RFC\s*:[^\S\n]*[^\n]*\n[^\n]*\n\s*([A-ZÑ&]{3,4}[\s-]?\d{6}[\s-]?[A-Z0-9]{3})\b",
+        upper,
+    )
+    intersim_receptor_rfc = re.sub(r"[^A-ZÑ0-9&]", "", intersim_receptor_rfc)
     emisor_rfc = _regex_first(r"REG\.?\s*FED\.?\s*DE\s*CONT\.?\s*([A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3})", upper)
-    receptor_rfc = _regex_first(r"R\.?\s*F\.?\s*C\.?\s*\.?\s*([A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3})", upper)
+    receptor_rfc = intersim_receptor_rfc or _regex_first(r"R\.?\s*F\.?\s*C\.?\s*\.?\s*([A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3})", upper)
     rfcs = re.findall(r"\b[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}\b", upper)
     if not emisor_rfc and rfcs:
         emisor_rfc = rfcs[0]
@@ -905,6 +913,13 @@ def _detect_pdf_document(content: bytes) -> dict[str, Any]:
         liters = _regex_first(r"CANTIDAD\s+AL\s+NATURAL\s*CANTIDAD\s+A\s+20[°º]?.*?\b[\d,]+(?:\.\d+)?\s+([\d,]+(?:\.\d+)?)\s+RUTH\s+ORNELAS", upper, re.I | re.S)
     if not liters:
         liters = _regex_first(r"TOTAL\s+([\d,]+(?:\.\d+)?)\s+L\b", upper)
+    if not liters and intersim_receptor_rfc:
+        liters = _regex_first(r"15111510[^\n]*?([\d,]+(?:\.\d+)?)\s+02\s*$", upper, re.M)
+    if intersim_receptor_rfc:
+        intersim_kilos = _to_float(_regex_first(r"EQUIVALENCIA\s+EN\s+KILOS\s*:\s*([\d,]+(?:\.\d+)?)", upper))
+        intersim_density = _to_float(_regex_first(r"DENSIDAD\s*:?\s*([\d,]+(?:\.\d+)?)", upper))
+        if intersim_kilos and intersim_density:
+            liters = str(intersim_kilos / intersim_density)
     if not liters and propane_fop_layout:
         # pypdf coloca Cantidad antes de ``BaseImp``; pdfplumber la conserva
         # junto a GAS LP. Ambas variantes provienen del mismo PDF.
@@ -984,13 +999,15 @@ def _detect_pdf_document(content: bytes) -> dict[str, Any]:
     mgc_cliente, mgc_rfc, mgc_cp, mgc_fecha = _pdf_mgc_customer_block(text)
     if not receptor_rfc and mgc_rfc:
         receptor_rfc = mgc_rfc
-    emisor_nombre = "MGC MEXICO" if emisor_rfc == "MME141110IJ9" or "MGC MEXICO" in upper else ("PROPANE SERVICES" if "PROPANE SERVICES" in upper else _regex_first(r"EMISOR\D{0,40}([A-ZÁÉÍÓÚÜÑ& .]{5,80})", upper))
+    emisor_nombre = "MGC MEXICO" if emisor_rfc == "MME141110IJ9" or "MGC MEXICO" in upper else ("PROPANE SERVICES" if "PROPANE SERVICES" in upper else ("INTERSIM" if intersim_receptor_rfc and "INTERSIM" in upper else _regex_first(r"EMISOR\D{0,40}([A-ZÁÉÍÓÚÜÑ& .]{5,80})", upper)))
     propane_cliente = _regex_first(
         r"INFORMACI[ÓO]N\s+DEL\s+CLIENTE.*?\n\s*([A-ZÁÉÍÓÚÜÑ& .]+?)\s+G0[1-3]\s*-",
         text,
         re.I | re.S,
     ) if propane_fop_layout else ""
     receptor_nombre = mgc_cliente or propane_cliente or ("DISTRIBUIDORA DE GAS DEL CAÑON" if "DISTRIBUIDORA DE GAS DEL CA" in upper else _regex_first(r"SR\.?\s*\(?ES\)?\s*([A-ZÁÉÍÓÚÜÑ& .]{3,80})", upper))
+    if not receptor_nombre and intersim_receptor_rfc:
+        receptor_nombre = _regex_first(r"FACTURADO\s+A\s+RFC\s*:[^\S\n]*[^\n]*\n\s*([^\n]+)", upper)
     if not receptor_nombre:
         receptor_nombre = _regex_first(r"RECEPTOR\D{0,40}([A-ZÁÉÍÓÚÜÑ& .]{5,80})", upper)
     domicilio_receptor = _regex_first(r"DOM\.\s+(.+?C\.P\.?\s*\d{5})", text, re.I | re.S)
@@ -1013,7 +1030,7 @@ def _detect_pdf_document(content: bytes) -> dict[str, Any]:
     lugar_expedicion = _regex_first(r"LUGAR\s+Y\s+FECHA\s+DE\s+EXP\.?\s*(\d{5})", upper) or _regex_first(r"REGIMEN\s+FISCAL:\s*\d{3}\s+(\d{5})", upper)
     lugar_expedicion = lugar_expedicion or _regex_first(r"LUGAR\s+DE\s+EXPEDICI[ÓO]N\s*:\s*(\d{5})", upper)
     lugar_expedicion = lugar_expedicion or _regex_first(r"LUGAR\s+DE\s+EXPEDICI[ÓO]N\s+.*?\b(\d{5})\b", upper, re.I | re.S)
-    fecha_factura = mgc_fecha or _regex_first(r"FECHA\s+FACTURA:\s*([0-9T:\-]+)", upper) or _regex_first(r"FECHA\s+Y\s+HORA\s+DE\s+EMISI[ÓO]N\s+(\d{1,2}/\d{1,2}/\d{4}\s+\d{2}:\d{2}:\d{2})", text, re.I) or _regex_first(r"(\d{1,2}/[A-ZÁÉÍÓÚÜÑ]+/\d{4}\s+\d{2}:\d{2}:\d{2})", text, re.I)
+    fecha_factura = mgc_fecha or _regex_first(r"FECHA\s+FACTURA:\s*([0-9T:\-]+)", upper) or _regex_first(r"\b\d{5}(\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}:\d{2})", text) or _regex_first(r"FECHA\s+Y\s+HORA\s+DE\s+EMISI[ÓO]N\s+(\d{1,2}/\d{1,2}/\d{4}\s+\d{2}:\d{2}:\d{2})", text, re.I) or _regex_first(r"(\d{1,2}/[A-ZÁÉÍÓÚÜÑ]+/\d{4}\s+\d{2}:\d{2}:\d{2})", text, re.I)
     fecha_certificacion = _regex_first(r"FECHA\s+Y\s+HORA\s+DE\s+CERTIFICACI[ÓO]N:\s*([0-9T:\-]+)", upper)
     forma_pago = _regex_first(r"FORMA\s+DE\s+PAGO:\s*(\d{2})", upper) or _regex_first(r"R[ÉE]GIMEN\s+FISCAL\s+M[ÉE]TODO\s+DE\s+PAGO\s+FORMA\s+DE\s+PAGO\s+LUGAR\s+DE\s+EXPEDICI[ÓO]N\s+\d{3}\s+[A-Z]{3}\s+(\d{2})", upper)
     metodo_pago = _regex_first(r"M[ÉE]TODO\s+DE\s+PAGO:\s*([A-Z]{3})", upper) or _regex_first(r"R[ÉE]GIMEN\s+FISCAL\s+M[ÉE]TODO\s+DE\s+PAGO\s+FORMA\s+DE\s+PAGO\s+LUGAR\s+DE\s+EXPEDICI[ÓO]N\s+\d{3}\s+([A-Z]{3})", upper)
