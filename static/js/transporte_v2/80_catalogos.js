@@ -1771,7 +1771,7 @@ async function trv2CreateCatalogItem(event, explicitName = '') {
     data.nombre_destino = destino.nombre || destino.destino || '';
     const operadorPredeterminadoId = Number(data.operador_predeterminado_id || 0) || null;
     data.metadata = {...existingMeta, operador_predeterminado_id: operadorPredeterminadoId};
-    delete data.operador_predeterminado_id;
+    data.operador_predeterminado_id = operadorPredeterminadoId;
   }
   const invalidRfc = [...form.querySelectorAll('[data-rfc-field]')].find(input => input.value.trim() && !trv2ValidRfc(input.value));
   if (invalidRfc) {
