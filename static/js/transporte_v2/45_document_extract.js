@@ -488,6 +488,16 @@ function trv2ApplyOperatorVehicleDefault(scope = 'doc') {
   trv2UpdateDocumentPending(scope);
 }
 
+function trv2ApplyRouteOperatorDefault(scope = TRV2_DOCUMENT_SCOPE || 'carga') {
+  const route = trv2FindCatalog('rutas', document.getElementById(trv2DocFieldId(scope, 'ruta-id'))?.value);
+  const operadorSelect = document.getElementById(trv2DocFieldId(scope, 'operador-id'));
+  const assignedOperatorId = route?.operador_predeterminado_id || route?.metadata?.operador_predeterminado_id || '';
+  if (operadorSelect && assignedOperatorId && !operadorSelect.value) {
+    operadorSelect.value = String(assignedOperatorId);
+    trv2ApplyOperatorVehicleDefault(scope);
+  }
+}
+
 function trv2RenderPermisoStatus(info = {}) {
   if (!info || !info.status || info.status === 'sin_rfc') return '';
   const ok = info.status === 'registrado';
@@ -523,6 +533,7 @@ function trv2SetDefaultTripDates(scope = TRV2_DOCUMENT_SCOPE || 'carga') {
 
 function trv2UpdateTripDatesFromRoute(scope = TRV2_DOCUMENT_SCOPE || 'carga') {
   const route = trv2FindCatalog('rutas', document.getElementById(trv2DocFieldId(scope, 'ruta-id'))?.value);
+  trv2ApplyRouteOperatorDefault(scope);
   const salidaInput = document.getElementById(trv2DocFieldId(scope, 'fecha-salida'));
   const llegadaInput = document.getElementById(trv2DocFieldId(scope, 'fecha-llegada'));
   const hint = document.getElementById(scope === 'cp' ? 'trv2-cp-doc-route-hint' : 'trv2-doc-route-hint');
@@ -561,8 +572,10 @@ function trv2DocumentPendingFields(scope = TRV2_DOCUMENT_SCOPE || 'carga') {
 
 function trv2UpdateDocumentPending(scope = TRV2_DOCUMENT_SCOPE || 'carga') {
   const box = document.getElementById(scope === 'cp' ? 'trv2-cp-doc-pending' : 'trv2-doc-pending');
-  if (!box) return;
   const missing = trv2DocumentPendingFields(scope);
+  const summary = trv2DocUi(scope).summary;
+  if (summary) summary.textContent = trv2DetectedMessage(TRV2_DOCUMENT_DETECTED?.detected || {}, missing);
+  if (!box) return;
   if (!missing.length) {
     box.className = 'trv2-form-wide trv2-alert trv2-alert-ok';
     box.textContent = 'Listo para crear viaje borrador.';
@@ -591,7 +604,7 @@ function trv2RenderDetectedCards(detected) {
   }).join('');
 }
 
-function trv2DetectedMessage(detected) {
+function trv2DetectedMessage(detected, operationalMissing = ['ruta', 'vehículo', 'operador']) {
   detected = trv2NormalizeDetected(detected || {});
   const foundMap = [
     ['UUID', detected.uuid],
@@ -609,7 +622,10 @@ function trv2DetectedMessage(detected) {
   if (!detected.kilos) missing.push('kilos');
   const foundText = found.length ? `Detectamos ${found.join(', ')}.` : 'No se detectaron datos suficientes.';
   const missingText = missing.length ? ` Falta revisar ${missing.join(', ')}.` : ' Revisa y completa los datos operativos.';
-  return `${foundText}${missingText} Falta seleccionar ruta, vehículo y operador.`;
+  const operationalText = operationalMissing.length
+    ? ` Falta completar ${operationalMissing.join(', ')}.`
+    : ' Datos operativos completos.';
+  return `${foundText}${missingText}${operationalText}`;
 }
 
 function trv2ToggleDetectedEdit(scope = TRV2_DOCUMENT_SCOPE || 'carga') {

@@ -261,6 +261,7 @@ const TRV2_CATALOG_FORMS = {
     ['nombre', 'Nombre'],
     ['origen_id', 'Origen', 'origen-select'],
     ['destino_id', 'Destino', 'destino-select'],
+    ['operador_predeterminado_id', 'Operador predeterminado', 'operator-select'],
     ['distancia_km', 'Distancia km', 'number'],
     ['duracion_estimada_min', 'Duración estimada min', 'number'],
     ['tarifa', 'Tarifa', 'number'],
@@ -329,7 +330,7 @@ const TRV2_CATALOG_UI = {
     title: 'Rutas',
     subtitle: 'Instalaciones, origen, destino, distancia, duración y una tarifa de flete por ruta.',
     metrics: [['Registros', 'count'], ['Con distancia', 'distancia_km'], ['Con tarifa', 'route_tariff']],
-    fields: [['Origen', 'origen'], ['Destino', 'destino'], ['Tarifa de ruta', 'tarifa_valor'], ['Base', 'tarifa_base']],
+    fields: [['Origen', 'origen'], ['Destino', 'destino'], ['Operador', 'operador_predeterminado_id'], ['Tarifa de ruta', 'tarifa_valor'], ['Base', 'tarifa_base']],
   },
   origenes: {
     icon: 'fa-location-dot',
@@ -977,6 +978,9 @@ function trv2CatalogDisplayValue(name, key, raw, item = null) {
   if (name === 'operadores' && key === 'vehiculo_frecuente_id') {
     return trv2CatalogLabel('vehiculos', trv2FindCatalog('vehiculos', raw)) || 'Sin vehículo asignado';
   }
+  if (name === 'rutas' && key === 'operador_predeterminado_id') {
+    return trv2CatalogLabel('operadores', trv2FindCatalog('operadores', raw)) || 'Sin operador predeterminado';
+  }
   if (name === 'rutas') {
     const tariff = item ? trv2RoutePrimaryTariff(item.id) : null;
     if (key === 'tarifa_producto') return tariff?.producto_nombre || tariff?.producto || '';
@@ -1141,6 +1145,11 @@ function trv2RenderCatalogFields(name) {
     if (type === 'vehicle-select') {
       return `<label>${trv2Esc(labelText)}<select data-field="${field}" ${required ? 'required' : ''}>
         ${trv2CatalogOptions('vehiculos', 'Sin vehículo asignado')}
+      </select></label>`;
+    }
+    if (type === 'operator-select') {
+      return `<label>${trv2Esc(labelText)}<select data-field="${field}" ${required ? 'required' : ''}>
+        ${trv2CatalogOptions('operadores', 'Sin operador predeterminado')}
       </select></label>`;
     }
     if (type === 'product-type') {
@@ -1744,6 +1753,8 @@ async function trv2CreateCatalogItem(event, explicitName = '') {
     };
   }
   if (name === 'rutas') {
+    const current = itemId ? trv2FindCatalog('rutas', itemId) : null;
+    const existingMeta = current?.metadata && typeof current.metadata === 'object' ? current.metadata : {};
     const origen = trv2FindCatalog('origenes', data.origen_id);
     const destino = trv2FindCatalog('destinos', data.destino_id);
     if (!origen?.cp) {
@@ -1758,6 +1769,9 @@ async function trv2CreateCatalogItem(event, explicitName = '') {
     data.cp_destino = destino.cp;
     data.nombre_origen = origen.nombre || origen.origen || '';
     data.nombre_destino = destino.nombre || destino.destino || '';
+    const operadorPredeterminadoId = Number(data.operador_predeterminado_id || 0) || null;
+    data.metadata = {...existingMeta, operador_predeterminado_id: operadorPredeterminadoId};
+    delete data.operador_predeterminado_id;
   }
   const invalidRfc = [...form.querySelectorAll('[data-rfc-field]')].find(input => input.value.trim() && !trv2ValidRfc(input.value));
   if (invalidRfc) {
