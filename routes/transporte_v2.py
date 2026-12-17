@@ -289,7 +289,8 @@ CATALOG_CONFIG: dict[str, dict[str, Any]] = {
         "required": ["nombre", "origen_id", "destino_id", "cp_origen", "cp_destino", "distancia_km", "duracion_estimada_min"],
         "allowed": [
             "nombre", "origen", "nombre_origen", "cp_origen", "destino", "nombre_destino",
-            "cp_destino", "distancia_km", "duracion_estimada_min", "origen_id", "destino_id", "activo", "metadata",
+            "cp_destino", "distancia_km", "duracion_estimada_min", "origen_id", "destino_id",
+            "operador_predeterminado_id", "activo", "metadata",
         ],
         "defaults": {"activo": True, "distancia_km": 0},
     },
