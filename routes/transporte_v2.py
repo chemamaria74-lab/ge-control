@@ -884,6 +884,7 @@ def _detect_pdf_document(content: bytes) -> dict[str, Any]:
         and re.search(r"SERIE\s+FOLIO\s+\d{3,}", upper, re.I)
         and "BASEIMP" in upper
     )
+    intersim_folio = _regex_first(r"TIPO\s+COMP\.?\s*:\s*I(A\d+)\s*FACTURA", upper) if intersim_receptor_rfc else ""
     folio_match = re.search(r"\b(FE)\s+(\d{3,})\b", upper, re.I)
     propane_folio = _regex_first(r"SERIE\s+FOLIO\s+(\d{3,})\b", upper) if propane_fop_layout else ""
     if not folio_match:
@@ -896,8 +897,8 @@ def _detect_pdf_document(content: bytes) -> dict[str, Any]:
         folio_match = re.search(r"FACTURA\s+FOLIO.*?\b([A-Z]{1,6})\s+(\d{3,})\b", upper, re.I | re.S)
     if not folio_match:
         folio_match = re.search(r"CADENA\s+ORIGINAL.*?\|\|4\.0\|([A-Z]{1,6})\|(\d{3,})\|", upper, re.I | re.S)
-    serie = folio_match.group(1).strip() if folio_match else ("" if propane_folio else _regex_first(r"\b([A-Z]{1,6})\s+\d{3,}\b", upper))
-    folio_numero = folio_match.group(2).strip() if folio_match else (propane_folio or _regex_first(r"\b[A-Z]{1,6}\s+(\d{3,})\b", upper))
+    serie = folio_match.group(1).strip() if folio_match else ("" if propane_folio or intersim_folio else _regex_first(r"\b([A-Z]{1,6})\s+\d{3,}\b", upper))
+    folio_numero = folio_match.group(2).strip() if folio_match else (intersim_folio or propane_folio or _regex_first(r"\b[A-Z]{1,6}\s+(\d{3,})\b", upper))
     folio = f"{serie} {folio_numero}".strip()
 
     concept_match = re.search(
@@ -961,6 +962,9 @@ def _detect_pdf_document(content: bytes) -> dict[str, Any]:
     subtotal = subtotal or block_subtotal
     iva = iva or block_iva
     total = block_total or total
+    if intersim_receptor_rfc:
+        subtotal = _to_float(_regex_first(r"SUBTOTAL\s*:\s*\$\s*([\d,]+\.\d{2})", upper)) or subtotal
+        iva = _to_float(_regex_first(r"\$\s*([\d,]+\.\d{2})\s*IVA\s+16%\s*:", upper)) or iva
 
     # Algunos proveedores imprimen el peso operativo como ``KG: 21,300`` en
     # una línea separada del concepto. Debe prevalecer sobre la conversión del
@@ -1035,6 +1039,8 @@ def _detect_pdf_document(content: bytes) -> dict[str, Any]:
     lugar_expedicion = _regex_first(r"LUGAR\s+Y\s+FECHA\s+DE\s+EXP\.?\s*(\d{5})", upper) or _regex_first(r"REGIMEN\s+FISCAL:\s*\d{3}\s+(\d{5})", upper)
     lugar_expedicion = lugar_expedicion or _regex_first(r"LUGAR\s+DE\s+EXPEDICI[ÓO]N\s*:\s*(\d{5})", upper)
     lugar_expedicion = lugar_expedicion or _regex_first(r"LUGAR\s+DE\s+EXPEDICI[ÓO]N\s+.*?\b(\d{5})\b", upper, re.I | re.S)
+    if intersim_receptor_rfc:
+        lugar_expedicion = _regex_first(r"\b(\d{5})\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}:\d{2}", upper) or lugar_expedicion
     fecha_factura = mgc_fecha or _regex_first(r"FECHA\s+FACTURA:\s*([0-9T:\-]+)", upper) or _regex_first(r"\b\d{5}(\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}:\d{2})", text) or _regex_first(r"FECHA\s+Y\s+HORA\s+DE\s+EMISI[ÓO]N\s+(\d{1,2}/\d{1,2}/\d{4}\s+\d{2}:\d{2}:\d{2})", text, re.I) or _regex_first(r"(\d{1,2}/[A-ZÁÉÍÓÚÜÑ]+/\d{4}\s+\d{2}:\d{2}:\d{2})", text, re.I)
     fecha_certificacion = _regex_first(r"FECHA\s+Y\s+HORA\s+DE\s+CERTIFICACI[ÓO]N:\s*([0-9T:\-]+)", upper)
     forma_pago = _regex_first(r"FORMA\s+DE\s+PAGO:\s*(\d{2})", upper) or _regex_first(r"R[ÉE]GIMEN\s+FISCAL\s+M[ÉE]TODO\s+DE\s+PAGO\s+FORMA\s+DE\s+PAGO\s+LUGAR\s+DE\s+EXPEDICI[ÓO]N\s+\d{3}\s+[A-Z]{3}\s+(\d{2})", upper)
