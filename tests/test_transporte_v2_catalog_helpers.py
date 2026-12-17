@@ -640,6 +640,9 @@ GAS LUX
 GLU-760309-457
 15111510 LT GAS LP $6.653300 $268,873.16 $43,019.71 40412 02
 FOLIO REM.: B1194860 DESTINO: PLANTA JEREZ EQUIVALENCIA EN KILOS: 20206.00 DENSIDAD 0.5000
+$282,007.06 SUBTOTAL:
+$45,121.13 IVA 16%:
+$327,128.19 TOTAL:
 ||1.1|84566FCD-8C69-454D-8E1F-841F80C14586|2026-12-14T16:17:58|PPD101129EA3||
 """
     monkeypatch.setattr(transporte_v2, "_extract_pdf_text", lambda _content: (text, []))
@@ -652,6 +655,8 @@ FOLIO REM.: B1194860 DESTINO: PLANTA JEREZ EQUIVALENCIA EN KILOS: 20206.00 DENSI
     assert detected["cliente_rfc"] == "GLU760309457"
     assert detected["cliente_rfc"] != "PPD101129EA3"
     assert detected["litros"] == 40412
+    assert detected["importe_carga"] == 268873.16
+    assert detected["total"] == 327128.19
     assert detected["fecha_factura"] == "14/12/2026 16:04:51"
 
 
