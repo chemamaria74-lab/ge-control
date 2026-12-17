@@ -664,6 +664,19 @@ $327,128.19 TOTAL:
     assert detected["fecha_factura"] == "14/12/2026 16:04:51"
 
 
+def test_route_catalog_exposes_default_operator_from_metadata():
+    route = _normalize_catalog_row(
+        "rutas",
+        {
+            "id": 7,
+            "nombre": "Intersim - Lux",
+            "metadata": {"operador_predeterminado_id": 19},
+        },
+    )
+
+    assert route["operador_predeterminado_id"] == 19
+
+
 def test_diesel_defaults_to_clave_sat_15101505_for_stamping():
     internal, subproducto, clave_sat = _stamp_internal_product_keys(
         {"descripcion": "DIESEL", "tipo_producto": "Diésel"},
