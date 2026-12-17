@@ -629,6 +629,32 @@ Folio Fiscal
     assert detected["uso_cfdi"] == "G01"
 
 
+def test_pdf_document_analysis_reads_intersim_hyphenated_customer_rfc(monkeypatch):
+    text = """Tel.: (871)-7506131 RFC: INT1206211R2
+INTERSIM
+Tipo Comp.: IA1161776 FACTURA
+2729714/12/2026 16:04:51
+Lugar de Expedición Fecha del Documento
+FACTURADO A RFC:
+GAS LUX
+GLU-760309-457
+15111510 LT GAS LP $6.653300 $268,873.16 $43,019.71 40412 02
+FOLIO REM.: B1194860 DESTINO: PLANTA JEREZ EQUIVALENCIA EN KILOS: 20206.00 DENSIDAD 0.5000
+||1.1|84566FCD-8C69-454D-8E1F-841F80C14586|2026-12-14T16:17:58|PPD101129EA3||
+"""
+    monkeypatch.setattr(transporte_v2, "_extract_pdf_text", lambda _content: (text, []))
+
+    detected = transporte_v2._detect_pdf_document(b"%PDF")["detected"]
+
+    assert detected["proveedor_nombre"] == "INTERSIM"
+    assert detected["proveedor_rfc"] == "INT1206211R2"
+    assert detected["cliente_nombre"] == "GAS LUX"
+    assert detected["cliente_rfc"] == "GLU760309457"
+    assert detected["cliente_rfc"] != "PPD101129EA3"
+    assert detected["litros"] == 40412
+    assert detected["fecha_factura"] == "14/12/2026 16:04:51"
+
+
 def test_diesel_defaults_to_clave_sat_15101505_for_stamping():
     internal, subproducto, clave_sat = _stamp_internal_product_keys(
         {"descripcion": "DIESEL", "tipo_producto": "Diésel"},
