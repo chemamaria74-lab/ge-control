@@ -3030,6 +3030,7 @@ def _resolve_tariff_calculation(
     volumen_litros: float,
     peso_kg: float,
     sb_client: Any = None,
+    usar_impuestos_perfil: bool = False,
 ) -> dict[str, Any]:
     ruta_id = ruta.get("id")
     producto_id = producto.get("id")
@@ -3059,6 +3060,14 @@ def _resolve_tariff_calculation(
     tariff = exact or generic or (normalized[0] if normalized else None)
     if not tariff:
         return {}
+    if usar_impuestos_perfil:
+        facturacion = _load_settings(token, uid, perfil_id)["facturacion"]
+        iva_tasa = _num(facturacion.get("iva_flete_pct", 16)) / 100
+        retencion_tasa = _num(facturacion.get("retencion_flete_pct", 4)) / 100
+        tariff.update(
+            iva_tasa=iva_tasa, retencion_tasa=retencion_tasa,
+            aplica_iva=iva_tasa > 0, aplica_retencion=retencion_tasa > 0,
+        )
     rule = _normalize_tariff_rule(tariff.get("regla_calculo") or tariff.get("base_calculo"), producto)
     trip_data = {"volumen_total_litros": volumen_litros, "peso_kg": peso_kg}
     quantity = _tariff_quantity_for_rule(rule, trip_data, ruta)
@@ -3075,8 +3084,8 @@ def _resolve_tariff_calculation(
         "iva": iva,
         "retencion": retencion,
         "total": total,
-        "iva_tasa": _num(tariff.get("iva_tasa")) or 0.16,
-        "retencion_tasa": _num(tariff.get("retencion_tasa")) or 0.04,
+        "iva_tasa": _num(tariff.get("iva_tasa")) if usar_impuestos_perfil else (_num(tariff.get("iva_tasa")) or 0.16),
+        "retencion_tasa": _num(tariff.get("retencion_tasa")) if usar_impuestos_perfil else (_num(tariff.get("retencion_tasa")) or 0.04),
         "aplica_iva": tariff.get("aplica_iva") is not False,
         "aplica_retencion": tariff.get("aplica_retencion") is not False,
     }
@@ -3828,6 +3837,8 @@ def _settings_defaults() -> dict[str, Any]:
         },
         "facturacion": {
             "clave_prodserv_carta_ingreso": "78101802",
+            "iva_flete_pct": 16,
+            "retencion_flete_pct": 4,
         },
         "pago_operadores": {
             "periodo_predeterminado": "quincenal",
@@ -3899,6 +3910,14 @@ def _save_settings(token: str, uid: str, pid: Optional[int], data: dict[str, Any
     if not pid:
         raise HTTPException(400, "perfil_id requerido para guardar configuración.")
     settings = _deep_merge(_load_settings(token, uid, pid), data or {})
+    facturacion = settings.get("facturacion")
+    if not isinstance(facturacion, dict):
+        raise HTTPException(400, "Configuración de facturación inválida.")
+    for campo, predeterminado in (("iva_flete_pct", 16), ("retencion_flete_pct", 4)):
+        tasa = facturacion.get(campo, predeterminado)
+        if type(tasa) not in (int, float) or not 0 <= tasa <= 100:
+            raise HTTPException(400, "Las tasas de flete deben estar entre 0% y 100%.")
+        facturacion[campo] = tasa
     row = {"user_id": uid, "perfil_id": pid, "data": settings}
     try:
         existing = (
@@ -4721,6 +4740,7 @@ def _resolve_legacy_trip_row(uid: str, token: str, pid: Optional[int], payload: 
         producto=producto,
         volumen_litros=volumen,
         peso_kg=peso_kg,
+        usar_impuestos_perfil=True,
     )
 
     productos_json = [{
