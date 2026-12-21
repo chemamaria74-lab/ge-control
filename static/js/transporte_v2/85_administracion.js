@@ -407,6 +407,13 @@ function trv2FillSettingsForm(data = {}) {
   window.TRV2_TRANSPORTE_SETTINGS = data || {};
   const perfil = data.perfil_fiscal || {};
   const facturacion = data.facturacion || {};
+  const summary = document.getElementById('trv2-settings-summary');
+  if (summary) {
+    const iva = facturacion.iva_flete_pct ?? 16;
+    const retencion = facturacion.retencion_flete_pct ?? 4;
+    summary.textContent = [perfil.nombre_fiscal, perfil.rfc_contribuyente, `IVA ${iva}%`, `Retención ${retencion}%`].filter(Boolean).join(' · ');
+    summary.hidden = false;
+  }
   const pagoOperadores = data.pago_operadores || {};
   const pairs = [
     ['trv2-set-rfc', perfil.rfc_contribuyente],
@@ -498,7 +505,7 @@ async function trv2LoadSettings() {
   const data = await trv2Api('GET', '/api/tr-v2/admin/settings', undefined, {allowError: true, silent: true});
   if (data?.ok) {
     trv2FillSettingsForm(data.data || {});
-    if (status) status.textContent = 'Configuración cargada para la empresa activa.';
+    if (status) status.textContent = '';
   } else if (status) {
     status.textContent = data?.detail || data?.message || 'No se pudo cargar configuración.';
   }
