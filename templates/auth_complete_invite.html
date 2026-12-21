@@ -12,7 +12,7 @@
     :root{--wine:#751a2a;--wine-dark:#50101c;--ink:#20201f;--muted:#686460;--paper:#fffdfa;--line:#e5e0d9;--ok:#286748}
     *{box-sizing:border-box}body{min-height:100vh;margin:0;display:grid;place-items:center;padding:24px;color:var(--ink);background:linear-gradient(145deg,#f8f4ef,#f0e5e5);font-family:var(--ge-font,Inter,system-ui,sans-serif)}
     main{width:min(100%,470px);padding:34px;border:1px solid var(--line);border-radius:18px;background:var(--paper);box-shadow:0 24px 60px rgba(64,32,34,.14)}
-    .logo{display:block;width:164px;height:auto;margin-bottom:30px}h1{margin:0 0 9px;font-size:2rem;letter-spacing:-.035em}p{color:var(--muted);line-height:1.5}.field{display:grid;gap:7px;margin-top:18px}label{font-weight:800;font-size:.88rem}input{width:100%;min-height:48px;padding:11px 13px;border:1px solid #cec5bf;border-radius:8px;font:inherit}input:focus{outline:3px solid #d8bbc0;border-color:var(--wine)}button{width:100%;min-height:49px;margin-top:22px;border:0;border-radius:8px;color:#fff;background:var(--wine);font:inherit;font-weight:850;cursor:pointer}button:hover{background:var(--wine-dark)}button:disabled{opacity:.6;cursor:wait}.status{min-height:1.5em;margin:16px 0 0;font-size:.9rem}.status.error{color:#9a2035}.status.ok{color:var(--ok)}.hidden{display:none}.help{font-size:.82rem}.back{color:var(--wine);font-weight:750}
+    .logo{display:block;width:164px;height:auto;margin-bottom:30px}h1{margin:0 0 9px;font-size:2rem;letter-spacing:-.035em}p{color:var(--muted);line-height:1.5}.field{display:grid;gap:7px;margin-top:18px}label{font-weight:800;font-size:.88rem}input{width:100%;min-height:48px;padding:11px 13px;border:1px solid #cec5bf;border-radius:8px;font:inherit}input:focus{outline:3px solid #d8bbc0;border-color:var(--wine)}.password-control{position:relative}.password-control input{padding-right:52px}.password-toggle{position:absolute;right:3px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:44px;height:42px;padding:0;border:0;border-radius:7px;color:#686460;background:transparent;cursor:pointer}.password-toggle:hover{color:var(--wine);background:#f3ecec}.password-toggle:focus-visible{outline:2px solid var(--wine);outline-offset:1px}.password-toggle svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}#submitButton{width:100%;min-height:49px;margin-top:22px;border:0;border-radius:8px;color:#fff;background:var(--wine);font:inherit;font-weight:850;cursor:pointer}#submitButton:hover{background:var(--wine-dark)}#submitButton:disabled{opacity:.6;cursor:wait}.status{min-height:1.5em;margin:16px 0 0;font-size:.9rem}.status.error{color:#9a2035}.status.ok{color:var(--ok)}.hidden{display:none}.help{font-size:.82rem}.back{color:var(--wine);font-weight:750}
   </style>
 </head>
 <body>
@@ -23,8 +23,8 @@
       <h1>Crea tu contraseña</h1>
       <p>Esta contraseña será la que usarás para entrar a GE Control.</p>
       <form id="passwordForm" novalidate>
-        <div class="field"><label for="password">Contraseña nueva</label><input id="password" type="password" minlength="8" autocomplete="new-password" required></div>
-        <div class="field"><label for="confirmPassword">Confirmar contraseña</label><input id="confirmPassword" type="password" minlength="8" autocomplete="new-password" required></div>
+        <div class="field"><label for="password">Contraseña nueva</label><div class="password-control"><input id="password" type="password" minlength="8" autocomplete="new-password" required><button class="password-toggle" type="button" data-password-toggle="password" aria-label="Mostrar contraseña" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"></path><circle cx="12" cy="12" r="2.5"></circle></svg></button></div></div>
+        <div class="field"><label for="confirmPassword">Confirmar contraseña</label><div class="password-control"><input id="confirmPassword" type="password" minlength="8" autocomplete="new-password" required><button class="password-toggle" type="button" data-password-toggle="confirmPassword" aria-label="Mostrar contraseña" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"></path><circle cx="12" cy="12" r="2.5"></circle></svg></button></div></div>
         <button id="submitButton" type="submit">Guardar contraseña</button>
       </form>
       <p id="status" class="status" role="status" aria-live="polite"></p>
@@ -48,6 +48,17 @@
       var form = document.getElementById('passwordForm');
       var status = document.getElementById('status');
       var submit = document.getElementById('submitButton');
+
+      document.querySelectorAll('[data-password-toggle]').forEach(function (toggle) {
+        toggle.addEventListener('click', function () {
+          var input = document.getElementById(toggle.getAttribute('data-password-toggle'));
+          var willShow = input.type === 'password';
+          input.type = willShow ? 'text' : 'password';
+          toggle.setAttribute('aria-label', willShow ? 'Ocultar contraseña' : 'Mostrar contraseña');
+          toggle.setAttribute('aria-pressed', String(willShow));
+          input.focus();
+        });
+      });
 
       function showInvalid() { loading.classList.add('hidden'); formSection.classList.add('hidden'); invalid.classList.remove('hidden'); accessToken = null; }
       function authHeaders() { return {'apikey': config.key, 'Authorization': 'Bearer ' + accessToken, 'Content-Type': 'application/json'}; }
