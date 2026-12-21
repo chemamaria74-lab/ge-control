@@ -733,8 +733,8 @@
       <section class="trv2-panel">
         <h2><i class="fa-solid fa-sliders"></i> Configuración</h2>
         <p class="trv2-muted">Perfil fiscal y parámetros operativos guardados en configuración Transporte.</p>
-        <button class="trv2-btn trv2-btn-ghost" type="button" id="trv2-settings-edit" onclick="trv2SetSettingsEditing(true)">Editar configuración</button>
-        <form id="trv2-admin-settings-form" onsubmit="trv2SaveSettings(event)">
+        <button class="trv2-btn trv2-btn-ghost" type="button" id="trv2-settings-edit" aria-expanded="false" aria-controls="trv2-admin-settings-form" onclick="trv2ToggleSettingsEditor()">Editar configuración</button>
+        <form id="trv2-admin-settings-form" onsubmit="trv2SaveSettings(event)" hidden>
           <fieldset class="trv2-form" id="trv2-settings-fields" style="border:0;padding:0;margin:0;min-width:0" disabled>
           <label>RFC del contribuyente * <input id="trv2-set-rfc" data-rfc-field placeholder="RFC de la empresa" required></label>
           <label>Nombre fiscal / razón social * <input id="trv2-set-nombre" placeholder="Razón social de la empresa" required></label>
