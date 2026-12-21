@@ -384,10 +384,22 @@ function trv2SettingsPayloadFromForm() {
 }
 
 function trv2SetSettingsEditing(editing) {
+  const form = document.getElementById('trv2-admin-settings-form');
   const fields = document.getElementById('trv2-settings-fields');
   const edit = document.getElementById('trv2-settings-edit');
+  if (form) form.hidden = !editing;
   if (fields) fields.disabled = !editing;
-  if (edit) edit.hidden = editing;
+  if (edit) {
+    edit.setAttribute('aria-expanded', String(editing));
+    edit.textContent = editing ? 'Cerrar configuración' : 'Editar configuración';
+  }
+}
+
+function trv2ToggleSettingsEditor() {
+  const form = document.getElementById('trv2-admin-settings-form');
+  if (!form) return;
+  if (form.hidden) trv2SetSettingsEditing(true);
+  else trv2FillSettingsForm(window.TRV2_TRANSPORTE_SETTINGS);
 }
 
 function trv2FillSettingsForm(data = {}) {
