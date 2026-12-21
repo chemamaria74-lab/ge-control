@@ -805,7 +805,7 @@ def test_transport_expensive_views_are_search_driven_and_payroll_menu_is_not_dup
     )[0]
     assert 'data-payment-config-nav hidden style="display:none"' in template
     assert shell.count("/static/js/transporte_v2/10_api.js?v=") == 1
-    assert shell.count("transport-multiclient-audit-20260729a") == 1
+    assert shell.count("/static/js/transporte_v2/85_administracion.js?v=") == 1
     assert shell.count("quarterly-reports-20261019a") == 1
     assert shell.count("/static/js/transporte_v2/70_control_volumetrico.js?v=") == 1
     assert "transport-payroll-catalogs-20260729f" in shell
