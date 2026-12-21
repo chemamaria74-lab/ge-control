@@ -383,7 +383,15 @@ function trv2SettingsPayloadFromForm() {
   };
 }
 
+function trv2SetSettingsEditing(editing) {
+  const fields = document.getElementById('trv2-settings-fields');
+  const edit = document.getElementById('trv2-settings-edit');
+  if (fields) fields.disabled = !editing;
+  if (edit) edit.hidden = editing;
+}
+
 function trv2FillSettingsForm(data = {}) {
+  trv2SetSettingsEditing(false);
   window.TRV2_TRANSPORTE_SETTINGS = data || {};
   const perfil = data.perfil_fiscal || {};
   const facturacion = data.facturacion || {};
@@ -486,6 +494,7 @@ async function trv2LoadSettings() {
 
 async function trv2SaveSettings(event) {
   event.preventDefault();
+  if (document.getElementById('trv2-settings-fields')?.disabled) return;
   const invalidRfc = [...event.target.querySelectorAll('[data-rfc-field]')].find(input => input.value.trim() && !trv2ValidRfc(input.value));
   if (invalidRfc) {
     invalidRfc.focus();

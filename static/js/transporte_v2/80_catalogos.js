@@ -266,12 +266,6 @@ const TRV2_CATALOG_FORMS = {
     ['duracion_estimada_min', 'Duración estimada min', 'number'],
     ['tarifa', 'Tarifa', 'number'],
     ['regla_calculo', 'Regla/base cálculo', 'tariff-rule'],
-    ['iva_tasa', 'IVA tasa', 'number'],
-    ['aplica_iva', 'Aplica IVA', 'checkbox'],
-    ['retencion_tasa', 'Retención tasa', 'number'],
-    ['aplica_retencion', 'Aplica retención', 'checkbox'],
-    ['tarifa_activo', 'Tarifa activa', 'checkbox'],
-    ['activo', 'Activo', 'checkbox'],
   ],
 };
 
@@ -1630,6 +1624,10 @@ async function trv2SaveRouteTariff(routeId, data) {
     trv2Toast('Ruta guardada, pero falta una tarifa de flete válida.', 'error');
     return false;
   }
+  // La ruta sólo define la operación y el precio. La configuración fiscal
+  // existente se conserva; en altas nuevas se aplican los valores legales
+  // predeterminados del servicio de autotransporte (IVA 16%, retención 4%).
+  const existingTariff = trv2RoutePrimaryTariff(routeId);
   const response = await trv2Api('POST', '/api/tr-v2/facturas-servicio/tarifas', {
     perfil_id: TRV2_PERFIL?.id || null,
     data: {
@@ -1637,11 +1635,11 @@ async function trv2SaveRouteTariff(routeId, data) {
       tarifa,
       familia_producto: String(data.regla_calculo || '').toLowerCase() === 'kilos' ? 'gas_lp' : 'petroliferos',
       regla_calculo: data.regla_calculo || '',
-      iva_tasa: Number(data.iva_tasa || 0.16),
-      retencion_tasa: Number(data.retencion_tasa || 0.04),
-      aplica_iva: data.aplica_iva !== false,
-      aplica_retencion: data.aplica_retencion !== false,
-      activo: data.tarifa_activo !== false,
+      iva_tasa: Number(existingTariff?.iva_tasa ?? 0.16),
+      retencion_tasa: Number(existingTariff?.retencion_tasa ?? 0.04),
+      aplica_iva: existingTariff?.aplica_iva !== false,
+      aplica_retencion: existingTariff?.aplica_retencion !== false,
+      activo: existingTariff?.activo !== false,
     },
   }, {allowError: true});
   if (!response?.ok) {
