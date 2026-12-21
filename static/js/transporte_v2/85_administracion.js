@@ -373,6 +373,8 @@ function trv2SettingsPayloadFromForm() {
     facturacion: {
       ...(window.TRV2_TRANSPORTE_SETTINGS?.facturacion || {}),
       clave_prodserv_carta_ingreso: document.getElementById('trv2-set-ci-clave-prodserv')?.value.trim() || '78101802',
+      iva_flete_pct: Number(document.getElementById('trv2-set-flete-iva')?.value ?? 16),
+      retencion_flete_pct: Number(document.getElementById('trv2-set-flete-retencion')?.value ?? 4),
     },
     pago_operadores: {
       ...(window.TRV2_TRANSPORTE_SETTINGS?.pago_operadores || {}),
@@ -393,6 +395,8 @@ function trv2FillSettingsForm(data = {}) {
     ['trv2-set-regimen', perfil.regimen_fiscal],
     ['trv2-set-rfc-rep', perfil.rfc_representante_legal],
     ['trv2-set-ci-clave-prodserv', facturacion.clave_prodserv_carta_ingreso || '78101802'],
+    ['trv2-set-flete-iva', facturacion.iva_flete_pct ?? 16],
+    ['trv2-set-flete-retencion', facturacion.retencion_flete_pct ?? 4],
     ['trv2-set-operator-payment-period', pagoOperadores.periodo_predeterminado || 'quincenal'],
     ['trv2-set-logo', perfil.logo_data_url || perfil.logo_url],
     ['trv2-set-pdf-header-color', perfil.pdf_header_color || perfil.color_encabezado_pdf || '#6B7280'],
@@ -402,7 +406,7 @@ function trv2FillSettingsForm(data = {}) {
   ];
   pairs.forEach(([id, value]) => {
     const el = document.getElementById(id);
-    if (el) el.value = value || '';
+    if (el) el.value = value ?? '';
   });
   trv2RenderLogoPreview(perfil.logo_data_url || perfil.logo_url || '');
 }
