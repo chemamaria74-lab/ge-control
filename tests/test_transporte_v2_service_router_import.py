@@ -171,6 +171,24 @@ def test_pending_service_invoices_use_server_canonical_relationships():
     assert "_TBL_FACT_SERV_CARTAS" in helper
 
 
+def test_carta_ingreso_cancellation_persists_canonical_lowercase_status():
+    dashboard = (ROOT / "routes/facturas_mod/facturas_servicio_dashboard.py").read_text(encoding="utf-8")
+    release = dashboard.split("def _liberar_carta_ingreso_cancelada", 1)[1].split(
+        '@router.post("/tr/facturas-servicio/{factura_id}/cancelar")', 1
+    )[0]
+    cancel_endpoint = dashboard.split(
+        '@router.post("/tr/facturas-servicio/{factura_id}/cancelar")', 1
+    )[1].split(
+        '@router.post("/tr/facturas-servicio/{factura_id}/liberar-cancelada-manual")', 1
+    )[0]
+
+    assert 'update_payload = {**update_payload, "status": "cancelada"}' in release
+    assert '{"status": "cancelada", "metadata": meta}' in release
+    assert '{"status": "Cancelada", "metadata": meta}' not in release
+    assert '{"status": "Cancelada"}' not in release
+    assert '"status": "cancelada"' in cancel_endpoint
+
+
 def test_carta_porte_filters_wait_for_search_button():
     frontend = (ROOT / "static/js/transporte_v2/50_carta_porte.js").read_text(encoding="utf-8")
     template = (ROOT / "templates/transporte_v2/_body.html").read_text(encoding="utf-8")
