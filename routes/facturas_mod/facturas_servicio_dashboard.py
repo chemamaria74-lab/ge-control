@@ -334,6 +334,10 @@ async def descargar_xml_factura_servicio_transporte(
 
 def _liberar_carta_ingreso_cancelada(sb, *, uid: str, perfil_id, factura_id: int, row: dict, update_payload: dict) -> list[int]:
     now = update_payload.get("canceled_at") or datetime.now(timezone.utc).isoformat()
+    # ``tr_facturas_servicio_status_check`` usa valores canonicos en
+    # minusculas. Guardar "Cancelada" viola el CHECK y dejaba la cancelacion
+    # solamente en metadata, mientras la factura seguia activa como timbrada.
+    update_payload = {**update_payload, "status": "cancelada"}
     meta = dict(row.get("metadata") or {}) if isinstance(row.get("metadata"), dict) else {}
     meta.update({
         "status": "Cancelada",
@@ -346,10 +350,10 @@ def _liberar_carta_ingreso_cancelada(sb, *, uid: str, perfil_id, factura_id: int
     })
     attempts = [
         {**update_payload, "metadata": meta},
-        {"status": "Cancelada", "metadata": meta},
+        {"status": "cancelada", "metadata": meta},
         {"estatus": "Cancelada", "metadata": meta},
         {"metadata": meta},
-        {"status": "Cancelada"},
+        {"status": "cancelada"},
     ]
     clients = [sb]
     try:
@@ -470,7 +474,7 @@ async def cancelar_factura_servicio_transporte(
         requested_by=uid,
     )
     update_payload = {
-        "status": "Cancelada",
+        "status": "cancelada",
         "cancelacion_status": resultado.get("status") or "solicitada",
         "cancelacion_motivo": payload.motivo,
         "cancelacion_uuid_sustitucion": payload.uuid_sustitucion,
@@ -510,7 +514,7 @@ async def liberar_factura_servicio_cancelada_manual(
     row = rows[0]
     now = datetime.now(timezone.utc).isoformat()
     update_payload = {
-        "status": "Cancelada",
+        "status": "cancelada",
         "cancelacion_status": "cancelada_manual_sw",
         "cancelacion_motivo": str((payload or {}).get("motivo") or "cancelada_manual_sw"),
         "cancelacion_resultado": {"ok": True, "manual": True, "source": "sw_sapiens", "registered_at": now},
