@@ -9187,6 +9187,7 @@ async def transporte_v2_dashboard(
 async def transporte_v2_listar_viajes(
     authorization: str = Header(default=""),
     perfil_id: Optional[int] = Query(default=None),
+    periodo: Optional[str] = Query(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
     x_perfil_id: str = Header(default=""),
 ):
     uid, token = _auth(authorization)
@@ -9203,6 +9204,8 @@ async def transporte_v2_listar_viajes(
         )
         if pid:
             query = query.eq("perfil_id", pid)
+        if periodo:
+            query = query.like("fecha_hora_salida", f"{periodo}%")
         rows = query.execute().data or []
         items = [
             _normalize_viaje_row(row)

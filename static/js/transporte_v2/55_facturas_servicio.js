@@ -1499,7 +1499,7 @@ async function trv2LoadServiceInvoices(options = {}) {
     return;
   }
   const loads = [];
-  if (!options.invoiceOnly && typeof trv2LoadTrips === 'function' && (options.force || !Array.isArray(TRV2_TRIPS) || !TRV2_TRIPS.length)) loads.push(trv2LoadTrips());
+  if (!options.invoiceOnly && typeof trv2LoadTrips === 'function' && (options.force || !Array.isArray(TRV2_TRIPS) || !TRV2_TRIPS.length)) loads.push(trv2LoadTrips(TRV2_SERVICE_MONTH));
   const catalogsReady = ['clientes', 'productos', 'rutas', 'vehiculos', 'origenes', 'destinos']
     .every(name => Array.isArray(TRV2_CATALOGS?.[name]) && TRV2_CATALOGS[name].length);
   if (!options.invoiceOnly && (options.force || !catalogsReady) && typeof trv2LoadCatalogs === 'function') {

@@ -171,6 +171,21 @@ def test_pending_service_invoices_use_server_canonical_relationships():
     assert "_TBL_FACT_SERV_CARTAS" in helper
 
 
+def test_pending_service_invoices_load_all_trips_for_selected_month():
+    frontend = (ROOT / "static/js/transporte_v2/55_facturas_servicio.js").read_text(encoding="utf-8")
+    trips = (ROOT / "static/js/transporte_v2/30_viajes.js").read_text(encoding="utf-8")
+    backend = (ROOT / "routes/transporte_v2.py").read_text(encoding="utf-8")
+
+    assert "trv2LoadTrips(TRV2_SERVICE_MONTH)" in frontend
+    assert "async function trv2LoadTrips(periodo = '')" in trips
+    assert "?periodo=${encodeURIComponent(normalizedPeriod)}" in trips
+    list_endpoint = backend.split("async def transporte_v2_listar_viajes", 1)[1].split(
+        '@router.post("/tr-v2/viajes")', 1
+    )[0]
+    assert "periodo: Optional[str]" in list_endpoint
+    assert 'query.like("fecha_hora_salida", f"{periodo}%")' in list_endpoint
+
+
 def test_carta_ingreso_cancellation_persists_canonical_lowercase_status():
     dashboard = (ROOT / "routes/facturas_mod/facturas_servicio_dashboard.py").read_text(encoding="utf-8")
     release = dashboard.split("def _liberar_carta_ingreso_cancelada", 1)[1].split(
