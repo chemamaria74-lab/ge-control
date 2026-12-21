@@ -733,7 +733,9 @@
       <section class="trv2-panel">
         <h2><i class="fa-solid fa-sliders"></i> Configuración</h2>
         <p class="trv2-muted">Perfil fiscal y parámetros operativos guardados en configuración Transporte.</p>
-        <form class="trv2-form" id="trv2-admin-settings-form" onsubmit="trv2SaveSettings(event)">
+        <button class="trv2-btn trv2-btn-ghost" type="button" id="trv2-settings-edit" onclick="trv2SetSettingsEditing(true)">Editar configuración</button>
+        <form id="trv2-admin-settings-form" onsubmit="trv2SaveSettings(event)">
+          <fieldset class="trv2-form" id="trv2-settings-fields" style="border:0;padding:0;margin:0;min-width:0" disabled>
           <label>RFC del contribuyente * <input id="trv2-set-rfc" data-rfc-field placeholder="RFC de la empresa" required></label>
           <label>Nombre fiscal / razón social * <input id="trv2-set-nombre" placeholder="Razón social de la empresa" required></label>
           <label>CP fiscal / lugar expedición * <input id="trv2-set-cp" placeholder="00000" required></label>
@@ -752,10 +754,12 @@
           <label>RFC representante legal <input id="trv2-set-rfc-rep" data-rfc-field placeholder="Opcional"></label>
           <div class="trv2-form-wide">
             <strong>Impuestos del flete</strong>
-            <p class="trv2-muted">Se aplican a los viajes nuevos de este perfil. Usa 0% para desactivar un impuesto.</p>
+            <p class="trv2-muted">Para viajes nuevos de este perfil. Usa 0% para desactivar un impuesto.</p>
+            <div style="display:flex;flex-wrap:wrap;gap:12px 24px">
+              <label>IVA del flete (%) <input id="trv2-set-flete-iva" type="number" min="0" max="100" step="0.0001" value="16" style="width:7rem" required></label>
+              <label>Retención de IVA (%) <input id="trv2-set-flete-retencion" type="number" min="0" max="100" step="0.0001" value="4" style="width:7rem" required></label>
+            </div>
           </div>
-          <label>IVA del flete (%) <input id="trv2-set-flete-iva" type="number" min="0" max="100" step="0.0001" value="16" required></label>
-          <label>Retención de IVA del flete (%) <input id="trv2-set-flete-retencion" type="number" min="0" max="100" step="0.0001" value="4" required></label>
           <label>Clave servicio Carta Ingreso
             <select id="trv2-set-ci-clave-prodserv">
               <option value="78101800">78101800 — Transporte de carga por carretera (general)</option>
@@ -786,7 +790,9 @@
           </div>
           <div class="trv2-form-actions">
             <button class="trv2-btn trv2-btn-primary" type="submit">Guardar configuración</button>
+            <button class="trv2-btn trv2-btn-ghost" type="button" onclick="trv2FillSettingsForm(window.TRV2_TRANSPORTE_SETTINGS)">Cancelar</button>
           </div>
+          </fieldset>
         </form>
         <div id="trv2-settings-status" class="trv2-muted"></div>
         <div class="trv2-divider"></div>
