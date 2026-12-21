@@ -28,6 +28,9 @@ def test_invite_completion_page_uses_public_auth_api_and_clears_fragment(monkeyp
     assert "method:'PUT'" in html
     assert "'/auth/v1/logout?scope=local'" in html
     assert "window.location.replace('/login/control-administrativo?portal=gastos&password_set=1')" in html
+    assert html.count('data-password-toggle=') == 2
+    assert 'aria-label="Mostrar contraseña"' in html
+    assert "input.type = willShow ? 'text' : 'password'" in html
     assert "localStorage.setItem" not in html
 
 
