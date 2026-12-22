@@ -255,10 +255,16 @@ def generar_pdf_cfdi_desde_xml(
         story.append(_section("Complemento de pago", Paragraph, styles))
         story.append(_pagos_table(pagos, Table, TableStyle, Paragraph, styles, colors, wine, cream, line))
     observaciones_pdf = str(observaciones or _text_content(_first(root, "Observaciones")) or "").strip()
+    transfer_details = ""
+    if template == "ingreso" and observaciones:
+        notes, heading, details = ("\n" + observaciones_pdf).rpartition("\nDatos para transferencia\n")
+        if heading and re.search(r"(?m)^CLABE: [0-9]{18}$", details):
+            observaciones_pdf = notes.strip()
+            transfer_details = details.strip()
     if observaciones_pdf:
         story.append(_section("Observaciones", Paragraph, styles))
         story.append(_observaciones_block(observaciones_pdf, Table, TableStyle, Paragraph, styles, colors, line))
-    story.append(_totals_block(root, traslados, retenciones, Table, TableStyle, Paragraph, styles, colors, cream, line))
+    story.append(_totals_block(root, traslados, retenciones, Table, TableStyle, Paragraph, styles, colors, cream, line, transfer_details=transfer_details))
     story.append(Spacer(1, 4))
     if not preview:
         story.append(_seals_block(root, timbre, qr, Table, TableStyle, Paragraph, styles, colors, wine, cream, line))
@@ -863,7 +869,7 @@ def _observaciones_block(text: str, Table, TableStyle, Paragraph, styles, colors
     return table
 
 
-def _totals_block(root, traslados, retenciones, Table, TableStyle, Paragraph, styles, colors, cream, line):
+def _totals_block(root, traslados, retenciones, Table, TableStyle, Paragraph, styles, colors, cream, line, *, transfer_details=""):
     global_traslados = _global_tax_nodes(root, "Traslados", "Traslado")
     global_retenciones = _global_tax_nodes(root, "Retenciones", "Retencion")
     display_traslados = global_traslados or _concept_tax_nodes(root, "Traslado")
@@ -899,11 +905,16 @@ def _totals_block(root, traslados, retenciones, Table, TableStyle, Paragraph, st
         [Paragraph(_text(tax_text), styles["Tiny"])],
     ]
     left_rows.extend([Paragraph(_text(line), styles["Tiny"])] for line in retention_lines)
+    transfer_heading_row = len(left_rows)
+    if transfer_details:
+        left_rows.append([Paragraph("<b>Datos para transferencia</b>", styles["TinyBold"])])
+        left_rows.extend([Paragraph(_text(detail), styles["Tiny"])] for detail in transfer_details.splitlines())
     left = Table(left_rows, colWidths=[4.78 * 72])
     left.setStyle(TableStyle([
         ("BOX", (0, 0), (-1, -1), 0.3, line),
         ("BACKGROUND", (0, 0), (-1, 0), cream),
         ("BACKGROUND", (0, 2), (-1, 2), cream),
+        *([("BACKGROUND", (0, transfer_heading_row), (-1, transfer_heading_row), cream)] if transfer_details else []),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), 7),
         ("RIGHTPADDING", (0, 0), (-1, -1), 8),
