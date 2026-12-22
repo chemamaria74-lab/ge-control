@@ -79,7 +79,7 @@ async def resend_delivery_webhook(request: Request):
 class FiscalConfig(BaseModel):
     banco: str = Field(default='', max_length=100)
     titular_cuenta: str = Field(default='', max_length=180)
-    clabe: str = Field(default='', pattern=r'^(?:[0-9]{18})?)
+    clabe: str = Field(default="", pattern=r"^(?:[0-9]{18})?$")
     rfc: str = Field(min_length=12, max_length=13)
     nombre_razon_social: str = Field(min_length=1, max_length=254)
     codigo_postal: str = Field(pattern=r"^\d{5}$")
