@@ -18,6 +18,7 @@ from services.general_cfdi import GeneralCfdiRequest, build_general_cfdi
 from services.general_bank_reconciliation import extract_bank_statement
 from services.general_cfdi_preview import general_cfdi_preview_xml
 from services.general_document_names import general_invoice_filename
+from services.general_payment_details import invoice_pdf_notes
 from services.sw_sapien import consultar_estatus_cfdi, emitir_timbrar_json, sw_runtime_config, timbrar_cfdi
 from services.cfdi_cancellation import cancel_cfdi_universal
 from services.email_delivery import retrieve_resend_email_status, send_gas_lp_invoice_email
@@ -76,6 +77,9 @@ async def resend_delivery_webhook(request: Request):
 
 
 class FiscalConfig(BaseModel):
+    banco: str = Field(default='', max_length=100)
+    titular_cuenta: str = Field(default='', max_length=180)
+    clabe: str = Field(default='', pattern=r'^(?:[0-9]{18})?)
     rfc: str = Field(min_length=12, max_length=13)
     nombre_razon_social: str = Field(min_length=1, max_length=254)
     codigo_postal: str = Field(pattern=r"^\d{5}$")
@@ -626,6 +630,9 @@ async def put_fiscal_config(payload: FiscalConfig, authorization: str = Header(d
     scope = _scope_required(authorization, x_perfil_id)
     existing = _sb_list(CONFIG, scope, active_only=True, order="updated_at", desc=True)
     values = payload.model_dump(mode="json", exclude_none=True)
+    for field in ("banco", "titular_cuenta", "clabe"):
+        if field not in payload.model_fields_set:
+            values.pop(field, None)
     values["email_envio"] = str(payload.email_envio or "")
     if existing and _sb_update(CONFIG, existing[0]["id"], scope, values):
         return {"ok": True, "configuracion": {**existing[0], **values}}
@@ -862,7 +869,7 @@ async def timbrar_factura_general(
         "xml_content": data.get("cfdi") or "",
         "pdf_url": data.get("pdfUrl") or "",
         "cfdi_json": cfdi,
-        "notas": str(payload.factura.notas or ""),
+        "notas": invoice_pdf_notes(config, payload.factura.notas),
         "pac_response": result.get("raw") or {},
         "logo_slot": payload.logo_slot, "logo_nombre": logo_name, "logo_data_url": logo_data,
         "pdf_header_color": config.get("pdf_header_color") or "#7A1E2C", "pdf_header_text_color": config.get("pdf_header_text_color") or "#FFFFFF", "pdf_title_color": config.get("pdf_title_color") or "#4E111C",
