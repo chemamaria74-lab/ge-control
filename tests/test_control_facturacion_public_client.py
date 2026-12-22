@@ -72,6 +72,13 @@ def test_stamp_button_is_reenabled_for_the_next_invoice():
     assert "$('stampInvoice').textContent='Timbrar CFDI'" in reset
 
 
+def test_global_invoice_issue_date_defaults_to_current_mexico_time():
+    assert "const mexicoDateTimeLocal=" in SOURCE
+    assert "timeZone:'America/Mexico_City'" in SOURCE
+    assert "if(!$('globalIssueDate').value)$('globalIssueDate').value=mexicoDateTimeLocal()" in SOURCE
+    assert "$('globalIssueDate').value=mexicoDateTimeLocal()" in SOURCE
+
+
 def test_schedule_editor_is_fully_catalog_driven():
     simplified = SOURCE.rsplit("function scheduleCatalogPayload", 1)[1]
 
