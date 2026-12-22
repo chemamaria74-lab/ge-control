@@ -849,7 +849,8 @@ def _hidro_table(hidro_nodes, Table, TableStyle, Paragraph, styles, colors, wine
 
 
 def _observaciones_block(text: str, Table, TableStyle, Paragraph, styles, colors, line):
-    table = Table([[Paragraph(_text(text), styles["Small"])]], colWidths=[7.60 * 72])
+    lines = "<br/>".join(_text(text_line) for text_line in text.splitlines())
+    table = Table([[Paragraph(lines, styles["Small"])]], colWidths=[7.60 * 72])
     table.setStyle(TableStyle([
         ("BOX", (0, 0), (-1, -1), 0.3, line),
         ("BACKGROUND", (0, 0), (-1, -1), colors.white),

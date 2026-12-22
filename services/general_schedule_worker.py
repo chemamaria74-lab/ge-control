@@ -350,6 +350,7 @@ def execute_schedule(schedule: dict, *, now: datetime | None = None, allow_retry
     from services.email_delivery import send_gas_lp_invoice_email, send_general_schedule_success_email
     from services.fiscal_pdf import generar_pdf_ingreso_desde_xml
     from services.general_document_names import general_invoice_filename
+    from services.general_payment_details import invoice_pdf_notes
     from services.sw_sapien import emitir_timbrar_json
     from supabase_config import get_supabase_admin
 
@@ -578,6 +579,7 @@ def execute_schedule(schedule: dict, *, now: datetime | None = None, allow_retry
             "uuid_sat": data.get("uuid") or "",
             "xml_content": data.get("cfdi") or "",
             "pdf_url": data.get("pdfUrl") or "",
+            "notas": invoice_pdf_notes(config),
             "cfdi_json": cfdi,
             "pac_response": result.get("raw") or {},
             "logo_slot": logo_slot,
@@ -610,7 +612,7 @@ def execute_schedule(schedule: dict, *, now: datetime | None = None, allow_retry
     }, "pdf")
     if data.get("cfdi"):
         try:
-            pdf = generar_pdf_ingreso_desde_xml(data["cfdi"], logo_data_url=logo_data, pdf_theme={key: config.get(key) for key in ("pdf_header_color", "pdf_header_text_color", "pdf_title_color")})
+            pdf = generar_pdf_ingreso_desde_xml(data["cfdi"], logo_data_url=logo_data, observaciones=factura.get("notas") or "", pdf_theme={key: config.get(key) for key in ("pdf_header_color", "pdf_header_text_color", "pdf_title_color")})
         except Exception as exc:
             logger.exception("No se pudo generar el PDF de la programación id=%s", schedule.get("id"))
             email = {"ok": False, "skipped": False, "error": str(exc)[:500]}
