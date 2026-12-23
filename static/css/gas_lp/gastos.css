@@ -123,3 +123,16 @@ th,td{font-size:14px;padding:10px 11px}th{font-size:11px}
 #compareBankPayments [role="status"]:empty{display:none}
 @media(max-width:850px){#compareBankPayments{grid-template-columns:1fr 2fr}#compareBankPayments button{grid-column:1/-1;justify-self:start}}
 @media(max-width:520px){#compareBankPayments{grid-template-columns:minmax(0,1fr)}#compareBankPayments button{width:100%;white-space:normal;height:auto;min-height:48px}.panel[data-content="bankComparison"] .card{padding:18px}}
+
+/* Captura por lote: cada factura puede tener su propio proveedor. */
+.batch-supplier-mode{margin:10px 0;flex-wrap:wrap}
+.batch-invoice-table .batch-supplier-cell select{width:100%;min-width:0}
+.batch-invoice-fields.multiple-suppliers .batch-invoice-table{min-width:0;display:block}
+.batch-invoice-fields.multiple-suppliers thead{display:none}
+.batch-invoice-fields.multiple-suppliers tbody{display:grid;gap:9px}
+.batch-invoice-fields.multiple-suppliers tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) minmax(0,1fr) auto;gap:6px;align-items:end;padding:9px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.batch-invoice-fields.multiple-suppliers td{padding:0;border:0;min-width:0;width:auto}
+.batch-invoice-fields.multiple-suppliers td.batch-supplier-cell{grid-column:1/-1}
+.batch-invoice-fields.multiple-suppliers td[data-field]::before{content:attr(data-field);display:block;font-size:10px;font-weight:800;color:var(--muted);margin-bottom:4px}
+.batch-invoice-fields.multiple-suppliers input{min-width:0;padding:8px}
+@media(max-width:480px){.batch-invoice-fields.multiple-suppliers tr{grid-template-columns:1fr 1fr}.batch-invoice-fields.multiple-suppliers td:last-child{justify-self:end}}
