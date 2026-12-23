@@ -1,3 +1,4 @@
+import json
 import re
 from io import BytesIO
 
@@ -259,22 +260,39 @@ def _lux_wholesale_write_context(token, perfil_id):
 @router.get("/internal-auth/gas-lp/conciliacion/mayoreo/opciones")
 async def gas_lp_mayoreo_opciones(token: str, perfil_id: int | None = None):
     user = _lux_wholesale_write_context(token, perfil_id)["user"]
-    clients = (
-        get_supabase_admin().table("gas_lp_clientes_facturacion")
-        .select("id,nombre,rfc")
+    clients = _lux_wholesale_clients(user, "id,nombre,rfc").contains("metadata", {"cliente_mayoreo": True}).order("nombre").execute().data or []
+    return {"clientes": clients}
+
+
+def _lux_wholesale_clients(user, columns):
+    return (
+        get_supabase_admin().table("gas_lp_clientes_facturacion").select(columns)
         .eq("user_id", user["owner_user_id"]).eq("tenant_id", user["tenant_id"])
-        .eq("perfil_id", user["perfil_id"]).eq("activo", True)
-        .neq("rfc", "XAXX010101000").order("nombre").execute().data or []
+        .eq("perfil_id", user["perfil_id"]).eq("activo", True).neq("rfc", "XAXX010101000")
     )
-    return {
-        "clientes": clients,
-        "instalaciones": [{"id": row["id"], "nombre": row.get("nombre")} for row in _gas_lp_admin_facilities(user)],
-    }
+
+
+@router.post("/internal-auth/gas-lp/conciliacion/mayoreo/clientes")
+async def gas_lp_mayoreo_agregar_cliente(payload: dict, token: str, perfil_id: int | None = None):
+    user = _lux_wholesale_write_context(token, perfil_id)["user"]
+    rfc = _clean_rfc(str(payload.get("rfc") or ""))
+    rows = _lux_wholesale_clients(user, "id,metadata").eq("rfc", rfc).limit(2).execute().data or []
+    if len(rows) != 1:
+        raise HTTPException(422, "El RFC debe corresponder a un solo cliente activo de Gas Lux.")
+    client = rows[0]
+    metadata = client.get("metadata") or {}
+    query = (get_supabase_admin().table("gas_lp_clientes_facturacion")
+        .update({"metadata": {**metadata, "cliente_mayoreo": True}})
+        .eq("id", client["id"]).eq("user_id", user["owner_user_id"])
+        .eq("tenant_id", user["tenant_id"]).eq("perfil_id", user["perfil_id"]))
+    query = query.eq("metadata", json.dumps(metadata)) if client.get("metadata") is not None else query.is_("metadata", "null")
+    if not query.execute().data:
+        raise HTTPException(409, "El cliente cambió. Vuelve a intentar.")
+    return {"ok": True}
 
 
 class LuxWholesaleSale(BaseModel):
     cliente_id: int = Field(gt=0)
-    facility_id: int = Field(gt=0)
     litros: float = Field(gt=0, allow_inf_nan=False)
     precio_con_iva: float = Field(gt=0, allow_inf_nan=False)
     metodo_pago: str = Field(pattern=r"^(PUE|PPD)$")
@@ -287,19 +305,22 @@ async def gas_lp_mayoreo_refacturar(payload: LuxWholesaleSale, token: str, perfi
     from .timbrado import _gas_lp_internal_crear_factura_impl
 
     ctx = _lux_wholesale_write_context(token, perfil_id)
+    client = (_lux_wholesale_clients(ctx["user"], "*")
+        .eq("id", payload.cliente_id).contains("metadata", {"cliente_mayoreo": True}).limit(1).execute().data or [])
+    if not client or not _customer_invoice_recipients(client[0]):
+        raise HTTPException(422, "Selecciona un cliente de mayoreo con correo registrado.")
     if (payload.metodo_pago == "PPD") != (payload.forma_pago == "99"):
         raise HTTPException(400, "Revisa el método y la forma de pago.")
     sale = GasLpInternalFacturaPayload(
         cliente_id=payload.cliente_id,
-        facility_id=payload.facility_id,
         litros=payload.litros,
         precio_unitario=payload.precio_con_iva,
         metodo_pago=payload.metodo_pago,
         forma_pago=payload.forma_pago,
         total_preview=payload.total_preview,
-        enviar_correo=False,
+        enviar_correo=True,
     )
-    return await _gas_lp_internal_crear_factura_impl(sale, token, authorized_context=ctx)
+    return await _gas_lp_internal_crear_factura_impl(sale, token, authorized_context=ctx, wholesale_direct=True)
 
 
 @router.get("/internal-auth/gas-lp/conciliacion/facilities")

@@ -10,7 +10,7 @@ async def gas_lp_internal_crear_factura(payload: GasLpInternalFacturaPayload, to
         raise _safe_internal_error("gas_lp_internal_crear_factura", exc)
 
 
-async def _gas_lp_internal_crear_factura_impl(payload: GasLpInternalFacturaPayload, token: str, *, authorized_context=None):
+async def _gas_lp_internal_crear_factura_impl(payload: GasLpInternalFacturaPayload, token: str, *, authorized_context=None, wholesale_direct=False):
     ctx = authorized_context if authorized_context is not None else _gas_lp_internal_context(token, write=True)
     user = ctx["user"]
     profile = _gas_lp_profile(user)
@@ -99,7 +99,9 @@ async def _gas_lp_internal_crear_factura_impl(payload: GasLpInternalFacturaPaylo
         if f.get("id") is not None
     }
     origen = facilities_by_id.get(int(payload.facility_id or 0), {})
-    if not origen:
+    if wholesale_direct and (payload.facility_id is not None or is_transfer or issuer["rfc"] != "GLU760309457"):
+        raise HTTPException(400, "La reventa directa requiere el perfil Gas Lux y una venta sin instalación.")
+    if not origen and not wholesale_direct:
         raise HTTPException(400, "Selecciona la instalación origen para registrar la operación Gas LP.")
     destino = facilities_by_id.get(int(payload.destino_facility_id or 0), {})
     transfer_physical_control = {}
@@ -164,6 +166,8 @@ async def _gas_lp_internal_crear_factura_impl(payload: GasLpInternalFacturaPaylo
             json.dumps(transfer_folio_reservation or {}, ensure_ascii=False, default=str),
         )
     hyp_mode = _gas_lp_hyp_mode()
+    if wholesale_direct and hyp_mode != "disabled":
+        raise HTTPException(422, "Configura el complemento aplicable a la reventa directa antes de timbrar.")
     if hyp_mode == "diagnostic" and not payload.hyp_experimental_diagnostics:
         if is_transfer:
             _gas_lp_revert_invoice_folio_if_current(sb, user, transfer_folio_reservation, reason="hyp_diagnostic_blocked")
@@ -659,7 +663,7 @@ async def _gas_lp_internal_crear_factura_impl(payload: GasLpInternalFacturaPaylo
             "destino_nombre": destino.get("nombre") or "",
             "transfer_physical_control": transfer_physical_control,
             "transfer_email": transfer_recipient_text,
-            "created_from": "assistant_transfer" if is_transfer else "assistant_sale",
+            "created_from": "wholesale_direct" if wholesale_direct else ("assistant_transfer" if is_transfer else "assistant_sale"),
             "observaciones": payload.comentarios,
             "generar_carta_porte": payload.generar_carta_porte,
             "vehiculo_id": payload.vehiculo_id,
