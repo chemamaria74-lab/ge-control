@@ -38,9 +38,29 @@
       <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end;max-width:860px">
         <label style="flex:1 1 280px;min-width:0">Factura de compra (PDF o XML)<input id="luxWholesaleXml" type="file" accept=".pdf,.xml,application/pdf,text/xml,application/xml"></label>
         <label style="flex:0 0 112px">Aumento (%)<input id="luxWholesaleMarkup" type="number" min="0" step="0.01" value="3"></label>
-        <button type="button" class="btn" onclick="applyLuxWholesalePrice()">Calcular precio</button>
+        <button type="button" class="btn" onclick="applyLuxWholesalePrice()">Analizar</button>
       </div>
       <p id="luxWholesaleMessage" role="status"></p>
+      <div id="luxWholesaleSale" class="hidden">
+        <h3>Refacturar</h3>
+        <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end">
+          <label>Cliente <select id="luxSaleClient"></select></label>
+          <label>Instalación de origen <select id="luxSaleFacility"></select></label>
+          <label>Litros vendidos <input id="luxSaleLiters" type="number" min="0.0001" step="0.0001"></label>
+          <label>Método de pago <select id="luxSaleMethod"><option value="PUE">PUE</option><option value="PPD">PPD</option></select></label>
+          <label>Forma de pago <select id="luxSaleForm"><option value="03">Transferencia</option><option value="01">Efectivo</option><option value="02">Cheque</option><option value="04">Crédito</option><option value="28">Débito</option></select></label>
+          <button type="button" class="btn" onclick="reviewLuxWholesaleSale()">Refacturar</button>
+        </div>
+      </div>
+      <dialog id="luxSaleVerification" class="panel" style="max-width:min(92vw,540px)">
+        <h3>Verificación de GE Control</h3>
+        <div id="luxSaleSummary" style="white-space:pre-line"></div>
+        <div class="toolbar">
+          <button type="button" class="btn ghost" onclick="this.closest('dialog').close()">Volver</button>
+          <button type="button" class="btn" onclick="stampLuxWholesaleSale(this)">Confirmar y timbrar</button>
+        </div>
+        <p id="luxSaleStampStatus" role="status"></p>
+      </dialog>
     </div>
   </section>
   <!-- ge-include: gas_lp/conciliacion/_complementos.html -->
@@ -56,7 +76,7 @@
   <script src="/static/js/gas_lp/conciliacion/00_state.js?v=conciliacion-fix-20260731"></script>
   <script src="/static/js/gas_lp/conciliacion/10_utils.js?v=timbrado-20261102"></script>
   <script src="/static/js/gas_lp/conciliacion/20_data_filters.js?v=mayoreo-conservar-pestana-20261223"></script>
-  <script src="/static/js/gas_lp/conciliacion/65_mayoreo.js?v=compra-pdf-20261223"></script>
+  <script src="/static/js/gas_lp/conciliacion/65_mayoreo.js?v=verificacion-20261223"></script>
   <script src="/static/js/gas_lp/conciliacion/30_facturas_render.js?v=conciliacion-fix-20260731"></script>
   <script src="/static/js/gas_lp/conciliacion/40_complementos_credito.js?v=search-independent-20260717"></script>
   <script src="/static/js/gas_lp/conciliacion/45_descuentos.js?v=discount-dashboard-20260717"></script>
