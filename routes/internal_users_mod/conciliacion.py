@@ -269,8 +269,11 @@ def _lux_wholesale_write_context(token, perfil_id):
     return ctx
 
 
+LUX_COMMERCIALIZATION_PERMIT_PATTERN = r"^(?:H|LP)/[0-9]+/COM/[0-9]{4}$"
+
+
 class LuxCommercializerSettings(BaseModel):
-    permiso_lux: str = Field(pattern=r"^H/[0-9]+/COM/[0-9]{4}$")
+    permiso_lux: str = Field(pattern=LUX_COMMERCIALIZATION_PERMIT_PATTERN)
     domicilio_atencion: str = Field(default="", max_length=90, pattern=r"^[^\r\n]*$")
     telefono_atencion: str = Field(default="", max_length=24, pattern=r"^[+0-9() .\-]*$")
     correo_atencion: str = Field(default="", max_length=72, pattern=r"^(?:[^\s@]+@[^\s@]+\.[^\s@]+)?$")
@@ -370,7 +373,7 @@ class LuxWholesaleSale(BaseModel):
     metodo_pago: str = Field(pattern=r"^(PUE|PPD)$")
     forma_pago: str = Field(pattern=r"^(01|02|03|04|28|99)$")
     total_preview: float = Field(gt=0, allow_inf_nan=False)
-    permiso_lux: str = Field(pattern=r"^H/[0-9]+/COM/[0-9]{4}$")
+    permiso_lux: str = Field(pattern=LUX_COMMERCIALIZATION_PERMIT_PATTERN)
 
 
 @router.post("/internal-auth/gas-lp/conciliacion/mayoreo/refacturar")
