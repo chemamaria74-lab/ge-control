@@ -41,15 +41,6 @@
         <button type="button" class="btn" onclick="applyLuxWholesalePrice()">Analizar</button>
       </div>
       <p id="luxWholesaleMessage" role="status"></p>
-      <details class="notice" style="max-width:860px">
-        <summary>Catálogo de clientes de Mayoreo</summary>
-        <p>Agrega por RFC un cliente activo de Gas Lux que ya tenga correo registrado.</p>
-        <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end">
-          <label>RFC del cliente <input id="luxCatalogRfc" maxlength="13" autocomplete="off"></label>
-          <button type="button" class="btn ghost" onclick="addLuxWholesaleClient(this)">Agregar a Mayoreo</button>
-        </div>
-        <p id="luxCatalogStatus" role="status"></p>
-      </details>
       <div id="luxWholesaleSale" class="hidden" style="max-width:860px;margin-top:18px">
         <h3>Refacturar</h3>
         <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end">
@@ -71,6 +62,30 @@
       </dialog>
     </div>
   </section>
+  <section class="section" data-section="mayoreo-clientes">
+    <div class="panel">
+      <div class="section-head"><h2>Clientes de Mayoreo</h2></div>
+      <form class="client-create-panel" onsubmit="event.preventDefault(); addLuxWholesaleClient(event.submitter)">
+        <h3>Datos fiscales del cliente</h3>
+        <div class="client-form-grid">
+          <label>RFC <input id="luxCatalogRfc" name="rfc" maxlength="13" pattern="[A-Za-zÑñ&amp;]{3,4}[0-9]{6}[A-Za-z0-9]{3}" required></label>
+          <label>Nombre fiscal <input name="nombre" maxlength="254" required></label>
+          <label>Código postal fiscal <input name="cp" inputmode="numeric" maxlength="5" pattern="[0-9]{5}" required></label>
+          <label>Correo principal <input name="email" type="email" required></label>
+          <label>Correo adicional <input name="email_adicional_1" type="email"></label>
+          <label>Régimen fiscal <input name="regimen_fiscal" inputmode="numeric" maxlength="3" pattern="[0-9]{3}" placeholder="Ej. 601" required></label>
+          <label>Uso CFDI <input name="uso_cfdi" maxlength="3" pattern="[A-Za-z][0-9]{2}" placeholder="Ej. G01" required></label>
+        </div>
+        <p class="muted small">Si el RFC ya existe, se actualizarán los datos fiscales y de correo del registro compartido de Gas Lux.</p>
+        <button type="submit" class="btn"><i class="fa-solid fa-floppy-disk"></i> Guardar cliente</button>
+        <p id="luxCatalogStatus" role="status"></p>
+      </form>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Cliente</th><th>RFC</th><th>CP</th><th>Régimen</th><th>Uso CFDI</th><th>Correo principal</th></tr></thead>
+        <tbody id="luxCatalogRows"></tbody>
+      </table></div>
+    </div>
+  </section>
   <!-- ge-include: gas_lp/conciliacion/_complementos.html -->
   <!-- ge-include: gas_lp/conciliacion/_credito.html -->
   <!-- ge-include: gas_lp/conciliacion/_descuentos.html -->
@@ -84,7 +99,7 @@
   <script src="/static/js/gas_lp/conciliacion/00_state.js?v=conciliacion-fix-20260731"></script>
   <script src="/static/js/gas_lp/conciliacion/10_utils.js?v=timbrado-20261102"></script>
   <script src="/static/js/gas_lp/conciliacion/20_data_filters.js?v=mayoreo-conservar-pestana-20261223"></script>
-  <script src="/static/js/gas_lp/conciliacion/65_mayoreo.js?v=reventa-directa-20261223"></script>
+  <script src="/static/js/gas_lp/conciliacion/65_mayoreo.js?v=catalogo-fiscal-20261223"></script>
   <script src="/static/js/gas_lp/conciliacion/30_facturas_render.js?v=conciliacion-fix-20260731"></script>
   <script src="/static/js/gas_lp/conciliacion/40_complementos_credito.js?v=search-independent-20260717"></script>
   <script src="/static/js/gas_lp/conciliacion/45_descuentos.js?v=discount-dashboard-20260717"></script>
