@@ -227,7 +227,19 @@ def _lux_pemex_purchase_pdf(content: bytes) -> dict:
     if len(items) != 1 or not supplier or not buyer:
         raise ValueError("No se encontró una línea de Gas LP en un PDF de Pemex a Gas Lux. Si es escaneado, usa el XML.")
     liters, cost = (value.replace(",", "") for value in items[0])
-    return {"litros": liters, "costo": cost}
+    weight = re.search(r"EQUIVALENCIA EN TONELADAS\s+([\d,.]+)", text)
+    permit = re.search(r"PERMISO DE COMERCIALIZACI[ÓO]N\s*:?\s*([A-Z0-9/]+)", text)
+    uuid = re.search(r"\b[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}\b", text)
+    folio = re.search(r"FOLIO\s+FL\s+(\d+)", text)
+    return {
+        "litros": liters, "costo": cost, "proveedor": "Petróleos Mexicanos",
+        "rfc_proveedor": "PME380607P35",
+        "rfc_receptor": "GLU760309457",
+        "kilos": float(weight[1].replace(",", "")) * 1000 if weight else None,
+        "permiso_proveedor": permit[1] if permit else "",
+        "uuid": uuid[0] if uuid else "",
+        "folio": f"FL {folio[1]}" if folio else "",
+    }
 
 
 @router.post("/internal-auth/gas-lp/conciliacion/mayoreo/leer-pdf")
@@ -255,6 +267,51 @@ def _lux_wholesale_write_context(token, perfil_id):
     if str(profile.get("rfc") or "").strip().upper() != "GLU760309457":
         raise HTTPException(403, "Mayoreo está habilitado para Gas Lux.")
     return ctx
+
+
+class LuxCommercializerSettings(BaseModel):
+    permiso_lux: str = Field(pattern=r"^H/[0-9]+/COM/[0-9]{4}$")
+    domicilio_atencion: str = Field(default="", max_length=90, pattern=r"^[^\r\n]*$")
+    telefono_atencion: str = Field(default="", max_length=24, pattern=r"^[+0-9() .\-]*$")
+    correo_atencion: str = Field(default="", max_length=72, pattern=r"^(?:[^\s@]+@[^\s@]+\.[^\s@]+)?$")
+    telefono_emergencias: str = Field(default="", max_length=24, pattern=r"^[+0-9() .\-]*$")
+    instrucciones_pago: str = Field(default="", max_length=100, pattern=r"^[^\r\n]*$")
+
+
+@router.get("/internal-auth/gas-lp/conciliacion/mayoreo/comercializador")
+async def gas_lp_mayoreo_comercializador(token: str, perfil_id: int | None = None):
+    from routes.settings import _supabase_load
+
+    user = _lux_wholesale_write_context(token, perfil_id)["user"]
+    data = _supabase_load(user["owner_user_id"], user["perfil_id"]) or {}
+    printed = data.get("mayoreo_datos_impresos")
+    printed = printed if isinstance(printed, dict) else {}
+    return {
+        **{key: str(printed.get(key) or "") for key in LuxCommercializerSettings.model_fields if key != "permiso_lux"},
+        "permiso_lux": data.get("mayoreo_permiso_comercializacion") or "",
+    }
+
+
+@router.put("/internal-auth/gas-lp/conciliacion/mayoreo/comercializador")
+async def gas_lp_mayoreo_guardar_comercializador(payload: LuxCommercializerSettings, token: str, perfil_id: int | None = None):
+    user = _lux_wholesale_write_context(token, perfil_id)["user"]
+    owner, profile = user["owner_user_id"], user["perfil_id"]
+    sb = get_supabase_admin()
+    rows = (sb.table("zc_settings").select("data,updated_at")
+            .eq("user_id", owner).eq("perfil_id", profile).limit(1).execute().data or [])
+    data = dict(rows[0].get("data") or {}) if rows else {}
+    data["mayoreo_permiso_comercializacion"] = payload.permiso_lux
+    data["mayoreo_datos_impresos"] = payload.model_dump(exclude={"permiso_lux"})
+    values = {"data": data, "updated_at": datetime.now(timezone.utc).isoformat()}
+    if rows:
+        query = sb.table("zc_settings").update(values).eq("user_id", owner).eq("perfil_id", profile)
+        version = rows[0].get("updated_at")
+        query = query.eq("updated_at", version) if version else query.is_("updated_at", "null")
+        if not query.execute().data:
+            raise HTTPException(409, "La configuración cambió. Vuelve a cargar los datos antes de guardar.")
+    else:
+        sb.table("zc_settings").insert({**values, "user_id": owner, "perfil_id": profile}).execute()
+    return payload.model_dump()
 
 
 @router.get("/internal-auth/gas-lp/conciliacion/mayoreo/opciones")
@@ -313,6 +370,7 @@ class LuxWholesaleSale(BaseModel):
     metodo_pago: str = Field(pattern=r"^(PUE|PPD)$")
     forma_pago: str = Field(pattern=r"^(01|02|03|04|28|99)$")
     total_preview: float = Field(gt=0, allow_inf_nan=False)
+    permiso_lux: str = Field(pattern=r"^H/[0-9]+/COM/[0-9]{4}$")
 
 
 @router.post("/internal-auth/gas-lp/conciliacion/mayoreo/refacturar")
@@ -320,12 +378,26 @@ async def gas_lp_mayoreo_refacturar(payload: LuxWholesaleSale, token: str, perfi
     from .timbrado import _gas_lp_internal_crear_factura_impl
 
     ctx = _lux_wholesale_write_context(token, perfil_id)
+    config = await gas_lp_mayoreo_comercializador(token, perfil_id)
+    permit = config["permiso_lux"]
+    if not permit or permit != payload.permiso_lux:
+        raise HTTPException(409, "El permiso de Gas Lux cambió o falta. Revisa Datos del comercializador y vuelve a verificar la venta.")
     client = (_lux_wholesale_clients(ctx["user"], "*")
         .eq("id", payload.cliente_id).contains("metadata", {"cliente_mayoreo": True}).limit(1).execute().data or [])
     if not client or not _customer_invoice_recipients(client[0]):
         raise HTTPException(422, "Selecciona un cliente de mayoreo con correo registrado.")
     if (payload.metodo_pago == "PPD") != (payload.forma_pago == "99"):
         raise HTTPException(400, "Revisa el método y la forma de pago.")
+    printed_lines = [f"Permiso de comercialización Gas Lux: {permit}"]
+    for key, label in (
+        ("domicilio_atencion", "Domicilio de atención"),
+        ("telefono_atencion", "Teléfono de atención"),
+        ("correo_atencion", "Correo de atención"),
+        ("telefono_emergencias", "Emergencias"),
+        ("instrucciones_pago", "Instrucciones de pago"),
+    ):
+        if config[key]:
+            printed_lines.append(f"{label}: {config[key]}")
     sale = GasLpInternalFacturaPayload(
         cliente_id=payload.cliente_id,
         litros=payload.litros,
@@ -333,6 +405,7 @@ async def gas_lp_mayoreo_refacturar(payload: LuxWholesaleSale, token: str, perfi
         metodo_pago=payload.metodo_pago,
         forma_pago=payload.forma_pago,
         total_preview=payload.total_preview,
+        comentarios="\n".join(printed_lines),
         enviar_correo=True,
     )
     return await _gas_lp_internal_crear_factura_impl(sale, token, authorized_context=ctx, wholesale_direct=True)
