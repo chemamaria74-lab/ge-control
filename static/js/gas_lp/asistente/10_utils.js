@@ -379,18 +379,28 @@ async function refreshTransferInventoryHint(){
       return;
     }
     const liters = Number(litersInput?.value || 0);
-    const projected = Number(station.inventario || 0) + liters;
-    const exceeds = liters > Number(station.disponible || 0);
-    const negative = Number(station.inventario || 0) < 0;
-    const color = exceeds ? '#991b1b' : '#166534';
-    const message = exceeds
-      ? `No puedes enviar ${assistantStationLiters(liters)}. El máximo estimado es ${assistantStationLiters(station.disponible)}.`
-      : negative
-        ? `Este traspaso está permitido para regularizar el faltante. Después quedaría aproximadamente en ${assistantStationLiters(projected)}.`
-        : `Después de este traspaso quedaría aproximadamente en ${assistantStationLiters(projected)}.`;
+    const inventory = Number(station.inventario || 0);
+    const available = Number(station.disponible || 0);
+    const capacity = Number(station.capacidad || 0);
+    const projected = inventory + liters;
+    const exceeds = liters > available;
+    const overCapacity = capacity > 0 && inventory > capacity;
+    const atLimit = capacity > 0 && available <= 0;
+    const color = exceeds || overCapacity || atLimit ? '#991b1b' : '#166534';
+    const message = overCapacity
+      ? 'El inventario teórico ya supera la capacidad configurada. Revisa los movimientos y la lectura del tanque.'
+      : atLimit
+        ? 'La estación no tiene espacio disponible para recibir otro traspaso.'
+        : exceeds
+          ? `No puedes enviar ${assistantStationLiters(liters)}. El máximo estimado es ${assistantStationLiters(available)}.`
+          : liters <= 0
+            ? 'Captura los litros del traspaso para ver el saldo estimado después de la descarga.'
+            : inventory < 0
+              ? `Este traspaso está permitido para regularizar el faltante. Después quedaría aproximadamente en ${assistantStationLiters(projected)}.`
+              : `Después de este traspaso quedaría aproximadamente en ${assistantStationLiters(projected)}.`;
     hint.classList.remove('hide');
     hint.style.cssText = `border:1px solid ${color};background:${color==='#166534'?'#f0fdf4':'#fef2f2'};color:${color};border-radius:8px;padding:10px 12px;font-size:13px;font-weight:800`;
-    hint.innerHTML = `<div>${esc(station.nombre)} · Inventario teórico: ${assistantStationLiters(station.inventario)} (${assistantStationPercent(station.inventario,station.capacidad)}) · Puedes enviar: ${assistantStationLiters(station.disponible)}</div><div style="margin-top:4px">${esc(message)}</div>`;
+    hint.innerHTML = `<div>${esc(station.nombre)} · Apertura del mes: ${assistantStationLiters(station.inventario_inicial)}</div><div>Inventario teórico actual: ${assistantStationLiters(inventory)} (${assistantStationPercent(inventory, capacity)}) · Puedes enviar: ${assistantStationLiters(available)}</div><div style="margin-top:4px">${esc(message)}</div>`;
   } catch(error) {
     hint.classList.remove('hide');
     hint.style.cssText = 'border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:8px;padding:10px 12px;font-size:13px;font-weight:800';
