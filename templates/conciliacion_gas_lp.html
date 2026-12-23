@@ -35,9 +35,11 @@
     <div class="panel">
       <h2>Mayoreo Gas Lux</h2>
       <p>Calcula el precio de reventa antes de IVA a partir de la factura de compra de Pemex.</p>
-      <label>XML de compra <input id="luxWholesaleXml" type="file" accept=".xml,text/xml,application/xml"></label>
-      <label>Aumento sobre costo (%) <input id="luxWholesaleMarkup" type="number" min="0" step="0.01" value="3"></label>
-      <button type="button" class="btn ghost" onclick="applyLuxWholesalePrice()">Calcular precio</button>
+      <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end;max-width:860px">
+        <label style="flex:1 1 280px;min-width:0">Factura de compra (PDF o XML)<input id="luxWholesaleXml" type="file" accept=".pdf,.xml,application/pdf,text/xml,application/xml"></label>
+        <label style="flex:0 0 112px">Aumento (%)<input id="luxWholesaleMarkup" type="number" min="0" step="0.01" value="3"></label>
+        <button type="button" class="btn" onclick="applyLuxWholesalePrice()">Calcular precio</button>
+      </div>
       <p id="luxWholesaleMessage" role="status"></p>
     </div>
   </section>
@@ -54,7 +56,7 @@
   <script src="/static/js/gas_lp/conciliacion/00_state.js?v=conciliacion-fix-20260731"></script>
   <script src="/static/js/gas_lp/conciliacion/10_utils.js?v=timbrado-20261102"></script>
   <script src="/static/js/gas_lp/conciliacion/20_data_filters.js?v=mayoreo-20261223"></script>
-  <script src="/static/js/gas_lp/conciliacion/65_mayoreo.js?v=pestana-principal-20261223"></script>
+  <script src="/static/js/gas_lp/conciliacion/65_mayoreo.js?v=compra-pdf-20261223"></script>
   <script src="/static/js/gas_lp/conciliacion/30_facturas_render.js?v=conciliacion-fix-20260731"></script>
   <script src="/static/js/gas_lp/conciliacion/40_complementos_credito.js?v=search-independent-20260717"></script>
   <script src="/static/js/gas_lp/conciliacion/45_descuentos.js?v=discount-dashboard-20260717"></script>
