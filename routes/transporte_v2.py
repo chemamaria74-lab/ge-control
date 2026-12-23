@@ -7871,6 +7871,34 @@ async def transporte_v2_operator_accesses(
         raise HTTPException(500, f"No se pudieron cargar accesos operador: {exc}")
 
 
+def _operator_dashboard_state(row: dict, now: datetime) -> str:
+    meta = _meta(row)
+    bitacora = meta.get("bitacora_operador") or {}
+    state = _first_text(bitacora.get("estado")).upper() if isinstance(bitacora, dict) else ""
+    if state in {"EN_CURSO", "DESCANSO"}:
+        return state
+    statuses = [_first_text(value).lower() for value in (
+        row.get("status"), row.get("operacion_status"), row.get("carta_porte_status"),
+        meta.get("carta_porte_status"),
+    )]
+    if state not in {"", "SIN_INICIAR"} or any(
+        value.startswith("cancel") or value in {"finalizado", "entregado", "cerrado", "eliminado"}
+        for value in statuses
+    ) or meta.get("eliminado_transporte_v2") or meta.get("finalizado_at") or meta.get("fecha_fin_real"):
+        return ""
+    if not _first_text(row.get("uuid_cfdi"), meta.get("uuid_carta_porte")):
+        return ""
+    try:
+        dates = [
+            datetime.fromisoformat(_first_text(value).replace("Z", "+00:00"))
+            for value in (row.get("fecha_hora_salida"), row.get("fecha_hora_llegada"))
+        ]
+    except ValueError:
+        return ""
+    start, end = (value if value.tzinfo else value.replace(tzinfo=now.tzinfo) for value in dates)
+    return "EN_RUTA_ESTIMADA" if start <= now < end else ""
+
+
 @router.get("/tr-v2/operator/dashboard")
 async def transporte_v2_operator_dashboard(
     authorization: str = Header(default=""),
@@ -7882,6 +7910,7 @@ async def transporte_v2_operator_dashboard(
     _require_profile_if_present(uid, token, pid)
     try:
         select_attempts = [
+            "id,perfil_id,chofer_id,vehiculo_id,nombre_origen,nombre_destino,fecha_hora_salida,fecha_hora_llegada,uuid_cfdi,carta_porte_status,status,operacion_status,defaults_json,created_at",
             "id,perfil_id,chofer_id,vehiculo_id,nombre_origen,nombre_destino,fecha_hora_salida,status,operacion_status,defaults_json,created_at",
             "id,perfil_id,chofer_id,vehiculo_id,nombre_origen,nombre_destino,fecha_hora_salida,status,defaults_json,created_at",
             "id,perfil_id,chofer_id,vehiculo_id,defaults_json,created_at",
@@ -7909,14 +7938,12 @@ async def transporte_v2_operator_dashboard(
     except Exception as exc:
         raise HTTPException(500, f"No se pudo cargar dashboard operador: {exc}") from exc
 
+    now = datetime.now(ZoneInfo("America/Mexico_City"))
     active_rows: list[dict[str, Any]] = []
     for row in rows:
-        meta = _meta(row)
-        bitacora = meta.get("bitacora_operador") if isinstance(meta.get("bitacora_operador"), dict) else {}
-        estado = _first_text(bitacora.get("estado")).upper()
-        if estado not in {"EN_CURSO", "DESCANSO"}:
-            continue
-        active_rows.append(row)
+        estado = _operator_dashboard_state(row, now)
+        if estado:
+            active_rows.append({**row, "dashboard_estado": estado})
 
     pretrip_rows: list[dict[str, Any]] = []
     try:
@@ -7965,13 +7992,12 @@ async def transporte_v2_operator_dashboard(
         except Exception as exc:
             logger.info("Dashboard operador continuará sin detalle de vehículos: %s", exc)
 
-    now = datetime.now(ZoneInfo("America/Mexico_City"))
     summary = {"en_ruta": 0, "en_descanso": 0, "incidencias": 0}
     items: list[dict[str, Any]] = []
     for row in active_rows:
         meta = _meta(row)
         bitacora = meta.get("bitacora_operador") if isinstance(meta.get("bitacora_operador"), dict) else {}
-        estado = _first_text(bitacora.get("estado")).upper()
+        estado = row["dashboard_estado"]
         events = bitacora.get("eventos") if isinstance(bitacora.get("eventos"), list) else []
         start_event = next((
             event for event in events
