@@ -11,6 +11,10 @@
       <button class="workspace-tab" data-workspace="control" onclick="switchWorkspace('control')"><i class="fa-solid fa-shield-halved"></i> Control</button>
       <button class="workspace-tab hidden" id="luxWholesaleTab" data-workspace="mayoreo" type="button" onclick="switchTab('mayoreo')"><i class="fa-solid fa-boxes-stacked" aria-hidden="true"></i> Mayoreo</button>
     </nav>
+    <nav class="tabs workspace-subtabs hidden" data-subtabs="mayoreo" aria-label="Mayoreo">
+      <button class="tab" type="button" data-tab="mayoreo" onclick="switchTab('mayoreo')"><i class="fa-solid fa-file-invoice"></i> Nueva venta</button>
+      <button class="tab" type="button" data-tab="mayoreo-clientes" onclick="switchTab('mayoreo-clientes'); refreshLuxWholesaleCatalog()"><i class="fa-solid fa-users"></i> Clientes de Mayoreo</button>
+    </nav>
     <nav class="tabs workspace-subtabs hidden" data-subtabs="resumen">
       <button class="tab" data-tab="dashboard" onclick="switchTab('dashboard')"><i class="fa-solid fa-gauge-high"></i> Dashboard</button>
     </nav>
