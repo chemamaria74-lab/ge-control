@@ -136,3 +136,38 @@ def test_export_multi_company_scope_is_authorized(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         expenses.analytics_pdf("", "", "", "1|gas_lp", "2026-12", None, None, None, "", "1,2")
     assert exc.value.status_code == 403
+
+
+def test_pdf_filename_is_company_month_year_and_header_safe():
+    from services.expense_analytics_pdf import expense_pdf_filename
+    assert expense_pdf_filename("2026-12", [({"nombre": "RUTH ORNELAS MUÑOZ"}, {})]) == "Ruth_Ornelas_Munoz_Diciembre_2026.pdf"
+    unsafe = expense_pdf_filename("2026-12", [({"nombre": 'A/../ B\r\n"X'}, {})])
+    assert unsafe == "A_B_X_Diciembre_2026.pdf"
+    assert expense_pdf_filename("2026-12", [({}, {}), ({}, {})]) == "Consolidado_Diciembre_2026.pdf"
+
+
+def test_pdf_can_embed_company_logo_and_render_signed_aggregates():
+    import base64
+    from pathlib import Path
+    logo = Path(__file__).resolve().parents[1] / "static/img/ge-isotype.png"
+    profile = {"nombre": "EMPRESA DE PRUEBA", "pdf_logo_data_url": "data:image/png;base64," + base64.b64encode(logo.read_bytes()).decode()}
+    data = summary()
+    data["by_concept"].append({"label": "NOTA DE CRÉDITO", "amount": -50})
+    pdf = PdfReader(build_expense_analytics_pdf("2026-12", [(profile, data)]))
+    text = " ".join(p.extract_text() for p in pdf.pages)
+    assert "Diciembre 2026" in text and "Sin distribución porcentual" in text
+    assert "NOTA DE CRÉDITO" in text
+    assert len(pdf.pages[0].images) >= 2
+
+
+def test_existing_payment_check_is_before_saving_invoice_and_uses_scoped_suppliers():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    script = (root / "static/js/gas_lp/gastos_admin.js").read_text()
+    html = (root / "templates/gastos_gas_lp.html").read_text()
+    assert "Pago sin factura" in html and "Pagos pendientes de factura" in html
+    assert "Relacionar pago con esta factura" in script
+    assert "Guardar sin relacionar" in script
+    assert "if(await offerExistingPayments(shared,[attemptedInvoice]))return;d=await api('/invoices/direct'" in script
+    assert "if(await offerExistingPayments(shared,invoices))return;d=await api('/invoices/direct/batch'" in script
+    assert "supplier_ids=" in script

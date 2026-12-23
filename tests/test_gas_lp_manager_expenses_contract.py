@@ -770,8 +770,8 @@ def test_supplier_advances_are_shared_and_flow_to_only_the_remaining_invoice_bal
     html = (ROOT / "templates" / "gastos_gas_lp.html").read_text(encoding="utf-8")
     migration = (ROOT / "supabase" / "migrations" / "20260810194709_expense_supplier_advances_20260810.sql").read_text(encoding="utf-8")
 
-    assert 'id="advanceCaptureMode"' in html and ">Anticipo</button>" in html
-    assert 'data-subpanel="advances"' in html and "Anticipos pendientes de factura" in html
+    assert 'id="advanceCaptureMode"' in html and ">Pago sin factura</button>" in html
+    assert 'data-subpanel="advances"' in html and "Pagos pendientes de factura" in html
     assert '@router.post("/gastos/advances"' in route
     assert '@router.get("/gastos/advances")' in route
     assert '@router.post("/gastos/advances/apply"' in route
@@ -808,7 +808,7 @@ def test_paid_advances_appear_in_payment_history_and_accounting_export_without_d
     assert "PENDIENTE DE FACTURA" in payment_export
     assert "function advancePaymentHtml" in script
     assert "if(payment.is_advance)return advancePaymentHtml" in script
-    assert "Fecha de pago del anticipo" in script
+    assert "Guardar pago sin factura" in script
     assert "guardado en Pagos; queda pendiente de factura" in script
     assert ".paid-payment .table-wrap tbody tr" in css
     assert "paid-left-aligned-20260824" in html
