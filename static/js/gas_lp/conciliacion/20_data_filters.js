@@ -1,5 +1,16 @@
 function activePerfil(){return PERFILES.find(p=>Number(p.id)===Number(activePerfilId))||null}
-function updateHeaderCompany(){const p=activePerfil();if(topRfcLabel)topRfcLabel.textContent=p?.rfc?'RFC '+p.rfc:'RFC -'}
+function updateHeaderCompany(){
+  const p=activePerfil();
+  if(topRfcLabel)topRfcLabel.textContent=p?.rfc?'RFC '+p.rfc:'RFC -';
+  const allowed = p?.rfc === 'GLU760309457';
+  const tab = document.getElementById('luxWholesaleTab');
+  tab?.classList.toggle('hidden', !allowed);
+  if (!allowed && tab?.classList.contains('active')) switchTab('facturas');
+  const file = document.getElementById('luxWholesaleXml');
+  if (file) file.value = '';
+  const message = document.getElementById('luxWholesaleMessage');
+  if (message) message.textContent = '';
+}
 const CONCILIACION_PROFILES_CACHE_KEY='ge_gaslp_conciliacion_profiles';
 function renderPerfilesOptions(){empresaSelect.innerHTML=PERFILES.length?PERFILES.map(p=>`<option value="${Number(p.id)}">${esc(p.nombre||'Empresa')}${p.rfc?' · RFC '+esc(p.rfc):''}</option>`).join(''):'<option value="">Sin empresas Gas LP</option>';if(activePerfilId)empresaSelect.value=String(activePerfilId);updateHeaderCompany()}
 function restoreCachedPerfiles(){try{const cached=JSON.parse(localStorage.getItem(CONCILIACION_PROFILES_CACHE_KEY)||'[]');if(!Array.isArray(cached)||!cached.length)return false;PERFILES=cached;const saved=PERFILES.find(p=>Number(p.id)===Number(activePerfilId))||PERFILES[0];activePerfilId=saved?Number(saved.id):null;renderPerfilesOptions();return true}catch(_e){return false}}
