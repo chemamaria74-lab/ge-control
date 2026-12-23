@@ -2,6 +2,7 @@ import re
 from io import BytesIO
 
 from starlette.concurrency import run_in_threadpool
+from pydantic import Field
 
 from .core import *
 
@@ -245,6 +246,60 @@ async def gas_lp_mayoreo_leer_pdf(request: Request, token: str, perfil_id: int |
         return await run_in_threadpool(_lux_pemex_purchase_pdf, bytes(content))
     except Exception as exc:
         raise HTTPException(422, "No se pudo leer el PDF de compra de Pemex a Gas Lux. Intenta con el XML.") from exc
+
+
+def _lux_wholesale_write_context(token, perfil_id):
+    ctx = _gas_lp_conciliacion_context(token, write=True, perfil_id=perfil_id)
+    profile = _gas_lp_profile(ctx["user"], require_module_marker=True)
+    if str(profile.get("rfc") or "").strip().upper() != "GLU760309457":
+        raise HTTPException(403, "Mayoreo está habilitado para Gas Lux.")
+    return ctx
+
+
+@router.get("/internal-auth/gas-lp/conciliacion/mayoreo/opciones")
+async def gas_lp_mayoreo_opciones(token: str, perfil_id: int | None = None):
+    user = _lux_wholesale_write_context(token, perfil_id)["user"]
+    clients = (
+        get_supabase_admin().table("gas_lp_clientes_facturacion")
+        .select("id,nombre,rfc")
+        .eq("user_id", user["owner_user_id"]).eq("tenant_id", user["tenant_id"])
+        .eq("perfil_id", user["perfil_id"]).eq("activo", True)
+        .neq("rfc", "XAXX010101000").order("nombre").execute().data or []
+    )
+    return {
+        "clientes": clients,
+        "instalaciones": [{"id": row["id"], "nombre": row.get("nombre")} for row in _gas_lp_admin_facilities(user)],
+    }
+
+
+class LuxWholesaleSale(BaseModel):
+    cliente_id: int = Field(gt=0)
+    facility_id: int = Field(gt=0)
+    litros: float = Field(gt=0, allow_inf_nan=False)
+    precio_con_iva: float = Field(gt=0, allow_inf_nan=False)
+    metodo_pago: str = Field(pattern=r"^(PUE|PPD)$")
+    forma_pago: str = Field(pattern=r"^(01|02|03|04|28|99)$")
+    total_preview: float = Field(gt=0, allow_inf_nan=False)
+
+
+@router.post("/internal-auth/gas-lp/conciliacion/mayoreo/refacturar")
+async def gas_lp_mayoreo_refacturar(payload: LuxWholesaleSale, token: str, perfil_id: int | None = None):
+    from .timbrado import _gas_lp_internal_crear_factura_impl
+
+    ctx = _lux_wholesale_write_context(token, perfil_id)
+    if (payload.metodo_pago == "PPD") != (payload.forma_pago == "99"):
+        raise HTTPException(400, "Revisa el método y la forma de pago.")
+    sale = GasLpInternalFacturaPayload(
+        cliente_id=payload.cliente_id,
+        facility_id=payload.facility_id,
+        litros=payload.litros,
+        precio_unitario=payload.precio_con_iva,
+        metodo_pago=payload.metodo_pago,
+        forma_pago=payload.forma_pago,
+        total_preview=payload.total_preview,
+        enviar_correo=False,
+    )
+    return await _gas_lp_internal_crear_factura_impl(sale, token, authorized_context=ctx)
 
 
 @router.get("/internal-auth/gas-lp/conciliacion/facilities")

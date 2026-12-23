@@ -10,8 +10,8 @@ async def gas_lp_internal_crear_factura(payload: GasLpInternalFacturaPayload, to
         raise _safe_internal_error("gas_lp_internal_crear_factura", exc)
 
 
-async def _gas_lp_internal_crear_factura_impl(payload: GasLpInternalFacturaPayload, token: str):
-    ctx = _gas_lp_internal_context(token, write=True)
+async def _gas_lp_internal_crear_factura_impl(payload: GasLpInternalFacturaPayload, token: str, *, authorized_context=None):
+    ctx = authorized_context if authorized_context is not None else _gas_lp_internal_context(token, write=True)
     user = ctx["user"]
     profile = _gas_lp_profile(user)
     settings = _gas_lp_settings(user.get("owner_user_id"), int(user.get("perfil_id")))
