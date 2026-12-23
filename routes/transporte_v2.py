@@ -858,10 +858,42 @@ def _pdf_pemex_fl_fields(text: str) -> dict[str, Any]:
     }
 
 
+def _detect_lux_transport_pdf(text: str) -> dict[str, Any]:
+    if "DATOS PARA TRANSPORTE · GAS LUX" not in text:
+        return {}
+    rfc_pattern = r"([A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3})\b"
+    supplier = _regex_first(r"RFC PROVEEDOR:\s*" + rfc_pattern, text)
+    customer = _regex_first(r"RFC CLIENTE:\s*" + rfc_pattern, text)
+    liters = _to_float(_regex_first(r"LITROS DE GAS LP:\s*(\d+(?:\.\d+)?)", text))
+    uuid = _regex_first(r"UUID DE LA VENTA:\s*([0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12})\b", text)
+    if supplier != "GLU760309457" or not customer or not liters or not uuid:
+        return {}
+    name = _regex_first(r"CLIENTE DE LA VENTA:[^\S\n]*([^\n]+)", text)
+    return {
+        "emisor_nombre": "GAS LUX",
+        "proveedor_nombre": "GAS LUX",
+        "emisor_rfc": supplier,
+        "proveedor_rfc": supplier,
+        "receptor_rfc": customer,
+        "cliente_rfc": customer,
+        "receptor_nombre": name,
+        "cliente_nombre": name,
+        "destino_sugerido": name,
+        "uuid": uuid,
+        "producto": "GAS LP",
+        "clave_sat": "15111510",
+        "unidad": "LTR",
+        "cantidad_litros": liters,
+        "litros": liters,
+        "precio_unitario": _to_float(_regex_first(r"PRECIO POR LITRO:\s*(\d+(?:\.\d+)?)", text)),
+    }
+
+
 def _detect_pdf_document(content: bytes) -> dict[str, Any]:
     text, warnings = _extract_pdf_text(content)
     text = _clean_pdf_text(text)
     upper = text.upper()
+    lux_transport = _detect_lux_transport_pdf(upper)
     # INTERSIM imprime el RFC del receptor con separadores (GLU-760309-457).
     # Si se ignora, el siguiente RFC continuo suele ser el del PAC dentro de la
     # cadena original y termina atribuyéndose erróneamente al cliente.
@@ -1133,6 +1165,7 @@ def _detect_pdf_document(content: bytes) -> dict[str, Any]:
         warnings.append(
             f"PDF sin kilos explícitos; se estimaron con factor {detected['factor_kg_l']} kg/L. Revisa antes de guardar."
         )
+    detected.update(lux_transport)
     missing_core = [key for key in ("uuid", "emisor_rfc", "receptor_rfc", "producto", "cantidad_litros", "peso_kg") if not detected.get(key)]
     if missing_core:
         warnings.append("PDF requiere captura manual asistida para: " + ", ".join(missing_core))
