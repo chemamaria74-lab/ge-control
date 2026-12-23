@@ -14,7 +14,7 @@ function dateDMY(value){const s=mexicoDateKey(value)||String(value||'').slice(0,
 function facturaDateValue(f){const md=f?.metadata||{};return f?.fecha_timbrado||f?.created_at||md.fecha_emision||md.fecha_cfdi||''}
 function facturaDateKey(f){const value=facturaDateValue(f)||'';return String(value).slice(0,10)}
 function facturaTimeLabel(f){const v=facturaDateValue(f)||'';const date=dateDMY(v);const time=mexicoTimeLabel(v);return time?`${date} ${time}`:date}
-function api(path,opts={},withPerfil=true){let url=path+(path.includes('?')?'&':'?')+'token='+encodeURIComponent(token);if(withPerfil&&activePerfilId)url+='&perfil_id='+encodeURIComponent(activePerfilId);return fetch(url,{...opts,cache:'no-store',headers:{...(opts.body?{'Content-Type':'application/json'}:{}),...(opts.headers||{})}}).then(async r=>{const d=await r.json().catch(()=>({}));if(!r.ok){const err=new Error(d.detail||d.message||'No fue posible completar.');err.status=r.status;throw err}return d})}
+function api(path,opts={},withPerfil=true){let url=path+(path.includes('?')?'&':'?')+'token='+encodeURIComponent(token);if(withPerfil&&activePerfilId)url+='&perfil_id='+encodeURIComponent(activePerfilId);return fetch(url,{...opts,cache:'no-store',headers:{...(opts.body?{'Content-Type':'application/json'}:{}),...(opts.headers||{})}}).then(async r=>{const d=await r.json().catch(()=>({}));if(!r.ok){const err=new Error(apiErrorMessage(d));err.status=r.status;throw err}return d})}
 const CONCILIACION_WORKSPACE_BY_TAB={dashboard:'resumen',facturas:'facturacion',publico:'facturacion',complementos:'facturacion',credito:'control',descuentos:'control',sat:'control',clientes:'control'};
 const CONCILIACION_DEFAULT_TAB={resumen:'dashboard',facturacion:'publico',control:'credito'};
 const CONCILIACION_LAST_TAB={...CONCILIACION_DEFAULT_TAB};
@@ -91,3 +91,13 @@ function creditStatusForFactura(f){
   return {cliente,dias,vencimiento,status:'Vencida',badge:'late',label:`${Math.abs(diff)} día${Math.abs(diff)===1?'':'s'} vencido${Math.abs(diff)===1?'':'s'}`,dias_restantes:0,dias_vencidos:Math.abs(diff)};
 }
 function creditBadgeHtml(info){return `<span class="credit-badge ${esc(info.badge||'none')}">${esc(info.status||'Sin política')}</span>`}
+
+function apiErrorMessage({detail, message}) {
+  if (typeof detail === 'string' && detail) return detail;
+  if (Array.isArray(detail) && detail.length) {
+    return 'Revisa los campos indicados: ' + detail.map(issue =>
+      String(issue?.loc?.at(-1) || 'datos').replaceAll('_', ' ')
+    ).join(', ') + '.';
+  }
+  return typeof message === 'string' && message ? message : 'No fue posible completar.';
+}

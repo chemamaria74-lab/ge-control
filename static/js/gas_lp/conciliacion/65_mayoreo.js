@@ -20,7 +20,7 @@ async function loadLuxCommercializer() {
       const field = input.form.elements.namedItem(key);
       if (field) field.value = value || '';
     }
-    status.textContent = input.value ? '' : 'Captura el número del título de Gas Lux.';
+    status.textContent = '';
   } catch (error) {
     if (activePerfilId === profile) status.textContent = error.message;
   }
@@ -87,7 +87,6 @@ function updateLuxPurchaseQuote() {
     const data = document.createElement('dd');
     title.textContent = label;
     data.textContent = value || 'No detectado';
-    data.style.margin = '0';
     item.append(title, data);
     return item;
   }));
@@ -216,7 +215,7 @@ async function reviewLuxWholesaleSale() {
     return;
   }
   if (luxPurchase !== purchase || activePerfilId !== purchase.profile || luxField('luxSaleVerification').open) return;
-  if (!/^H\/\d+\/COM\/\d{4}$/.test(permit)) {
+  if (!/^(?:H|LP)\/\d+\/COM\/\d{4}$/.test(permit)) {
     luxField('luxWholesaleMessage').textContent = 'Guarda el permiso de Gas Lux en Datos del comercializador antes de continuar.';
     return;
   }
