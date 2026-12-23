@@ -260,7 +260,7 @@ def _lux_wholesale_write_context(token, perfil_id):
 @router.get("/internal-auth/gas-lp/conciliacion/mayoreo/opciones")
 async def gas_lp_mayoreo_opciones(token: str, perfil_id: int | None = None):
     user = _lux_wholesale_write_context(token, perfil_id)["user"]
-    clients = _lux_wholesale_clients(user, "id,nombre,rfc").contains("metadata", {"cliente_mayoreo": True}).order("nombre").execute().data or []
+    clients = _lux_wholesale_clients(user, "id,nombre,rfc,cp,regimen_fiscal,uso_cfdi,email_facturacion").contains("metadata", {"cliente_mayoreo": True}).order("nombre").execute().data or []
     return {"clientes": clients}
 
 
@@ -273,16 +273,31 @@ def _lux_wholesale_clients(user, columns):
 
 
 @router.post("/internal-auth/gas-lp/conciliacion/mayoreo/clientes")
-async def gas_lp_mayoreo_agregar_cliente(payload: dict, token: str, perfil_id: int | None = None):
+async def gas_lp_mayoreo_agregar_cliente(payload: GasLpInternalClientePayload, token: str, perfil_id: int | None = None):
     user = _lux_wholesale_write_context(token, perfil_id)["user"]
-    rfc = _clean_rfc(str(payload.get("rfc") or ""))
+    rfc = _clean_rfc(payload.rfc)
+    if rfc in {"XAXX010101000", "XEXX010101000"}:
+        raise HTTPException(422, "Captura el RFC propio del cliente de Mayoreo.")
+    if not payload.email.strip():
+        raise HTTPException(422, "Captura el correo principal del cliente.")
+    row = _gas_lp_cliente_row(user, payload)
+    if not row.get("email_facturacion"):
+        raise HTTPException(422, "Captura un correo principal válido.")
     rows = _lux_wholesale_clients(user, "id,metadata").eq("rfc", rfc).limit(2).execute().data or []
-    if len(rows) != 1:
+    if len(rows) > 1:
         raise HTTPException(422, "El RFC debe corresponder a un solo cliente activo de Gas Lux.")
+    if not rows:
+        row["metadata"]["cliente_mayoreo"] = True
+        get_supabase_admin().table("gas_lp_clientes_facturacion").insert(row).execute()
+        return {"ok": True}
     client = rows[0]
     metadata = client.get("metadata") or {}
+    fiscal_fields = ("nombre", "cp", "regimen_fiscal", "uso_cfdi", "email_facturacion")
+    email_fields = ("email", "email_facturacion", "correo", "invoice_email_additional", "email_adicional_1", "email_adicional_2")
+    updates = {key: row[key] for key in fiscal_fields}
+    updates["metadata"] = {**metadata, **{key: row["metadata"][key] for key in email_fields}, "cliente_mayoreo": True}
     query = (get_supabase_admin().table("gas_lp_clientes_facturacion")
-        .update({"metadata": {**metadata, "cliente_mayoreo": True}})
+        .update(updates)
         .eq("id", client["id"]).eq("user_id", user["owner_user_id"])
         .eq("tenant_id", user["tenant_id"]).eq("perfil_id", user["perfil_id"]))
     query = query.eq("metadata", json.dumps(metadata)) if client.get("metadata") is not None else query.is_("metadata", "null")
