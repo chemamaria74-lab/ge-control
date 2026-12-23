@@ -572,3 +572,21 @@ def test_carta_porte_uses_vehicle_sct_permit_without_permit_catalog():
     assert result["tipo_permiso"] == "TPAF03"
     assert result["numero_permiso"] == "3268OEMR07062011230301009"
     assert result["source"] == "vehiculo"
+def test_dashboard_estimates_route_only_inside_stamped_trip_window():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    now = datetime(2026, 12, 23, 10, 16, tzinfo=ZoneInfo("America/Mexico_City"))
+    trip = {
+        "uuid_cfdi": "carta-porte",
+        "status": "timbrado",
+        "fecha_hora_salida": "2026-12-23T06:00:00",
+        "fecha_hora_llegada": "2026-12-23T11:00:00",
+    }
+    state = transporte_v2._operator_dashboard_state
+    assert state(trip, now) == "EN_RUTA_ESTIMADA"
+    assert state(trip, now.replace(hour=11, minute=0)) == ""
+    assert state({**trip, "status": "cancelado"}, now) == ""
+    assert state({**trip, "uuid_cfdi": ""}, now) == ""
+    for recorded, expected in (("DESCANSO", "DESCANSO"), ("FINALIZADO", "")):
+        assert state({**trip, "defaults_json": {"bitacora_operador": {"estado": recorded}}}, now) == expected
