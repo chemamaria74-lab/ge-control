@@ -48,3 +48,72 @@ textarea{min-height:74px;resize:vertical}.company-select{min-width:310px}.month-
 .client-create-panel{border:1px solid var(--line);border-radius:8px;background:#fbfaf8;padding:14px;margin-bottom:14px}.client-form-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.client-form-actions{margin-top:12px}.client-search{max-width:520px;margin:4px 0 12px}.clientes-catalogo-scroll{max-height:min(570px,calc(100vh - 350px));min-height:280px}.clientes-catalogo-scroll thead th{position:sticky;top:0;z-index:2}
 .hidden{display:none!important}
 @media(max-width:1000px){.header{grid-template-columns:1fr}.filters,.grid,.grid-2,.kpis,.publico-layout,.publico-form-grid,.facturas-export-actions{grid-template-columns:1fr}.publico-today-panel{position:static}.company-select,.month-input{width:100%;min-width:0}.btn{width:100%}.selection{position:static;align-items:stretch;flex-direction:column}.section-head.compact-head{align-items:stretch}.top-inner{padding:10px 14px;flex-wrap:wrap}.top-actions{width:100%;margin-left:0;justify-content:stretch}.top-company{flex:1 1 auto}.top-company select{width:100%;max-width:none}.top-rfc{display:none}.top-btn{width:auto}.workspace-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible}.workspace-tab{padding:10px 6px;font-size:12px}.workspace-subtabs{display:grid;grid-template-columns:1fr;margin-top:8px}.workspace-subtabs.hidden{display:none!important}.workspace-subtabs .tab{width:100%}main{padding:14px}}
+
+.lux-panel {
+  padding: clamp(16px, 2.3vw, 30px);
+}
+.lux-panel h2 { font-size: 22px; }
+.lux-panel h3 { font-size: 17px; }
+.lux-panel .lux-intro { margin: 6px 0 22px; }
+.lux-panel label {
+  min-width: 0;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 750;
+}
+.lux-panel :is(input, select) {
+  min-height: 44px;
+  margin-top: 6px;
+  font-size: 15px;
+  font-weight: 500;
+}
+.lux-panel .btn {
+  min-height: 44px;
+  padding-inline: 16px;
+  font-size: 14px;
+}
+.lux-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: end;
+}
+.lux-fields > label { flex: 1 1 145px; }
+.lux-purchase-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 10px;
+  margin: 16px 0 0;
+}
+.lux-purchase-details > div {
+  padding: 13px 15px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fbfaf8;
+  overflow-wrap: anywhere;
+}
+.lux-purchase-details dt { color: var(--muted); font-size: 13px; font-weight: 700; }
+.lux-purchase-details dd { margin: 5px 0 0; font-size: 16px; font-weight: 750; }
+.lux-sale { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 18px; }
+.lux-sale h3 { margin-bottom: 12px; }
+.lux-verification { max-width: min(92vw, 600px); }
+#luxSaleSummary { white-space: pre-line; line-height: 1.55; margin: 12px 0 16px; }
+.lux-permit { padding: 18px; margin-bottom: 22px; }
+.lux-permit label { max-width: 390px; }
+#luxPermitHelp { margin: 8px 0 0; font-size: 13px; }
+.lux-optional-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  gap: 16px;
+  margin-top: 12px;
+}
+.lux-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+}
+.lux-actions p { margin: 0 auto 0 0; }
+.lux-panel [role="status"]:empty { margin: 0; }
+.lux-actions [role="status"]:empty { display: none; }
