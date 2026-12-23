@@ -273,6 +273,13 @@ def generar_pdf_cfdi_desde_xml(
         story.append(_section("Complemento de pago", Paragraph, styles))
         story.append(_pagos_table(pagos, Table, TableStyle, Paragraph, styles, colors, wine, cream, line))
     observaciones_pdf = str(observaciones or _text_content(_first(root, "Observaciones")) or "").strip()
+    commercial_details = ""
+    if (
+        template == "gas_lp"
+        and _attr(_first(root, "Emisor"), "Rfc").upper() == "GLU760309457"
+        and observaciones_pdf.startswith("Permiso de comercialización Gas Lux: ")
+    ):
+        commercial_details, observaciones_pdf = observaciones_pdf, ""
     transfer_details = ""
     if template == "ingreso" and observaciones:
         notes, heading, details = ("\n" + observaciones_pdf).rpartition("\nDatos para transferencia\n")
@@ -283,6 +290,9 @@ def generar_pdf_cfdi_desde_xml(
         story.append(_section("Observaciones", Paragraph, styles))
         story.append(_observaciones_block(observaciones_pdf, Table, TableStyle, Paragraph, styles, colors, line))
     story.append(_totals_block(root, traslados, retenciones, Table, TableStyle, Paragraph, styles, colors, cream, line, transfer_details=transfer_details))
+    if commercial_details:
+        story.append(_section("Datos del comercializador", Paragraph, styles))
+        story.append(_observaciones_block(commercial_details, Table, TableStyle, Paragraph, styles, colors, line))
     story.append(Spacer(1, 4))
     if not preview:
         story.append(_seals_block(root, timbre, qr, Table, TableStyle, Paragraph, styles, colors, wine, cream, line))
