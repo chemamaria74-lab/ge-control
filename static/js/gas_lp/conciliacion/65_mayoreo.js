@@ -1,4 +1,22 @@
 CONCILIACION_WORKSPACE_BY_TAB.mayoreo = 'mayoreo';
+let luxPurchase = null;
+let luxReviewedSale = null;
+let luxStamping = false;
+const luxField = id => document.getElementById(id);
+
+function resetLuxWholesaleSale() {
+  luxPurchase = luxReviewedSale = null;
+  luxField('luxWholesaleSale').classList.add('hidden');
+  luxField('luxSaleVerification').close();
+}
+
+async function loadLuxWholesaleOptions() {
+  const data = await api('/api/internal-auth/gas-lp/conciliacion/mayoreo/opciones');
+  for (const [id, rows] of [['luxSaleClient', data.clientes], ['luxSaleFacility', data.instalaciones]]) {
+    luxField(id).replaceChildren(new Option('Selecciona', ''), ...rows.map(row =>
+      new Option(row.rfc ? `${row.nombre} · ${row.rfc}` : row.nombre || `Instalación ${row.id}`, row.id)));
+  }
+}
 
 async function readLuxWholesaleXml(file) {
   const xml = new DOMParser().parseFromString(await file.text(), 'application/xml');
@@ -19,6 +37,8 @@ async function readLuxWholesaleXml(file) {
 }
 
 async function applyLuxWholesalePrice(){
+  if (luxStamping) return;
+  resetLuxWholesaleSale();
   const message = document.getElementById('luxWholesaleMessage');
   try {
     if (activePerfil()?.rfc !== 'GLU760309457') return;
@@ -39,7 +59,68 @@ async function applyLuxWholesalePrice(){
     const net = Number((cost * (1 + markup / 100)).toFixed(3));
     if (!Number.isFinite(net) || net <= 0) throw new Error('El precio calculado debe ser mayor a cero.');
     message.textContent = `Compra de ${purchase.litros} L. Precio de venta antes de IVA: $${net.toFixed(3)} por litro. Verifica los litros vendidos antes de emitir la factura.`;
+    await loadLuxWholesaleOptions();
+    if (activePerfil()?.rfc !== 'GLU760309457' || luxField('luxWholesaleXml').files[0] !== file ||
+        luxField('luxWholesaleMarkup').valueAsNumber !== markup) return;
+    luxPurchase = {liters: Number(purchase.litros), net, profile: activePerfilId};
+    luxField('luxSaleLiters').value = '';
+    luxField('luxWholesaleSale').classList.remove('hidden');
   } catch (error) {
     message.textContent = error.message;
   }
+}
+
+function reviewLuxWholesaleSale() {
+  if (!luxPurchase || activePerfilId !== luxPurchase.profile || luxStamping) return;
+  const liters = luxField('luxSaleLiters').valueAsNumber;
+  const customer = luxField('luxSaleClient');
+  const facility = luxField('luxSaleFacility');
+  if (!customer.value || !facility.value || !(liters > 0 && liters <= luxPurchase.liters)) {
+    luxField('luxWholesaleMessage').textContent = 'Selecciona cliente e instalación y captura una cantidad de litros dentro de la compra.';
+    return;
+  }
+  const method = luxField('luxSaleMethod').value;
+  const grossPrice = invoiceRound(luxPurchase.net * 1.16, 6);
+  const gross = invoiceRound(invoiceRound(liters, 4) * grossPrice, 2);
+  const subtotal = invoiceRound(gross / 1.16, 2);
+  const tax = invoiceRound(subtotal * 0.16, 2);
+  const total = invoiceRound(subtotal + tax, 2);
+  luxReviewedSale = {
+    cliente_id: Number(customer.value), facility_id: Number(facility.value), litros: liters,
+    precio_con_iva: grossPrice, metodo_pago: method, forma_pago: method === 'PPD' ? '99' : luxField('luxSaleForm').value,
+    total_preview: total,
+  };
+  luxField('luxSaleSummary').textContent = [
+    'Emisor: Gas Lux', `Cliente: ${customer.selectedOptions[0].text}`,
+    `Origen: ${facility.selectedOptions[0].text}`,
+    `Litros vendidos: ${liters}`, `Precio por litro antes de IVA: $${luxPurchase.net.toFixed(3)}`,
+    `Pago: ${method} · ${luxReviewedSale.forma_pago}`,
+    `Subtotal: ${money(subtotal)}`, `IVA: ${money(tax)}`, `Total: ${money(total)}`,
+  ].join('\n');
+  luxField('luxSaleStampStatus').textContent = '';
+  luxField('luxSaleVerification').showModal();
+}
+
+async function stampLuxWholesaleSale(button) {
+  if (luxStamping || !luxReviewedSale || !luxPurchase || activePerfilId !== luxPurchase.profile) return;
+  luxStamping = button.disabled = true;
+  const status = luxField('luxSaleStampStatus');
+  status.textContent = 'Timbrando…';
+  try {
+    const result = await api('/api/internal-auth/gas-lp/conciliacion/mayoreo/refacturar', {
+      method: 'POST', body: JSON.stringify(luxReviewedSale)
+    });
+    resetLuxWholesaleSale();
+    const invoice = result.factura;
+    luxField('luxWholesaleMessage').textContent = `Factura ${invoice.serie}-${invoice.folio} timbrada. UUID ${invoice.uuid_sat}.`;
+  } catch (error) {
+    status.textContent = `${error.message} Revisa Facturas antes de volver a intentar.`;
+    luxReviewedSale = null;
+  } finally {
+    luxStamping = button.disabled = false;
+  }
+}
+
+for (const id of ['luxWholesaleXml', 'luxWholesaleMarkup', 'empresaSelect']) {
+  luxField(id).addEventListener('change', resetLuxWholesaleSale);
 }
