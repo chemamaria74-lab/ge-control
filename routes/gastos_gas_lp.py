@@ -169,13 +169,14 @@ class DirectInvoiceCreate(BaseModel):
 
 
 class DirectInvoiceBatchLine(BaseModel):
+    supplier_id: int | None = Field(default=None, gt=0)
     invoice_number: str = Field(min_length=1, max_length=100)
     invoice_date: date
     total_mxn: float = Field(gt=0, le=100_000_000)
 
 
 class DirectInvoiceBatchCreate(BaseModel):
-    supplier_id: int
+    supplier_id: int | None = Field(default=None, gt=0)
     concept_id: int
     invoices: list[DirectInvoiceBatchLine] = Field(min_length=2, max_length=100)
     period_key: str = Field(default="", pattern=r"^$|^\d{4}-\d{2}$")
@@ -1675,7 +1676,7 @@ def create_direct_invoice_batch(payload: DirectInvoiceBatchCreate, token: str = 
                                 authorization: str = Header(default=""),
                   x_flotilla_access: str = Header(default="", alias="X-Flotilla-Access"),
                   x_perfil_id: str = Header(default="", alias="X-Perfil-ID")):
-    """Create several invoices atomically with one shared supplier and accounting context."""
+    """Create several invoices atomically with a shared accounting context and a supplier per invoice."""
     ctx = _ctx(authorization, x_flotilla_access, token, x_perfil_id)
     if not ctx["is_admin"]:
         raise HTTPException(403, "Solo Gastos y pagos puede registrar gastos directos.")
@@ -1704,9 +1705,15 @@ def create_direct_invoice_batch(payload: DirectInvoiceBatchCreate, token: str = 
                     .eq("status", "active").limit(1).execute().data or [])
         if not accounts:
             raise HTTPException(400, "El destino de reembolso no pertenece a esta persona.")
-    supplier = (_base_query(ctx, "gas_lp_expense_suppliers").eq("id", payload.supplier_id)
-                .eq("validation_status", "validated").eq("status", "active").limit(1).execute().data or [])
-    if not supplier:
+    supplier_ids = [line.supplier_id or payload.supplier_id for line in payload.invoices]
+    if any(supplier_id is None for supplier_id in supplier_ids):
+        raise HTTPException(400, "Selecciona un proveedor para cada factura.")
+    # Validate every supplier within the selected tenant/company before any write.
+    available_suppliers = (_base_query(ctx, "gas_lp_expense_suppliers")
+                           .in_("id", sorted(set(supplier_ids)))
+                           .eq("validation_status", "validated").eq("status", "active").execute().data or [])
+    supplier_names = {int(row["id"]): row.get("commercial_name") or "Proveedor" for row in available_suppliers}
+    if not set(supplier_ids).issubset(supplier_names):
         raise HTTPException(400, "Proveedor no disponible en esta empresa.")
     concept = (_base_query(ctx, "gas_lp_expense_concepts").eq("id", payload.concept_id)
                .eq("status", "active").limit(1).execute().data or [])
@@ -1714,8 +1721,8 @@ def create_direct_invoice_batch(payload: DirectInvoiceBatchCreate, token: str = 
         raise HTTPException(400, "Concepto no disponible en esta empresa.")
 
     normalized_numbers = [
-        line.invoice_number.strip().casefold()
-        for line in payload.invoices
+        (supplier_id, _normalize(line.invoice_number))
+        for line, supplier_id in zip(payload.invoices, supplier_ids)
         if not _is_without_folio(line.invoice_number)
     ]
     if len(set(normalized_numbers)) != len(normalized_numbers):
@@ -1725,9 +1732,9 @@ def create_direct_invoice_batch(payload: DirectInvoiceBatchCreate, token: str = 
     rows: list[dict[str, Any]] = []
     alerts_by_invoice: list[dict[str, Any]] = []
     skipped_duplicates: list[dict[str, Any]] = []
-    for line in payload.invoices:
+    for line, supplier_id in zip(payload.invoices, supplier_ids):
         alerts = _invoice_alerts(
-            ctx, supplier_id=payload.supplier_id, invoice_number=line.invoice_number,
+            ctx, supplier_id=supplier_id, invoice_number=line.invoice_number,
             invoice_date=line.invoice_date, total_mxn=line.total_mxn,
         )
         # Same date and amount is only a review warning: recurring suppliers
@@ -1736,13 +1743,13 @@ def create_direct_invoice_batch(payload: DirectInvoiceBatchCreate, token: str = 
         # these invoices, which made multi-capture appear broken.
         duplicate_alerts = [alert for alert in alerts if alert.startswith("Número de factura repetido")]
         if duplicate_alerts:
-            skipped_duplicates.append({"invoice_number": line.invoice_number.strip(), "alerts": duplicate_alerts})
+            skipped_duplicates.append({"supplier_id": supplier_id, "supplier_name": supplier_names[supplier_id], "invoice_number": line.invoice_number.strip(), "alerts": duplicate_alerts})
             alerts_by_invoice.append({
-                "invoice_number": line.invoice_number.strip(), "alerts": duplicate_alerts, "skipped": True,
+                "supplier_id": supplier_id, "invoice_number": line.invoice_number.strip(), "alerts": duplicate_alerts, "skipped": True,
             })
             continue
         rows.append({
-            "tenant_id": ctx["tenant_id"], "profile_id": ctx["perfil_id"], "supplier_id": payload.supplier_id,
+            "tenant_id": ctx["tenant_id"], "profile_id": ctx["perfil_id"], "supplier_id": supplier_id,
             "expense_type": "direct", "invoice_number": line.invoice_number.strip(),
             "invoice_date": line.invoice_date.isoformat(), "total_mxn": round(line.total_mxn, 2),
             "period_key": payload.period_key or None, "description": payload.description.strip(),
@@ -1754,7 +1761,7 @@ def create_direct_invoice_batch(payload: DirectInvoiceBatchCreate, token: str = 
             "status": "sent_to_accountant", "sent_to_accountant_at": created_at,
             "observation": "Alerta: " + " ".join(alerts) if alerts else "",
         })
-        alerts_by_invoice.append({"invoice_number": line.invoice_number.strip(), "alerts": alerts, "skipped": False})
+        alerts_by_invoice.append({"supplier_id": supplier_id, "invoice_number": line.invoice_number.strip(), "alerts": alerts, "skipped": False})
     if not rows:
         return {"items": [], "count": 0, "alerts": alerts_by_invoice, "skipped_duplicates": skipped_duplicates}
     # The database resolves the whole batch atomically. Conflicting rows are
@@ -1764,6 +1771,8 @@ def create_direct_invoice_batch(payload: DirectInvoiceBatchCreate, token: str = 
     for request_row, item, is_duplicate in zip(rows, resolved, duplicate_flags):
         if is_duplicate:
             skipped_duplicates.append({
+                "supplier_id": request_row["supplier_id"],
+                "supplier_name": supplier_names[request_row["supplier_id"]],
                 "invoice_number": request_row["invoice_number"],
                 "alerts": ["Factura duplicada detectada durante el guardado; no se agregó otra vez a pagos."],
             })
@@ -1774,12 +1783,12 @@ def create_direct_invoice_batch(payload: DirectInvoiceBatchCreate, token: str = 
             })
             continue
         created.append(item)
-    if len(created) != len(rows):
-        alerts_by_invoice.extend({
-            "invoice_number": item["invoice_number"], "alerts": item["alerts"], "skipped": True,
-        } for item in skipped_duplicates if not any(
-            alert.get("invoice_number") == item["invoice_number"] for alert in alerts_by_invoice
-        ))
+    for alert in alerts_by_invoice:
+        if not alert["skipped"] and any(
+            item["supplier_id"] == alert["supplier_id"] and item["invoice_number"] == alert["invoice_number"]
+            for item in skipped_duplicates
+        ):
+            alert["skipped"] = True
     for item in created:
         _audit(ctx, "invoice", int(item["id"]), "direct_batch_created", after=item)
     return {"items": created, "count": len(created), "alerts": alerts_by_invoice, "skipped_duplicates": skipped_duplicates}
@@ -2713,6 +2722,11 @@ def analytics(token: str = Query(default=""), authorization: str = Header(defaul
                   supplier_id: int | None = Query(default=None), concept_id: int | None = Query(default=None),
                   status: str = Query(default="")):
     ctx = _ctx(authorization, x_flotilla_access, token, x_perfil_id)
+    return _expense_analytics(ctx, period, zone_id, supplier_id, concept_id, status)
+
+
+def _expense_analytics(ctx: dict[str, Any], period: str, zone_id: int | None,
+                       supplier_id: int | None, concept_id: int | None, status: str):
     period, period_start, period_end = _expense_analysis_period(period)
     invoices = (
         _base_query(ctx, "gas_lp_expense_invoices")
@@ -2857,6 +2871,12 @@ def analytics(token: str = Query(default=""), authorization: str = Header(defaul
     amounts = [invoice_amounts(row) for row in active_invoices]
     detail = [{"invoice_date": row.get("invoice_date"), "supplier": supplier_names.get(int(row["supplier_id"]), "Proveedor"), "concept": concept_names.get(int(row.get("concept_id") or 0), "—"), "zone": expense_zone_names.get(int(invoice_zone_id(row) or 0), "General de la empresa"), "total_mxn": round(total, 2), "paid_mxn": round(paid, 2), "pending_mxn": round(pending, 2), "status": "paid" if abs(pending) <= MONEY_TOLERANCE else "pending"} for row, (total, paid, pending) in zip(active_invoices, amounts)]
     return {
+        "filter_labels": {
+            "zone": (expense_zone_names.get(zone_id) or facility_names.get(zone_id) or group_names.get(zone_id) or f"Zona #{zone_id}") if zone_id is not None else "Todas",
+            "supplier": supplier_names.get(supplier_id, f"Proveedor #{supplier_id}") if supplier_id is not None else "Todos",
+            "concept": concept_names.get(concept_id, f"Concepto #{concept_id}") if concept_id is not None else "Todos",
+            "status": {"paid": "Pagado", "pending": "Pendiente de pago"}.get(status, "Todos"),
+        },
         "period": period,
         "totals": {"all": round(sum(total for total, _paid, _pending in amounts), 2),
                    "paid": round(sum(paid for _total, paid, _pending in amounts), 2),
@@ -2866,3 +2886,40 @@ def analytics(token: str = Query(default=""), authorization: str = Header(defaul
         "alert_total": sum(alerts.values()), "invoice_count": len(active_invoices), "detail": detail,
         "anomalies": anomalies,
     }
+
+@router.get("/gastos/analytics.pdf")
+def analytics_pdf(token: str = Query(default=""), authorization: str = Header(default=""),
+                  x_flotilla_access: str = Header(default="", alias="X-Flotilla-Access"),
+                  x_perfil_id: str = Header(default="", alias="X-Perfil-ID"),
+                  period: str = Query(default=""), zone_id: int | None = Query(default=None),
+                  supplier_id: int | None = Query(default=None), concept_id: int | None = Query(default=None),
+                  status: str = Query(default=""), profile_ids: str = Query(default="", max_length=2000)):
+    from services.expense_analytics_pdf import build_expense_analytics_pdf
+
+    period, _, _ = _expense_analysis_period(period)
+    if profile_ids:
+        if not re.fullmatch(r"[1-9]\d*(?:,[1-9]\d*)*", profile_ids):
+            raise HTTPException(422, "Empresas inválidas.")
+        requested = list(dict.fromkeys(profile_ids.split(",")))
+        if len(requested) > 100:
+            raise HTTPException(422, "Selecciona hasta 100 empresas.")
+        _, _, module = x_perfil_id.partition("|")
+        scopes = [f"{profile_id}|{module}" for profile_id in requested]
+    else:
+        scopes = [x_perfil_id]
+    reports = []
+    seen = set()
+    for scope in scopes:
+        ctx = _ctx(authorization, x_flotilla_access, token, scope)
+        if not ctx["is_admin"] or (profile_ids and str(ctx["perfil_id"]) != scope.split("|")[0]):
+            raise HTTPException(403, "Empresa no disponible para el análisis.")
+        key = (ctx["tenant_id"], ctx["perfil_id"])
+        if key in seen:
+            continue
+        seen.add(key)
+        reports.append((_profile(ctx), _expense_analytics(ctx, period, zone_id, supplier_id, concept_id, status)))
+    output = build_expense_analytics_pdf(period, reports)
+    return StreamingResponse(output, media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="analisis-gastos-{period}.pdf"',
+        "Cache-Control": "no-store",
+    })
