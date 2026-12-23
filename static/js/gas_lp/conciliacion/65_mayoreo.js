@@ -1,4 +1,5 @@
 CONCILIACION_WORKSPACE_BY_TAB.mayoreo = 'mayoreo';
+CONCILIACION_WORKSPACE_BY_TAB['mayoreo-clientes'] = 'mayoreo';
 let luxPurchase = null;
 let luxReviewedSale = null;
 let luxStamping = false;
@@ -11,22 +12,52 @@ function resetLuxWholesaleSale() {
 }
 
 async function loadLuxWholesaleOptions() {
+  const profile = activePerfilId;
   const data = await api('/api/internal-auth/gas-lp/conciliacion/mayoreo/opciones');
+  if (activePerfilId !== profile || activePerfil()?.rfc !== 'GLU760309457') return;
+  const previous = luxField('luxSaleClient').value;
   luxField('luxSaleClient').replaceChildren(new Option('Selecciona', ''), ...data.clientes.map(row =>
     new Option(`${row.nombre} · ${row.rfc}`, row.id)));
+  if (data.clientes.some(row => String(row.id) === previous)) luxField('luxSaleClient').value = previous;
+  const catalog = luxField('luxCatalogRows');
+  catalog.replaceChildren(...data.clientes.map(client => {
+    const row = document.createElement('tr');
+    for (const key of ['nombre', 'rfc', 'cp', 'regimen_fiscal', 'uso_cfdi', 'email_facturacion']) {
+      row.insertCell().textContent = client[key] || '—';
+    }
+    return row;
+  }));
+  if (!data.clientes.length) {
+    const cell = catalog.insertRow().insertCell();
+    cell.colSpan = 6;
+    cell.textContent = 'Todavía no hay clientes de Mayoreo.';
+  }
+}
+
+async function refreshLuxWholesaleCatalog() {
+  if (activePerfil()?.rfc !== 'GLU760309457') return;
+  try {
+    await loadLuxWholesaleOptions();
+  } catch (error) {
+    luxField('luxCatalogStatus').textContent = error.message;
+  }
 }
 
 async function addLuxWholesaleClient(button) {
   const input = luxField('luxCatalogRfc');
+  const form = input.form;
   const status = luxField('luxCatalogStatus');
   button.disabled = true;
   try {
+    const payload = Object.fromEntries(Array.from(new FormData(form), ([name, value]) => [name, value.trim()]));
+    payload.rfc = payload.rfc.toUpperCase();
+    payload.uso_cfdi = payload.uso_cfdi.toUpperCase();
     await api('/api/internal-auth/gas-lp/conciliacion/mayoreo/clientes', {
-      method: 'POST', body: JSON.stringify({rfc: input.value.trim().toUpperCase()}),
+      method: 'POST', body: JSON.stringify(payload),
     });
     await loadLuxWholesaleOptions();
-    input.value = '';
-    status.textContent = 'Cliente agregado al catálogo de Mayoreo.';
+    form.reset();
+    status.textContent = 'Cliente guardado en el catálogo de Mayoreo.';
   } catch (error) {
     status.textContent = error.message;
   } finally {
