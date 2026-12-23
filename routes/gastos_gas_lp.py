@@ -1462,9 +1462,17 @@ def create_supplier_advance(payload: SupplierAdvanceCreate, token: str = Query(d
 def list_supplier_advances(status: str = Query(default="open"), limit: int = Query(default=300, ge=1, le=500),
                            token: str = Query(default=""), authorization: str = Header(default=""),
                            x_flotilla_access: str = Header(default="", alias="X-Flotilla-Access"),
-                           x_perfil_id: str = Header(default="", alias="X-Perfil-ID")):
+                           x_perfil_id: str = Header(default="", alias="X-Perfil-ID"),
+                           supplier_ids: str = Query(default="", max_length=2000)):
     ctx = _ctx(authorization, x_flotilla_access, token, x_perfil_id)
     query = _base_query(ctx, "gas_lp_expense_advances")
+    if supplier_ids:
+        if not re.fullmatch(r"[1-9]\d*(?:,[1-9]\d*)*", supplier_ids):
+            raise HTTPException(422, "Proveedores inválidos.")
+        selected_suppliers = list(dict.fromkeys(int(value) for value in supplier_ids.split(",")))
+        if len(selected_suppliers) > 100:
+            raise HTTPException(422, "Selecciona hasta 100 proveedores.")
+        query = query.in_("supplier_id", selected_suppliers)
     if status == "open":
         query = query.in_("status", ["pending", "partial"])
     elif status:
@@ -2852,7 +2860,7 @@ def _expense_analytics(ctx: dict[str, Any], period: str, zone_id: int | None,
         "accounting_payment_overdue": stale_accounting,
     }
     anomalies: list[dict[str, Any]] = []
-    for supplier_id, monthly in supplier_months.items():
+    for supplier_key, monthly in supplier_months.items():
         ordered = sorted((month, amount) for month, amount in monthly.items() if month)
         if len(ordered) < 2:
             continue
@@ -2862,7 +2870,7 @@ def _expense_analytics(ctx: dict[str, Any], period: str, zone_id: int | None,
         if baseline > 0 and current_amount >= baseline * 3 and current_amount - baseline >= 5000:
             anomalies.append({
                 "severity": "high", "type": "supplier_spike",
-                "label": supplier_names.get(supplier_id, "Proveedor"),
+                "label": supplier_names.get(supplier_key, "Proveedor"),
                 "message": f"Subió de un promedio de ${baseline:,.2f} a ${current_amount:,.2f} en {current_month}.",
             })
     def ranked(key: str, limit: int = 20) -> list[dict[str, Any]]:
@@ -2894,7 +2902,7 @@ def analytics_pdf(token: str = Query(default=""), authorization: str = Header(de
                   period: str = Query(default=""), zone_id: int | None = Query(default=None),
                   supplier_id: int | None = Query(default=None), concept_id: int | None = Query(default=None),
                   status: str = Query(default=""), profile_ids: str = Query(default="", max_length=2000)):
-    from services.expense_analytics_pdf import build_expense_analytics_pdf
+    from services.expense_analytics_pdf import build_expense_analytics_pdf, expense_pdf_filename
 
     period, _, _ = _expense_analysis_period(period)
     if profile_ids:
@@ -2917,9 +2925,17 @@ def analytics_pdf(token: str = Query(default=""), authorization: str = Header(de
         if key in seen:
             continue
         seen.add(key)
-        reports.append((_profile(ctx), _expense_analytics(ctx, period, zone_id, supplier_id, concept_id, status)))
+        profile = _profile(ctx)
+        # Read only the selected company's PDF branding, never the user's default profile.
+        try:
+            from routes.settings import _load as load_settings
+            settings = load_settings(str(profile["user_id"]), int(profile["id"]))
+            profile["pdf_logo_data_url"] = settings.get("PdfLogoDataUrl") or ""
+        except Exception:
+            profile["pdf_logo_data_url"] = ""
+        reports.append((profile, _expense_analytics(ctx, period, zone_id, supplier_id, concept_id, status)))
     output = build_expense_analytics_pdf(period, reports)
     return StreamingResponse(output, media_type="application/pdf", headers={
-        "Content-Disposition": f'attachment; filename="analisis-gastos-{period}.pdf"',
+        "Content-Disposition": f'attachment; filename="{expense_pdf_filename(period, reports)}"',
         "Cache-Control": "no-store",
     })
