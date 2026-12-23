@@ -20,14 +20,6 @@
         </div>
         <div class="form-grid">
           <div><label>Operación</label><select id="tipoOperacion" onchange="updateOperacionUI()"><option value="venta">Venta a cliente</option><option value="traspaso">Traspaso a estación</option></select></div>
-          <details id="luxWholesale" class="form-span hide">
-            <summary>Mayoreo Gas Lux</summary>
-            <p>Carga la compra de Pemex. Selecciona el cliente, la instalación y captura los litros realmente vendidos antes de timbrar.</p>
-            <label>XML de compra <input id="luxWholesaleXml" type="file" accept=".xml,text/xml,application/xml"></label>
-            <label>Aumento sobre costo (%) <input id="luxWholesaleMarkup" type="number" min="0" step="0.01" value="3"></label>
-            <button type="button" class="btn ghost" onclick="applyLuxWholesalePrice()">Calcular y aplicar precio</button>
-            <p id="luxWholesaleMessage" role="status"></p>
-          </details>
           <div id="facilityField" class="field-attention"><label>Instalación origen *</label><select id="facilitySelect" required onchange="onFacilityChange()"><option value="">Selecciona instalación</option></select></div>
           <div id="clienteField">
             <label for="clienteSearchSelect">Cliente</label>
