@@ -1,4 +1,7 @@
 import re
+from io import BytesIO
+
+from starlette.concurrency import run_in_threadpool
 
 from .core import *
 
@@ -204,6 +207,44 @@ async def gas_lp_conciliacion_perfiles(token: str):
     profile = _gas_lp_profile(user, require_module_marker=True)
     perfiles = [{"id": profile.get("id"), "nombre": profile.get("nombre"), "rfc": profile.get("rfc"), "descripcion": ""}]
     return JSONResponse({"ok": True, "perfil_id": user.get("perfil_id"), "perfiles": perfiles})
+
+
+def _lux_pemex_purchase_pdf(content: bytes) -> dict:
+    from pypdf import PdfReader
+
+    reader = PdfReader(BytesIO(content))
+    text = "\n".join(page.extract_text() or "" for page in reader.pages[:3]).upper()
+    rfc_label = r"R\s*\.\s*F\s*\.\s*C\s*\.?\s*:?\s*"
+    items = re.findall(
+        r"([\d,]+(?:\.\d+)?)\s+LITROS\s+PRECIO DE VENTA DE GAS LP\s*\.?\s*"
+        r"BASE DEL C[ÁA]LCULO\s*\[([\d,]+(?:\.\d+)?)\]",
+        text,
+    )
+    supplier = re.search(rfc_label + r"PME380607P35\b", text)
+    buyer = re.search(rfc_label + r"(?:CLAVE DE CLIENTE\s+)?GLU760309457\b", text)
+    if len(items) != 1 or not supplier or not buyer:
+        raise ValueError("No se encontró una línea de Gas LP en un PDF de Pemex a Gas Lux. Si es escaneado, usa el XML.")
+    liters, cost = (value.replace(",", "") for value in items[0])
+    return {"litros": liters, "costo": cost}
+
+
+@router.post("/internal-auth/gas-lp/conciliacion/mayoreo/leer-pdf")
+async def gas_lp_mayoreo_leer_pdf(request: Request, token: str, perfil_id: int | None = None):
+    ctx = _gas_lp_conciliacion_context(token, perfil_id=perfil_id)
+    profile = _gas_lp_profile(ctx["user"], require_module_marker=True)
+    if str(profile.get("rfc") or "").strip().upper() != "GLU760309457":
+        raise HTTPException(403, "Mayoreo está habilitado para Gas Lux.")
+    content = bytearray()
+    async for chunk in request.stream():
+        if len(content) + len(chunk) > 2_000_000:
+            raise HTTPException(413, "El PDF debe pesar hasta 2 MB.")
+        content.extend(chunk)
+    if not content.startswith(b"%PDF-"):
+        raise HTTPException(400, "Selecciona un archivo PDF válido.")
+    try:
+        return await run_in_threadpool(_lux_pemex_purchase_pdf, bytes(content))
+    except Exception as exc:
+        raise HTTPException(422, "No se pudo leer el PDF de compra de Pemex a Gas Lux. Intenta con el XML.") from exc
 
 
 @router.get("/internal-auth/gas-lp/conciliacion/facilities")
