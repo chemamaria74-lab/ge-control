@@ -77,6 +77,7 @@ function trv2AdminStatusLabel(status = '') {
   const value = String(status || '').toUpperCase();
   return {
     EN_CURSO: 'En ruta',
+    EN_RUTA_ESTIMADA: 'En ruta (estimado)',
     DESCANSO: 'Descanso',
     FINALIZADO: 'Finalizado',
     SIN_INICIAR: 'Sin iniciar',

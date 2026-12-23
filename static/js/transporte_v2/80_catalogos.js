@@ -13,6 +13,7 @@ let TRV2_VEHICLE_SUBCATALOG = 'vehiculos';
 let TRV2_INSTALLATION_RETURN_CATALOG = '';
 let TRV2_CATALOG_FAMILY_FILTER = '';
 let TRV2_ROUTE_DESTINATION_FILTER = '';
+let TRV2_ROUTE_ORIGIN_FILTER = '';
 let TRV2_CATALOGS_LOADING_PROMISE = null;
 
 const TRV2_CATALOG_LOAD_NAMES = ['clientes', 'operadores', 'vehiculos', 'remolques', 'productos', 'origenes', 'destinos', 'rutas'];
@@ -324,7 +325,7 @@ const TRV2_CATALOG_UI = {
     title: 'Rutas',
     subtitle: 'Instalaciones, origen, destino, distancia, duración y una tarifa de flete por ruta.',
     metrics: [['Registros', 'count'], ['Con distancia', 'distancia_km'], ['Con tarifa', 'route_tariff']],
-    fields: [['Origen', 'origen'], ['Destino', 'destino'], ['Operador', 'operador_predeterminado_id'], ['Tarifa de ruta', 'tarifa_valor'], ['Base', 'tarifa_base']],
+    fields: [['Origen', 'origen'], ['Destino', 'destino'], ['Tarifa de ruta', 'tarifa_valor'], ['Base', 'tarifa_base']],
   },
   origenes: {
     icon: 'fa-location-dot',
@@ -526,6 +527,7 @@ function trv2SetActiveCatalog(name) {
   TRV2_ACTIVE_CATALOG = name;
   TRV2_CATALOG_FAMILY_FILTER = '';
   TRV2_ROUTE_DESTINATION_FILTER = '';
+  TRV2_ROUTE_ORIGIN_FILTER = '';
   if (name === 'vehiculos' || name === 'remolques') TRV2_VEHICLE_SUBCATALOG = name;
   trv2RenderCatalogTabs();
   trv2RenderActiveCatalog();
@@ -686,6 +688,7 @@ function trv2CatalogMatchesFamily(name, item) {
 function trv2SetCatalogFamilyFilter(value) {
   TRV2_CATALOG_FAMILY_FILTER = value || '';
   TRV2_ROUTE_DESTINATION_FILTER = '';
+  TRV2_ROUTE_ORIGIN_FILTER = '';
   trv2RenderActiveCatalog();
 }
 
@@ -730,6 +733,16 @@ function trv2RouteDestinationKey(route = {}) {
   return trv2NormalizeFamilyText(trv2RouteDestinationLabel(route));
 }
 
+function trv2RouteOriginLabel(route) {
+  return route.nombre_origen || route.origen || route.origen_nombre || route.origen_label
+    || (route.origen_id ? trv2CatalogLabel('origenes', trv2FindCatalog('origenes', route.origen_id)) : '');
+}
+
+function trv2SetRouteOriginFilter(value) {
+  TRV2_ROUTE_ORIGIN_FILTER = value;
+  trv2RenderActiveCatalog();
+}
+
 function trv2CatalogMatchesRouteDestination(name, item) {
   if (name !== 'rutas' || !TRV2_ROUTE_DESTINATION_FILTER) return true;
   return trv2RouteDestinationKey(item) === TRV2_ROUTE_DESTINATION_FILTER;
@@ -740,13 +753,16 @@ function trv2SetRouteDestinationFilter(value) {
   trv2RenderActiveCatalog();
 }
 
-function trv2RenderRouteDestinationFilter(name, items) {
+function trv2RenderRouteDestinationFilter(name, items, origin = false) {
   if (name !== 'rutas') return '';
+  const field = origin ? 'origin' : 'destination';
+  const title = origin ? 'Origen' : 'Destino';
+  const selected = origin ? TRV2_ROUTE_ORIGIN_FILTER : TRV2_ROUTE_DESTINATION_FILTER;
   const options = [];
   const seen = new Set();
   items.forEach(route => {
-    const label = trv2RouteDestinationLabel(route);
-    const key = trv2RouteDestinationKey(route);
+    const label = origin ? trv2RouteOriginLabel(route) : trv2RouteDestinationLabel(route);
+    const key = trv2NormalizeFamilyText(label);
     if (!label || !key || seen.has(key)) return;
     seen.add(key);
     options.push([key, label]);
@@ -755,10 +771,10 @@ function trv2RenderRouteDestinationFilter(name, items) {
   if (!options.length) return '';
   return `
     <div class="trv2-inline-filter">
-      <label for="trv2-route-destination-filter">Destino</label>
-      <select id="trv2-route-destination-filter" onchange="trv2SetRouteDestinationFilter(this.value)">
-        <option value="">Todos los destinos</option>
-        ${options.map(([value, label]) => `<option value="${trv2Esc(value)}" ${TRV2_ROUTE_DESTINATION_FILTER === value ? 'selected' : ''}>${trv2Esc(label)}</option>`).join('')}
+      <label for="trv2-route-${field}-filter">${title}</label>
+      <select id="trv2-route-${field}-filter" onchange="${origin ? 'trv2SetRouteOriginFilter' : 'trv2SetRouteDestinationFilter'}(this.value)">
+        <option value="">${origin ? 'Todos los orígenes' : 'Todos los destinos'}</option>
+        ${options.map(([value, label]) => `<option value="${trv2Esc(value)}" ${selected === value ? 'selected' : ''}>${trv2Esc(label)}</option>`).join('')}
       </select>
     </div>
   `;
@@ -828,11 +844,14 @@ function trv2RenderActiveCatalog() {
   trv2EnsureCatalogFamilyFilter(name);
   const items = TRV2_CATALOGS[name] || [];
   const familyItems = items.filter(item => trv2CatalogMatchesFamily(name, item));
-  const filtered = familyItems.filter(item => trv2CatalogMatchesRouteDestination(name, item));
+  const filtered = familyItems.filter(item => trv2CatalogMatchesRouteDestination(name, item)
+    && (name !== 'rutas' || !TRV2_ROUTE_ORIGIN_FILTER
+      || trv2NormalizeFamilyText(trv2RouteOriginLabel(item)) === TRV2_ROUTE_ORIGIN_FILTER));
   if (caption) caption.textContent = ui.subtitle || '';
   trv2RenderCatalogMetrics(name, filtered);
   const familyFilter = trv2RenderCatalogFamilyFilter(name);
-  const routeDestinationFilter = trv2RenderRouteDestinationFilter(name, familyItems);
+  const routeDestinationFilter = trv2RenderRouteDestinationFilter(name, familyItems, true)
+    + trv2RenderRouteDestinationFilter(name, familyItems);
   if (!filtered.length) {
     const emptyMessage = name === 'rutas'
       ? 'No hay rutas configuradas para esta empresa. Crea una ruta para continuar.'

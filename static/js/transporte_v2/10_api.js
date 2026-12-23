@@ -224,7 +224,7 @@ function trv2SwitchTab(tab) {
   if (tab === 'facturas-servicio' && typeof trv2PrepareServiceInvoiceTab === 'function') trv2PrepareServiceInvoiceTab();
   if (tab === 'conciliacion' && typeof trv2PrepareConciliacionTab === 'function') trv2PrepareConciliacionTab();
   if (tab === 'operadores-ruta') {
-    if (typeof trv2ResetOperatorDashboard === 'function') trv2ResetOperatorDashboard();
+    if (typeof trv2LoadOperatorDashboard === 'function') trv2LoadOperatorDashboard({search: true});
   }
   if (tab === 'catalogos') trv2LoadCatalogs();
   if (tab === 'reportes-sat') trv2LoadControlVolumetrico();
