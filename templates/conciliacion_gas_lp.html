@@ -39,8 +39,10 @@
         <label style="flex:1 1 280px;min-width:0">Factura de compra (PDF o XML)<input id="luxWholesaleXml" type="file" accept=".pdf,.xml,application/pdf,text/xml,application/xml"></label>
         <label style="flex:0 0 112px">Aumento (%)<input id="luxWholesaleMarkup" type="number" min="0" step="0.01" value="3"></label>
         <button type="button" class="btn" onclick="applyLuxWholesalePrice()">Analizar</button>
+        <button type="button" class="btn ghost" onclick="clearLuxWholesaleUpload()"><i class="fa-solid fa-eraser"></i> Borrar carga</button>
       </div>
       <p id="luxWholesaleMessage" role="status"></p>
+      <dl id="luxPurchaseDetails" class="client-form-grid notice hidden" style="max-width:860px;overflow-wrap:anywhere"></dl>
       <div id="luxWholesaleSale" class="hidden" style="max-width:860px;margin-top:18px">
         <h3>Refacturar</h3>
         <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end">
@@ -62,6 +64,24 @@
       </dialog>
     </div>
   </section>
+  <section class="section" data-section="mayoreo-comercializador">
+    <div class="panel">
+      <h2>Datos del comercializador</h2>
+      <p>Gas Lux · RFC GLU760309457</p>
+      <form onsubmit="event.preventDefault(); saveLuxCommercializer(event.submitter)" style="max-width:860px">
+        <div class="client-form-grid">
+          <label>Permiso de comercialización <input name="permiso_lux" id="luxCommercializerPermit" placeholder="H/…/COM/…" maxlength="32" required></label>
+          <label>Domicilio de atención <input name="domicilio_atencion" maxlength="90"></label>
+          <label>Teléfono de atención <input name="telefono_atencion" type="tel" maxlength="24"></label>
+          <label>Correo de atención <input name="correo_atencion" type="email" maxlength="72"></label>
+          <label>Teléfono de emergencias <input name="telefono_emergencias" type="tel" maxlength="24"></label>
+          <label>Instrucciones de pago <input name="instrucciones_pago" maxlength="100"></label>
+        </div>
+        <button type="submit" class="btn">Guardar datos</button>
+        <p id="luxCommercializerStatus" role="status"></p>
+      </form>
+    </div>
+  </section>
   <section class="section" data-section="mayoreo-clientes">
     <div class="panel">
       <div class="section-head"><h2>Clientes de Mayoreo</h2></div>
@@ -73,8 +93,8 @@
           <label>Código postal fiscal <input name="cp" inputmode="numeric" maxlength="5" pattern="[0-9]{5}" required></label>
           <label>Correo principal <input name="email" type="email" required></label>
           <label>Correo adicional <input name="email_adicional_1" type="email"></label>
-          <label>Régimen fiscal <input name="regimen_fiscal" inputmode="numeric" maxlength="3" pattern="[0-9]{3}" placeholder="Ej. 601" required></label>
-          <label>Uso CFDI <input name="uso_cfdi" maxlength="3" pattern="[A-Za-z][0-9]{2}" placeholder="Ej. G01" required></label>
+          <label>Régimen fiscal <select name="regimen_fiscal" required><option value="">Selecciona régimen</option><option value="601">601 · General de Ley Personas Morales</option><option value="603">603 · Personas Morales con Fines no Lucrativos</option><option value="605">605 · Sueldos y Salarios e Ingresos Asimilados a Salarios</option><option value="606">606 · Arrendamiento</option><option value="607">607 · Régimen de Enajenación o Adquisición de Bienes</option><option value="608">608 · Demás ingresos</option><option value="610">610 · Residentes en el Extranjero sin Establecimiento Permanente en México</option><option value="611">611 · Ingresos por Dividendos (socios y accionistas)</option><option value="612">612 · Personas Físicas con Actividades Empresariales y Profesionales</option><option value="614">614 · Ingresos por intereses</option><option value="615">615 · Régimen de los ingresos por obtención de premios</option><option value="616">616 · Sin obligaciones fiscales</option><option value="620">620 · Sociedades Cooperativas de Producción que optan por diferir sus ingresos</option><option value="621">621 · Incorporación Fiscal</option><option value="622">622 · Actividades Agrícolas, Ganaderas, Silvícolas y Pesqueras</option><option value="623">623 · Opcional para Grupos de Sociedades</option><option value="624">624 · Coordinados</option><option value="625">625 · Régimen de las Actividades Empresariales con ingresos a través de Plataformas Tecnológicas</option><option value="626">626 · Régimen Simplificado de Confianza</option></select></label>
+          <label>Uso CFDI <select name="uso_cfdi" required><option value="">Selecciona uso</option><option value="G01">G01 · Adquisición de mercancías</option><option value="G02">G02 · Devoluciones, descuentos o bonificaciones</option><option value="G03">G03 · Gastos en general</option><option value="I01">I01 · Construcciones</option><option value="I02">I02 · Mobiliario y equipo de oficina por inversiones</option><option value="I03">I03 · Equipo de transporte</option><option value="I04">I04 · Equipo de cómputo y accesorios</option><option value="I05">I05 · Dados, troqueles, moldes, matrices y herramental</option><option value="I06">I06 · Comunicaciones telefónicas</option><option value="I07">I07 · Comunicaciones satelitales</option><option value="I08">I08 · Otra maquinaria y equipo</option><option value="D01">D01 · Honorarios médicos, dentales y gastos hospitalarios</option><option value="D02">D02 · Gastos médicos por incapacidad o discapacidad</option><option value="D03">D03 · Gastos funerales</option><option value="D04">D04 · Donativos</option><option value="D05">D05 · Intereses reales efectivamente pagados por créditos hipotecarios</option><option value="D06">D06 · Aportaciones voluntarias al SAR</option><option value="D07">D07 · Primas por seguros de gastos médicos</option><option value="D08">D08 · Gastos de transportación escolar obligatoria</option><option value="D09">D09 · Depósitos en cuentas para el ahorro, primas de pensiones</option><option value="D10">D10 · Pagos por servicios educativos (colegiaturas)</option><option value="S01">S01 · Sin efectos fiscales</option><option value="CP01">CP01 · Pagos</option></select></label>
         </div>
         <p class="muted small">Si el RFC ya existe, se actualizarán los datos fiscales y de correo del registro compartido de Gas Lux.</p>
         <button type="submit" class="btn"><i class="fa-solid fa-floppy-disk"></i> Guardar cliente</button>
@@ -99,7 +119,7 @@
   <script src="/static/js/gas_lp/conciliacion/00_state.js?v=conciliacion-fix-20260731"></script>
   <script src="/static/js/gas_lp/conciliacion/10_utils.js?v=timbrado-20261102"></script>
   <script src="/static/js/gas_lp/conciliacion/20_data_filters.js?v=mayoreo-conservar-pestana-20261223"></script>
-  <script src="/static/js/gas_lp/conciliacion/65_mayoreo.js?v=catalogo-fiscal-20261223"></script>
+  <script src="/static/js/gas_lp/conciliacion/65_mayoreo.js?v=datos-impresos-comercializador-20261223"></script>
   <script src="/static/js/gas_lp/conciliacion/30_facturas_render.js?v=conciliacion-fix-20260731"></script>
   <script src="/static/js/gas_lp/conciliacion/40_complementos_credito.js?v=search-independent-20260717"></script>
   <script src="/static/js/gas_lp/conciliacion/45_descuentos.js?v=discount-dashboard-20260717"></script>
