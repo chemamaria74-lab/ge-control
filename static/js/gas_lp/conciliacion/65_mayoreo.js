@@ -12,9 +12,25 @@ function resetLuxWholesaleSale() {
 
 async function loadLuxWholesaleOptions() {
   const data = await api('/api/internal-auth/gas-lp/conciliacion/mayoreo/opciones');
-  for (const [id, rows] of [['luxSaleClient', data.clientes], ['luxSaleFacility', data.instalaciones]]) {
-    luxField(id).replaceChildren(new Option('Selecciona', ''), ...rows.map(row =>
-      new Option(row.rfc ? `${row.nombre} · ${row.rfc}` : row.nombre || `Instalación ${row.id}`, row.id)));
+  luxField('luxSaleClient').replaceChildren(new Option('Selecciona', ''), ...data.clientes.map(row =>
+    new Option(`${row.nombre} · ${row.rfc}`, row.id)));
+}
+
+async function addLuxWholesaleClient(button) {
+  const input = luxField('luxCatalogRfc');
+  const status = luxField('luxCatalogStatus');
+  button.disabled = true;
+  try {
+    await api('/api/internal-auth/gas-lp/conciliacion/mayoreo/clientes', {
+      method: 'POST', body: JSON.stringify({rfc: input.value.trim().toUpperCase()}),
+    });
+    await loadLuxWholesaleOptions();
+    input.value = '';
+    status.textContent = 'Cliente agregado al catálogo de Mayoreo.';
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -63,7 +79,7 @@ async function applyLuxWholesalePrice(){
     if (activePerfil()?.rfc !== 'GLU760309457' || luxField('luxWholesaleXml').files[0] !== file ||
         luxField('luxWholesaleMarkup').valueAsNumber !== markup) return;
     luxPurchase = {liters: Number(purchase.litros), net, profile: activePerfilId};
-    luxField('luxSaleLiters').value = '';
+    luxField('luxSaleLiters').value = luxPurchase.liters;
     luxField('luxWholesaleSale').classList.remove('hidden');
   } catch (error) {
     message.textContent = error.message;
@@ -72,11 +88,10 @@ async function applyLuxWholesalePrice(){
 
 function reviewLuxWholesaleSale() {
   if (!luxPurchase || activePerfilId !== luxPurchase.profile || luxStamping) return;
-  const liters = luxField('luxSaleLiters').valueAsNumber;
+  const liters = luxPurchase.liters;
   const customer = luxField('luxSaleClient');
-  const facility = luxField('luxSaleFacility');
-  if (!customer.value || !facility.value || !(liters > 0 && liters <= luxPurchase.liters)) {
-    luxField('luxWholesaleMessage').textContent = 'Selecciona cliente e instalación y captura una cantidad de litros dentro de la compra.';
+  if (!customer.value || !(liters > 0)) {
+    luxField('luxWholesaleMessage').textContent = 'Selecciona un cliente de Mayoreo y verifica los litros detectados.';
     return;
   }
   const method = luxField('luxSaleMethod').value;
@@ -86,13 +101,13 @@ function reviewLuxWholesaleSale() {
   const tax = invoiceRound(subtotal * 0.16, 2);
   const total = invoiceRound(subtotal + tax, 2);
   luxReviewedSale = {
-    cliente_id: Number(customer.value), facility_id: Number(facility.value), litros: liters,
+    cliente_id: Number(customer.value), litros: liters,
     precio_con_iva: grossPrice, metodo_pago: method, forma_pago: method === 'PPD' ? '99' : luxField('luxSaleForm').value,
     total_preview: total,
   };
   luxField('luxSaleSummary').textContent = [
     'Emisor: Gas Lux', `Cliente: ${customer.selectedOptions[0].text}`,
-    `Origen: ${facility.selectedOptions[0].text}`,
+    'Operación: reventa directa',
     `Litros vendidos: ${liters}`, `Precio por litro antes de IVA: $${luxPurchase.net.toFixed(3)}`,
     `Pago: ${method} · ${luxReviewedSale.forma_pago}`,
     `Subtotal: ${money(subtotal)}`, `IVA: ${money(tax)}`, `Total: ${money(total)}`,
@@ -112,7 +127,8 @@ async function stampLuxWholesaleSale(button) {
     });
     resetLuxWholesaleSale();
     const invoice = result.factura;
-    luxField('luxWholesaleMessage').textContent = `Factura ${invoice.serie}-${invoice.folio} timbrada. UUID ${invoice.uuid_sat}.`;
+    const delivery = result.email?.ok ? 'Correo enviado.' : 'Revisa el estado del correo en Facturas.';
+    luxField('luxWholesaleMessage').textContent = `Factura ${invoice.serie}-${invoice.folio} timbrada. UUID ${invoice.uuid_sat}. ${delivery}`;
   } catch (error) {
     status.textContent = `${error.message} Revisa Facturas antes de volver a intentar.`;
     luxReviewedSale = null;
