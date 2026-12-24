@@ -37,6 +37,10 @@ async function saveLuxCommercializer(button) {
       method: 'PUT',
       body: JSON.stringify(payload),
     });
+    if (luxPurchase?.profile === activePerfilId && luxPurchase) {
+      luxPurchase.permit = payload.permiso_lux;
+      updateLuxPurchaseQuote();
+    }
     status.textContent = 'Datos guardados para las próximas facturas de Gas Lux.';
   } catch (error) {
     status.textContent = error.message;
@@ -83,7 +87,6 @@ function updateLuxPurchaseQuote() {
     ['Kilos declarados', purchase.kilos ? number(purchase.kilos) : 'No detectados'],
     ['Factura de compra', purchase.folio],
     ['Permiso del proveedor', purchase.permiso_proveedor],
-    ['UUID de compra', purchase.uuid, true],
   ]);
   renderLuxQuote('luxSellDetails', [
     ['Total estimado de la factura con IVA', sale ? money(sale.total) : '—'],
@@ -91,6 +94,7 @@ function updateLuxPurchaseQuote() {
     ['Aumento sobre costo', sale ? `${markup}%` : 'Revisa el porcentaje'],
     ['Cliente', customer.value ? customer.selectedOptions[0].text : 'Por seleccionar', true],
     ['Litros a facturar', number(liters)],
+    ['Permiso de Gas Lux', luxPurchase.permit || 'Consulta Datos del comercializador'],
     ['Subtotal', sale ? money(sale.subtotal) : '—'],
     ['IVA', sale ? money(sale.tax) : '—'],
   ]);
@@ -227,6 +231,7 @@ async function applyLuxWholesalePrice(){
   const message = document.getElementById('luxWholesaleMessage');
   try {
     if (activePerfil()?.rfc !== 'GLU760309457') return;
+    const profile = activePerfilId;
     const file = document.getElementById('luxWholesaleXml').files[0];
     if (!file || file.size > 2_000_000) throw new Error('Selecciona un PDF o XML de hasta 2 MB.');
     message.textContent = 'Leyendo factura de compra…';
@@ -243,9 +248,12 @@ async function applyLuxWholesalePrice(){
     }
     const net = Number((cost * (1 + markup / 100)).toFixed(6));
     if (!Number.isFinite(net) || net <= 0) throw new Error('El precio calculado debe ser mayor a cero.');
-    await loadLuxWholesaleOptions();
-    if (activePerfil()?.rfc !== 'GLU760309457' || luxField('luxWholesaleXml').files[0] !== file) return;
-    luxPurchase = {document: purchase, liters: Number(purchase.litros), cost, profile: activePerfilId};
+    const [, commercializer] = await Promise.all([
+      loadLuxWholesaleOptions(),
+      api(luxCommercializerPath).catch(() => null),
+    ]);
+    if (activePerfilId !== profile || luxField('luxWholesaleXml').files[0] !== file) return;
+    luxPurchase = {document: purchase, liters: Number(purchase.litros), cost, profile, permit: commercializer?.permiso_lux};
     luxField('luxSaleLiters').textContent = luxPurchase.liters.toLocaleString('es-MX', {maximumFractionDigits: 4});
     message.textContent = '';
     updateLuxPurchaseQuote();
