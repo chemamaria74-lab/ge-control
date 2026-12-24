@@ -2408,9 +2408,27 @@ def _gas_lp_factura_folio_label(factura: dict) -> str:
     return label or str(factura.get("record_uuid") or factura.get("id") or "")
 
 
+def _gas_lp_factura_es_mayoreo(factura: dict) -> bool:
+    md = factura.get("metadata") or {}
+    return (
+        factura.get("created_from") == "wholesale_direct"
+        or md.get("created_from") == "wholesale_direct"
+        or md.get("mayoreo_confirmado") is True
+    )
+
+
 def _gas_lp_factura_observaciones(factura: dict) -> str:
     md = factura.get("metadata") if isinstance(factura.get("metadata"), dict) else {}
-    return str(md.get("comentarios") or md.get("observaciones") or "").strip()
+    notes = str(md.get("comentarios") or md.get("observaciones") or "").strip()
+    permit = str(md.get("mayoreo_permiso_confirmado") or "").strip()
+    if (
+        md.get("mayoreo_confirmado") is True
+        and str(factura.get("rfc_emisor") or "").upper() == "GLU760309457"
+        and re.fullmatch(r"(?:H|LP)/[0-9]+/COM/[0-9]{4}", permit)
+        and "Permiso de comercialización Gas Lux:" not in notes
+    ):
+        return "\n".join(filter(None, (notes, f"Permiso de comercialización Gas Lux: {permit}")))
+    return notes
 
 
 def _gas_lp_factura_razon_social(factura: dict) -> str:

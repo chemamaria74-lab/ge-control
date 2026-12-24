@@ -784,6 +784,7 @@ async def _gas_lp_internal_crear_factura_impl(payload: GasLpInternalFacturaPaylo
                 xml_timbrado,
                 logo_data_url=settings.get("PdfLogoDataUrl", ""),
                 observaciones=_gas_lp_factura_observaciones(factura_row),
+                mayoreo=wholesale_direct,
             )
             for email_to in recipients:
                 email_result = send_gas_lp_invoice_email(

@@ -833,13 +833,14 @@ async def gas_lp_internal_factura_pdf(factura_id: int, token: str, perfil_id: in
         )
     else:
         pac_pdf_url = str(row.get("pdf_url") or "").strip()
-        if pac_pdf_url:
+        if pac_pdf_url and not _gas_lp_factura_es_mayoreo(row):
             return RedirectResponse(pac_pdf_url, status_code=302)
         info = fiscal_pdf_info(xml_content, "factura_gas_lp")
         pdf_bytes = generar_pdf_gas_lp_desde_xml(
             xml_content,
             logo_data_url=settings.get("PdfLogoDataUrl", ""),
             observaciones=_gas_lp_factura_observaciones(row),
+            mayoreo=_gas_lp_factura_es_mayoreo(row),
         )
     return Response(
         content=pdf_bytes,
@@ -912,6 +913,7 @@ async def gas_lp_internal_factura_send_email(factura_id: int, payload: GasLpSend
                 xml_content,
                 logo_data_url=settings.get("PdfLogoDataUrl", ""),
                 observaciones=_gas_lp_factura_observaciones(row),
+                mayoreo=_gas_lp_factura_es_mayoreo(row),
             )
     except Exception as exc:
         raise _safe_internal_error("gas_lp_factura_send_email_pdf", exc)
