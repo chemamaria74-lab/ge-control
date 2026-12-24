@@ -383,6 +383,36 @@ class LuxWholesaleSale(BaseModel):
     permiso_lux: str = Field(pattern=LUX_COMMERCIALIZATION_PERMIT_PATTERN)
 
 
+@router.get("/internal-auth/gas-lp/conciliacion/mayoreo/facturas")
+async def gas_lp_mayoreo_facturas(token: str, periodo: str, perfil_id: int | None = None):
+    ctx = _gas_lp_conciliacion_context(token, perfil_id=perfil_id)
+    user = ctx["user"]
+    profile = _gas_lp_profile(user, require_module_marker=True)
+    if str(profile.get("rfc") or "").strip().upper() != "GLU760309457":
+        raise HTTPException(403, "Mayoreo está habilitado para Gas Lux.")
+    bounds = _gas_lp_realized_month_range(periodo) if re.fullmatch(r"[0-9]{4}-[0-9]{2}", periodo) else None
+    if not bounds:
+        raise HTTPException(422, "Selecciona un mes válido.")
+    query = (
+        get_supabase_admin().table("gas_lp_facturas")
+        .select("id,record_uuid,uuid_sat,fecha_timbrado,cliente_nombre,rfc_receptor,volumen_litros,total,metodo_pago,forma_pago,status,metadata")
+        .eq("tenant_id", user["tenant_id"]).eq("perfil_id", user["perfil_id"])
+        .or_("created_from.eq.wholesale_direct,metadata->>created_from.eq.wholesale_direct")
+        .gte("fecha_timbrado", bounds[0]).lt("fecha_timbrado", bounds[1])
+        .order("fecha_timbrado", desc=True).order("id", desc=True)
+    )
+    invoices = []
+    page_size = 500
+    while True:
+        rows = query.range(len(invoices), len(invoices) + page_size - 1).execute().data or []
+        for row in rows:
+            row["folio"] = _gas_lp_factura_folio_label(row)
+            row.pop("metadata", None)
+        invoices.extend(rows)
+        if len(rows) < page_size:
+            return {"facturas": invoices}
+
+
 @router.post("/internal-auth/gas-lp/conciliacion/mayoreo/refacturar")
 async def gas_lp_mayoreo_refacturar(payload: LuxWholesaleSale, token: str, perfil_id: int | None = None):
     from .timbrado import _gas_lp_internal_crear_factura_impl
