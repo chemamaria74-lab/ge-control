@@ -128,7 +128,20 @@ textarea{min-height:74px;resize:vertical}.company-select{min-width:310px}.month-
 .lux-sale { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 18px; }
 .lux-sale h3 { margin-bottom: 12px; }
 .lux-verification { max-width: min(92vw, 600px); }
-#luxSaleSummary { white-space: pre-line; line-height: 1.55; margin: 12px 0 16px; }
+#luxSaleSummary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 14px 0 18px;
+}
+#luxSaleSummary dt { color: var(--muted); font-size: .9em; }
+#luxSaleSummary dd { margin: 3px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+#luxSaleSummary > :last-child {
+  background: #fdf5f7;
+  border-radius: 8px;
+  padding: 10px 14px;
+}
+#luxSaleSummary > :last-child dd { color: var(--wine); font-size: 1.4em; }
 .lux-permit { padding: 18px; margin-bottom: 22px; }
 .lux-permit label { max-width: 390px; }
 #luxPermitHelp { margin: 8px 0 0; font-size: 13px; }
