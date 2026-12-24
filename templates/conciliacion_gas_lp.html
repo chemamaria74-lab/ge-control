@@ -7,7 +7,7 @@
   <link rel="icon" href="/static/img/favicon.svg">
   <link rel="stylesheet" href="/static/css/ge-brand.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <link rel="stylesheet" href="/static/css/gas_lp/conciliacion.css?v=mayoreo-permiso-y-diseno-20261223">
+  <link rel="stylesheet" href="/static/css/gas_lp/conciliacion.css?v=mayoreo-revision-20261223">
   <link rel="stylesheet" href="/static/css/company_switch_overlay.css?v=20260902">
 </head>
 <body>
@@ -42,23 +42,30 @@
         <button type="button" class="btn ghost" onclick="clearLuxWholesaleUpload()"><i class="fa-solid fa-eraser"></i> Borrar carga</button>
       </div>
       <p id="luxWholesaleMessage" role="status"></p>
+      <div id="luxIssuedInvoice" class="toolbar hidden">
+        <button type="button" class="btn ghost" onclick="openLuxIssuedInvoice(false)">Ver facturas</button>
+        <button type="button" class="btn ghost" id="luxIssuedComplement" onclick="openLuxIssuedInvoice(true)">Buscar complemento de pago</button>
+      </div>
       <dl id="luxPurchaseDetails" class="lux-purchase-details hidden"></dl>
       <div id="luxWholesaleSale" class="lux-sale hidden">
         <h3>Refacturar</h3>
         <div class="lux-fields">
           <label style="flex:1 1 250px;min-width:0">Cliente de Mayoreo <select id="luxSaleClient"></select></label>
-          <label>Litros detectados <input id="luxSaleLiters" type="number" readonly></label>
-          <label>Método de pago <select id="luxSaleMethod"><option value="PUE">PUE</option><option value="PPD">PPD</option></select></label>
+          <div class="lux-liters"><label for="luxSaleLiters">Litros detectados</label><output id="luxSaleLiters"></output></div>
+          <label>Método de pago <select id="luxSaleMethod"><option value="">Selecciona método</option><option value="PUE">PUE</option><option value="PPD">PPD</option></select></label>
           <label>Forma de pago <select id="luxSaleForm"><option value="03">Transferencia</option><option value="01">Efectivo</option><option value="02">Cheque</option><option value="04">Crédito</option><option value="28">Débito</option></select></label>
         </div>
-        <div class="lux-actions"><button type="button" class="btn" onclick="reviewLuxWholesaleSale()">Refacturar</button></div>
+        <div class="lux-actions">
+          <p id="luxSaleReviewStatus" class="muted" role="status"></p>
+          <button type="button" class="btn" onclick="reviewLuxWholesaleSale(this)">Refacturar</button>
+        </div>
       </div>
       <dialog id="luxSaleVerification" class="panel lux-verification">
         <h3>Verificación de GE Control</h3>
         <div id="luxSaleSummary"></div>
         <div class="toolbar">
           <button type="button" class="btn ghost" onclick="this.closest('dialog').close()">Volver</button>
-          <button type="button" class="btn" onclick="stampLuxWholesaleSale(this)">Confirmar y timbrar</button>
+          <button type="button" class="btn" id="luxConfirmStamp" onclick="stampLuxWholesaleSale(this)">Confirmar y timbrar</button>
         </div>
         <p id="luxSaleStampStatus" role="status"></p>
       </dialog>
@@ -107,10 +114,11 @@
         </div>
         <p class="muted small">Si el RFC ya existe, se actualizarán los datos fiscales y de correo del registro compartido de Gas Lux.</p>
         <button type="submit" class="btn"><i class="fa-solid fa-floppy-disk"></i> Guardar cliente</button>
+        <button type="button" class="btn ghost" id="luxCancelClientEdit" onclick="resetLuxClientEdit()" hidden>Cancelar edición</button>
         <p id="luxCatalogStatus" role="status"></p>
       </form>
       <div class="table-wrap"><table>
-        <thead><tr><th>Cliente</th><th>RFC</th><th>CP</th><th>Régimen</th><th>Uso CFDI</th><th>Correo principal</th></tr></thead>
+        <thead><tr><th>Cliente</th><th>RFC</th><th>CP</th><th>Régimen</th><th>Uso CFDI</th><th>Correo principal</th><th>Acciones</th></tr></thead>
         <tbody id="luxCatalogRows"></tbody>
       </table></div>
     </div>
@@ -126,9 +134,9 @@
   <script src="/static/js/company_switch_overlay.js?v=20260902"></script>
   <script src="/static/js/session_timeout.js?v=inactivity-fix-20260901"></script>
   <script src="/static/js/gas_lp/conciliacion/00_state.js?v=conciliacion-fix-20260731"></script>
-  <script src="/static/js/gas_lp/conciliacion/10_utils.js?v=mayoreo-permiso-y-diseno-20261223"></script>
-  <script src="/static/js/gas_lp/conciliacion/20_data_filters.js?v=mayoreo-conservar-pestana-20261223"></script>
-  <script src="/static/js/gas_lp/conciliacion/65_mayoreo.js?v=mayoreo-permiso-y-diseno-20261223"></script>
+  <script src="/static/js/gas_lp/conciliacion/10_utils.js?v=mayoreo-metodo-confirmado-20261223"></script>
+  <script src="/static/js/gas_lp/conciliacion/20_data_filters.js?v=mayoreo-control-20261223"></script>
+  <script src="/static/js/gas_lp/conciliacion/65_mayoreo.js?v=mayoreo-metodo-confirmado-20261223"></script>
   <script src="/static/js/gas_lp/conciliacion/30_facturas_render.js?v=conciliacion-fix-20260731"></script>
   <script src="/static/js/gas_lp/conciliacion/40_complementos_credito.js?v=search-independent-20260717"></script>
   <script src="/static/js/gas_lp/conciliacion/45_descuentos.js?v=discount-dashboard-20260717"></script>
