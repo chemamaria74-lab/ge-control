@@ -318,17 +318,19 @@ function openLuxSaleVerification(purchase, customer, permit) {
     precio_con_iva: grossPrice, metodo_pago: method, forma_pago: method === 'PPD' ? '99' : luxField('luxSaleForm').value,
     total_preview: total, permiso_lux: permit,
   };
-  luxField('luxSaleSummary').textContent = [
-    'Emisor: Gas Lux', `Cliente: ${customer.selectedOptions[0].text}`,
-    'Operación: reventa directa',
-    `Permiso de Gas Lux: ${permit}`,
-    `Litros vendidos: ${liters.toLocaleString('es-MX')}`,
-    `Kilos declarados en la compra: ${purchase.document.kilos?.toLocaleString('es-MX') || 'No detectados'}`,
-    `Costo de compra antes de IVA: $${purchase.cost.toFixed(5)} / L`,
-    `Precio de venta antes de IVA: $${purchase.net.toFixed(6)} / L`,
-    `Pago: ${method} · ${luxReviewedSale.forma_pago}`,
-    `Subtotal: ${money(subtotal)}`, `IVA: ${money(tax)}`, `Total: ${money(total)}`,
-  ].join('\n');
+  const paymentLabel = method === 'PPD'
+    ? 'Pago diferido (PPD) · Por definir'
+    : `Pago en una sola exhibición (PUE) · ${luxField('luxSaleForm').selectedOptions[0].text}`;
+  renderLuxQuote('luxSaleSummary', [
+    ['Cliente', customer.selectedOptions[0].text, true],
+    ['Pago', paymentLabel, true],
+    ['Litros a facturar', liters.toLocaleString('es-MX')],
+    ['Precio de venta por litro sin IVA', `$${purchase.net.toFixed(6)} / L`],
+    ['Permiso de Gas Lux', permit, true],
+    ['Subtotal', money(subtotal)],
+    ['IVA', money(tax)],
+    ['Total con IVA', money(total), true],
+  ]);
   luxField('luxConfirmStamp').textContent = `Confirmar y timbrar ${method}`;
   luxField('luxSaleStampStatus').textContent = '';
   luxField('luxSaleVerification').showModal();
@@ -338,7 +340,7 @@ async function stampLuxWholesaleSale(button) {
   if (luxStamping || !luxReviewedSale || !luxPurchase || activePerfilId !== luxPurchase.profile) return;
   luxStamping = button.disabled = true;
   const status = luxField('luxSaleStampStatus');
-  status.textContent = 'Timbrando…';
+  status.textContent = 'Estamos timbrando tu factura. Espera un momento…';
   try {
     const result = await api('/api/internal-auth/gas-lp/conciliacion/mayoreo/refacturar', {
       method: 'POST', body: JSON.stringify(luxReviewedSale)
@@ -346,10 +348,10 @@ async function stampLuxWholesaleSale(button) {
     resetLuxWholesaleSale();
     luxField('luxWholesaleXml').value = '';
     const invoice = result.factura;
-    const delivery = result.email?.ok ? 'Correo enviado.' : 'Revisa el estado del correo en Facturas.';
+    const delivery = result.email?.ok ? 'Se envió por correo.' : 'Puedes consultar el estado del envío en Facturas de Mayoreo.';
     luxField('luxIssuedInvoice').classList.remove('hidden');
     luxField('luxIssuedComplement').classList.toggle('hidden', invoice.metodo_pago !== 'PPD');
-    luxField('luxWholesaleMessage').textContent = `Factura ${invoice.serie || 'F'}-${invoice.folio || invoice.record_uuid} timbrada como ${invoice.metodo_pago} · ${invoice.forma_pago}. UUID ${invoice.uuid_sat}. ${delivery}`;
+    luxField('luxWholesaleMessage').textContent = `Factura ${invoice.serie || 'F'}-${invoice.folio || invoice.record_uuid} timbrada correctamente (${invoice.metodo_pago}). ${delivery}`;
   } catch (error) {
     status.textContent = `${error.message} Revisa Facturas antes de volver a intentar.`;
     luxReviewedSale = null;
