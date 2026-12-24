@@ -10,7 +10,7 @@ async def gas_lp_internal_crear_factura(payload: GasLpInternalFacturaPayload, to
         raise _safe_internal_error("gas_lp_internal_crear_factura", exc)
 
 
-async def _gas_lp_internal_crear_factura_impl(payload: GasLpInternalFacturaPayload, token: str, *, authorized_context=None, wholesale_direct=False):
+async def _gas_lp_internal_crear_factura_impl(payload: GasLpInternalFacturaPayload, token: str, *, authorized_context=None, wholesale_direct=False, wholesale_purchase_uuid=None):
     ctx = authorized_context if authorized_context is not None else _gas_lp_internal_context(token, write=True)
     user = ctx["user"]
     profile = _gas_lp_profile(user)
@@ -214,6 +214,7 @@ async def _gas_lp_internal_crear_factura_impl(payload: GasLpInternalFacturaPaylo
             "anio": payload.informacion_global_anio,
         }
     concepto_cfdi = "LITRO DE GAS LP" if (is_transfer or (hyp_mode == "disabled" and not payload.hyp_experimental_diagnostics)) else payload.concepto
+    created_from = "wholesale_direct" if wholesale_direct else ("assistant_transfer" if is_transfer else "assistant_sale")
     metodo_pago = "PUE" if is_transfer else payload.metodo_pago
     forma_pago = (payload.forma_pago or "01") if is_transfer else payload.forma_pago
     transfer_email_source = payload.transfer_email if payload.transfer_email_provided else (payload.transfer_email or _transfer_email_from_settings(settings))
@@ -396,6 +397,18 @@ async def _gas_lp_internal_crear_factura_impl(payload: GasLpInternalFacturaPaylo
             transfer_symbolic_applied,
             sw_config.get("xml_issue_url") or "",
         )
+    if wholesale_direct:
+        xml_root = ET.fromstring(xml)
+        if (xml_root.get("MetodoPago"), xml_root.get("FormaPago")) != (metodo_pago, forma_pago):
+            raise HTTPException(409, "El XML de Mayoreo difiere del método o forma de pago confirmados.")
+        if not wholesale_purchase_uuid:
+            raise HTTPException(422, "Se requiere el UUID de la compra.")
+        reserved = sb.table("gas_lp_mayoreo_timbrados").upsert(
+            {"perfil_id": user["perfil_id"], "compra_uuid": wholesale_purchase_uuid},
+            on_conflict="perfil_id,compra_uuid", ignore_duplicates=True,
+        ).execute().data
+        if not reserved:
+            raise HTTPException(409, "Ya existe un intento de timbrado para esta compra. Revisa Facturas antes de volver a emitir.")
     try:
         resultado = timbrar_cfdi(xml)
     except Exception as exc:
@@ -557,6 +570,28 @@ async def _gas_lp_internal_crear_factura_impl(payload: GasLpInternalFacturaPaylo
                 "pac_response": resultado.get("pac_response") or {},
             })
         raise HTTPException(400, f"PAC rechazó la factura: {pac_error}")
+    if wholesale_direct:
+        stamped_xml = resultado.get("xml_timbrado")
+        try:
+            stamped_root = ET.fromstring(stamped_xml) if stamped_xml else None
+        except (TypeError, ValueError, ET.ParseError):
+            stamped_root = None
+        if (
+            stamped_root is None
+            or not resultado.get("uuid")
+            or (stamped_root.get("MetodoPago"), stamped_root.get("FormaPago")) != (metodo_pago, forma_pago)
+        ):
+            logger.error(
+                "[GasLP Mayoreo] respuesta PAC requiere revisión compra=%s folio=%s uuid=%s",
+                wholesale_purchase_uuid, folio_factura, resultado.get("uuid") or "",
+            )
+            raise HTTPException(502, {
+                "message": (
+                    f"Revisa el resultado del timbrado del folio {serie_factura}-{folio_factura} con soporte. "
+                    "La compra queda bloqueada para evitar duplicados."
+                ),
+                "uuid_sat": resultado.get("uuid") or "",
+            })
     now = _now_iso()
     row = {
         **_gas_lp_invoice_scope(user, profile),
@@ -600,7 +635,7 @@ async def _gas_lp_internal_crear_factura_impl(payload: GasLpInternalFacturaPaylo
         "clave_prod_serv": clave_prod_serv,
         "unidad": payload.unidad,
         "no_identificacion": payload.no_identificacion,
-        "created_from": "assistant_transfer" if is_transfer else "assistant_sale",
+        "created_from": created_from,
         "generar_carta_porte": payload.generar_carta_porte,
         "tipo_comprobante": "I",
         "distancia_km": 1,
@@ -663,7 +698,9 @@ async def _gas_lp_internal_crear_factura_impl(payload: GasLpInternalFacturaPaylo
             "destino_nombre": destino.get("nombre") or "",
             "transfer_physical_control": transfer_physical_control,
             "transfer_email": transfer_recipient_text,
-            "created_from": "wholesale_direct" if wholesale_direct else ("assistant_transfer" if is_transfer else "assistant_sale"),
+            "created_from": created_from,
+            **({"compra_uuid": wholesale_purchase_uuid, "created_by_area": "conciliacion"}
+               if wholesale_direct else {}),
             "observaciones": payload.comentarios,
             "generar_carta_porte": payload.generar_carta_porte,
             "vehiculo_id": payload.vehiculo_id,

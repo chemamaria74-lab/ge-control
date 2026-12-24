@@ -3099,6 +3099,8 @@ def _gas_lp_factura_realizado_por(row: dict) -> str:
         or md.get("asistente_nombre")
         or md.get("usuario_nombre")
     )
+    if md.get("created_from") == "wholesale_direct":
+        return f"{str(name).strip()} · Supervisión" if name else "Supervisión · Mayoreo"
     if str(name or "").strip():
         return str(name).strip()
     if str(md.get("created_by_area") or "").lower() == "conciliacion" or str(md.get("portal") or "").lower() == "conciliacion_gas_lp":

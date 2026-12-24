@@ -231,8 +231,10 @@ def _lux_pemex_purchase_pdf(content: bytes) -> dict:
     permit = re.search(r"PERMISO DE COMERCIALIZACI[ÓO]N\s*:?\s*([A-Z0-9/]+)", text)
     uuid = re.search(r"\b[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}\b", text)
     folio = re.search(r"FOLIO\s+FL\s+(\d+)", text)
+    total = re.search(r"\([^()]*\bPESOS\s+\d{2}\s*/\s*100\s+M\.?N\.?\s*\)\s*\$?\s*([\d,]+\.\d{2})\b", text)
     return {
         "litros": liters, "costo": cost, "proveedor": "Petróleos Mexicanos",
+        "total_compra": total[1].replace(",", "") if total else None,
         "rfc_proveedor": "PME380607P35",
         "rfc_receptor": "GLU760309457",
         "kilos": float(weight[1].replace(",", "")) * 1000 if weight else None,
@@ -283,10 +285,11 @@ class LuxCommercializerSettings(BaseModel):
 
 @router.get("/internal-auth/gas-lp/conciliacion/mayoreo/comercializador")
 async def gas_lp_mayoreo_comercializador(token: str, perfil_id: int | None = None):
-    from routes.settings import _supabase_load
-
     user = _lux_wholesale_write_context(token, perfil_id)["user"]
-    data = _supabase_load(user["owner_user_id"], user["perfil_id"]) or {}
+    rows = (get_supabase_admin().table("zc_settings").select("data")
+            .eq("user_id", user["owner_user_id"]).eq("perfil_id", user["perfil_id"])
+            .limit(1).execute().data or [])
+    data = (rows[0].get("data") or {}) if rows else {}
     printed = data.get("mayoreo_datos_impresos")
     printed = printed if isinstance(printed, dict) else {}
     return {
@@ -320,7 +323,10 @@ async def gas_lp_mayoreo_guardar_comercializador(payload: LuxCommercializerSetti
 @router.get("/internal-auth/gas-lp/conciliacion/mayoreo/opciones")
 async def gas_lp_mayoreo_opciones(token: str, perfil_id: int | None = None):
     user = _lux_wholesale_write_context(token, perfil_id)["user"]
-    clients = _lux_wholesale_clients(user, "id,nombre,rfc,cp,regimen_fiscal,uso_cfdi,email_facturacion").contains("metadata", {"cliente_mayoreo": True}).order("nombre").execute().data or []
+    clients = _lux_wholesale_clients(user, "id,nombre,rfc,cp,regimen_fiscal,uso_cfdi,email_facturacion,metadata").contains("metadata", {"cliente_mayoreo": True}).order("nombre").execute().data or []
+    for client in clients:
+        metadata = client.pop("metadata", None) or {}
+        client["email_adicional"] = metadata.get("email_adicional_1") or next(iter(metadata.get("invoice_email_additional") or []), "")
     return {"clientes": clients}
 
 
@@ -367,6 +373,7 @@ async def gas_lp_mayoreo_agregar_cliente(payload: GasLpInternalClientePayload, t
 
 
 class LuxWholesaleSale(BaseModel):
+    compra_uuid: str = Field(pattern=r"^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
     cliente_id: int = Field(gt=0)
     litros: float = Field(gt=0, allow_inf_nan=False)
     precio_con_iva: float = Field(gt=0, allow_inf_nan=False)
@@ -411,7 +418,10 @@ async def gas_lp_mayoreo_refacturar(payload: LuxWholesaleSale, token: str, perfi
         comentarios="\n".join(printed_lines),
         enviar_correo=True,
     )
-    return await _gas_lp_internal_crear_factura_impl(sale, token, authorized_context=ctx, wholesale_direct=True)
+    return await _gas_lp_internal_crear_factura_impl(
+        sale, token, authorized_context=ctx, wholesale_direct=True,
+        wholesale_purchase_uuid=payload.compra_uuid.lower(),
+    )
 
 
 @router.get("/internal-auth/gas-lp/conciliacion/facilities")
