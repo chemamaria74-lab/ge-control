@@ -593,6 +593,10 @@ def _detect_xml_document(content: bytes) -> dict[str, Any]:
         "fecha_factura": (root.get("Fecha") or "")[:10],
         "tipo_cfdi_sugerido": root.get("TipoDeComprobante", ""),
     }
+    if detected["emisor_rfc"].upper() == "GLU760309457" and clave_sat == "15111510":
+        total = _to_float(root.get("Total"))
+        detected.update(total=total, importe_carga=total, valor_mercancia=total,
+                        precio_unitario=_to_float(first_concept.get("ValorUnitario")))
     warnings = []
     if not detected["uuid"]:
         warnings.append("El XML no incluye TimbreFiscalDigital/UUID.")
@@ -859,16 +863,31 @@ def _pdf_pemex_fl_fields(text: str) -> dict[str, Any]:
 
 
 def _detect_lux_transport_pdf(text: str) -> dict[str, Any]:
-    if "DATOS PARA TRANSPORTE · GAS LUX" not in text:
-        return {}
     rfc_pattern = r"([A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3})\b"
+    uuid_pattern = r"([0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12})\b"
     supplier = _regex_first(r"RFC PROVEEDOR:\s*" + rfc_pattern, text)
     customer = _regex_first(r"RFC CLIENTE:\s*" + rfc_pattern, text)
     liters = _to_float(_regex_first(r"LITROS DE GAS LP:\s*(\d+(?:\.\d+)?)", text))
-    uuid = _regex_first(r"UUID DE LA VENTA:\s*([0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12})\b", text)
+    uuid = _regex_first(r"UUID DE LA VENTA:\s*" + uuid_pattern, text)
+    name = _regex_first(r"CLIENTE DE LA VENTA:[^\S\n]*([^\n]+)", text)
+    price = _regex_first(r"PRECIO POR LITRO:\s*(\d+(?:\.\d+)?)", text)
+    if not supplier:
+        supplier = _regex_first(r"DATOS DEL EMISOR\s+NOMBRE\s+GAS LUX\s+RFC\s+" + rfc_pattern, text)
+        receiver = re.search(r"DATOS DEL RECEPTOR\s+NOMBRE\s+(.+?)\s+RFC\s+" + rfc_pattern, text, re.S)
+        concept = re.search(
+            r"(?m)^[ \t]*([\d,]+(?:\.\d+)?)\s+LITRO\s+15111510\s+LITRO DE GAS LP\s+\$\s*([\d,]+\.\d+)", text,
+        )
+        if receiver and concept:
+            name = " ".join(receiver[1].split())
+            customer = receiver[2]
+            liters = _to_float(concept[1])
+            price = concept[2]
+        uuid = _regex_first(r"\bUUID:\s*" + uuid_pattern, text)
     if supplier != "GLU760309457" or not customer or not liters or not uuid:
         return {}
-    name = _regex_first(r"CLIENTE DE LA VENTA:[^\S\n]*([^\n]+)", text)
+    folio = _regex_first(r"\bFOLIO\s+([A-Z]{1,6}-\d+)\b", text)
+    fecha = _regex_first(r"FECHA\s+EMISI[ÓO]N\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})", text)
+    total = _to_float(_regex_first(r"(?m)^\s*TOTAL[ \t]*\n[ \t]*\$\s*([\d,]+\.\d{2})\b", text))
     return {
         "emisor_nombre": "GAS LUX",
         "proveedor_nombre": "GAS LUX",
@@ -880,12 +899,16 @@ def _detect_lux_transport_pdf(text: str) -> dict[str, Any]:
         "cliente_nombre": name,
         "destino_sugerido": name,
         "uuid": uuid,
+        **({"serie": folio.split("-")[0], "folio_numero": folio.split("-")[1],
+            "folio": folio, "folio_display": folio} if folio else {}),
+        **({"fecha_factura": fecha} if fecha else {}),
+        **({"total": total, "importe_carga": total, "valor_mercancia": total} if total else {}),
         "producto": "GAS LP",
         "clave_sat": "15111510",
         "unidad": "LTR",
         "cantidad_litros": liters,
         "litros": liters,
-        "precio_unitario": _to_float(_regex_first(r"PRECIO POR LITRO:\s*(\d+(?:\.\d+)?)", text)),
+        "precio_unitario": _to_float(price),
     }
 
 
@@ -1008,7 +1031,7 @@ def _detect_pdf_document(content: bytes) -> dict[str, Any]:
     # En estos comprobantes la coma separa millares (21,300), no decimales.
     kilos_normalizados = kilos.replace(",", "") if re.fullmatch(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?", kilos or "") else kilos
     peso_detectado_explicito = bool(_to_float(kilos_normalizados))
-    permiso = permiso or _regex_first(r"PERMISO\s+DE\s+COMERCIALIZACI[ÓO]N:\s*([A-Z]/\d+/[A-Z]+/\d{4})", upper)
+    permiso = permiso or _regex_first(r"PERMISO(?:\s+DE\s+COMERCIALIZACI[ÓO]N(?:\s+GAS\s+LUX)?|\s+GAS\s+LUX):\s*((?:H|LP)/\d+/COM/\d{4})", upper)
     permiso = permiso or _regex_first(r"([A-Z]/\d+/[A-Z]+/\d{4})", upper)
     mgc_operational = _pdf_mgc_operational_fields(text)
     pg = _regex_first(r"\bPG\s*:\s*(\d+)", upper)

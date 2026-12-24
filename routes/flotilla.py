@@ -30,7 +30,7 @@ from services.gas_lp_inventory_control import build_station_ledger, station_capa
 from services.gas_lp_initial_inventory import resolve_initial_inventory
 from routes.internal_users_mod.core import (
     GAS_LP_FACTURAS_LIST_SELECT, GAS_LP_LIST_LIMIT_MAX,
-    _gas_lp_admin_facilities, _gas_lp_cfdi_timezone,
+    _gas_lp_admin_facilities, _gas_lp_cfdi_timezone, _gas_lp_conciliacion_profile_allowed,
     _gas_lp_company_facturas_rows,
     _gas_lp_inventory_movements,
 )
@@ -271,11 +271,12 @@ def inventory_companies(
     if ctx.get("identity_type") != "official":
         raise HTTPException(403, "La empresa está asignada a tu cuenta.")
     rows = (
-        get_supabase_admin().table("perfiles_empresa").select("id,nombre,rfc")
+        get_supabase_admin().table("perfiles_empresa").select("id,nombre,rfc,descripcion")
         .eq("tenant_id", ctx["tenant_id"]).eq("activo", True)
         .order("nombre").execute().data or []
     )
-    return {"items": rows}
+    return {"items": [{key: row[key] for key in ("id", "nombre", "rfc")}
+                      for row in rows if _gas_lp_conciliacion_profile_allowed(row)]}
 
 
 @router.get("/flotilla/inventory")
@@ -307,6 +308,8 @@ def manager_inventory(
     if not profile_rows:
         raise HTTPException(403, "La empresa asignada no está activa.")
     profile = profile_rows[0]
+    if ctx.get("identity_type") == "official" and not _gas_lp_conciliacion_profile_allowed(profile):
+        raise HTTPException(403, "Selecciona una empresa registrada en Gas LP.")
     user = {
         "id": profile.get("user_id"), "owner_user_id": profile.get("user_id"),
         "perfil_id": profile.get("id"), "tenant_id": profile.get("tenant_id"),
