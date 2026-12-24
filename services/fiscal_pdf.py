@@ -140,6 +140,7 @@ def generar_pdf_cfdi_desde_xml(
     logo_data_url: str = "",
     observaciones: str = "",
     template: str = "ingreso",
+    mayoreo: bool = False,
     pdf_theme: dict[str, Any] | None = None,
     preview: bool = False,
 ) -> bytes:
@@ -257,11 +258,13 @@ def generar_pdf_cfdi_desde_xml(
     observaciones_pdf = str(observaciones or _text_content(_first(root, "Observaciones")) or "").strip()
     commercial_details = ""
     if (
-        template == "gas_lp"
+        mayoreo and template == "gas_lp"
         and _attr(_first(root, "Emisor"), "Rfc").upper() == "GLU760309457"
-        and observaciones_pdf.startswith("Permiso de comercialización Gas Lux: ")
     ):
-        commercial_details, observaciones_pdf = observaciones_pdf, ""
+        before, heading, details = ("\n" + observaciones_pdf).partition("\nPermiso de comercialización Gas Lux: ")
+        if heading:
+            commercial_details = "Permiso de comercialización Gas Lux: " + details.strip()
+            observaciones_pdf = before.strip()
     transfer_details = ""
     if template == "ingreso" and observaciones:
         notes, heading, details = ("\n" + observaciones_pdf).rpartition("\nDatos para transferencia\n")
@@ -330,9 +333,10 @@ def generar_pdf_ingreso_carta_porte_desde_xml(
     return output.getvalue()
 
 
-def generar_pdf_gas_lp_desde_xml(xml_content: str | bytes, *, logo_data_url: str = "", observaciones: str = "") -> bytes:
+def generar_pdf_gas_lp_desde_xml(xml_content: str | bytes, *, logo_data_url: str = "", observaciones: str = "", mayoreo: bool = False) -> bytes:
     return generar_pdf_cfdi_desde_xml(
         xml_content,
+        mayoreo=mayoreo,
         title="Factura Gas LP / Hidrocarburos",
         logo_data_url=logo_data_url,
         observaciones=observaciones,
