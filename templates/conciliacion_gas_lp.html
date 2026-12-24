@@ -7,7 +7,7 @@
   <link rel="icon" href="/static/img/favicon.svg">
   <link rel="stylesheet" href="/static/css/ge-brand.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <link rel="stylesheet" href="/static/css/gas_lp/conciliacion.css?v=mayoreo-revision-20261223">
+  <link rel="stylesheet" href="/static/css/gas_lp/conciliacion.css?v=comparativo-mayoreo-20261224">
   <link rel="stylesheet" href="/static/css/company_switch_overlay.css?v=20260902">
 </head>
 <body>
@@ -46,7 +46,16 @@
         <button type="button" class="btn ghost" onclick="openLuxIssuedInvoice(false)">Ver facturas</button>
         <button type="button" class="btn ghost" id="luxIssuedComplement" onclick="openLuxIssuedInvoice(true)">Buscar complemento de pago</button>
       </div>
-      <dl id="luxPurchaseDetails" class="lux-purchase-details hidden"></dl>
+      <div id="luxPurchaseDetails" class="lux-quote hidden">
+        <section class="lux-quote-card lux-quote-buy" aria-labelledby="luxBuyTitle">
+          <h3 id="luxBuyTitle">Compra · Pemex a Gas Lux</h3>
+          <dl id="luxBuyDetails"></dl>
+        </section>
+        <section class="lux-quote-card lux-quote-sell" aria-labelledby="luxSellTitle">
+          <h3 id="luxSellTitle">Venta · Gas Lux a cliente</h3>
+          <dl id="luxSellDetails"></dl>
+        </section>
+      </div>
       <div id="luxWholesaleSale" class="lux-sale hidden">
         <h3>Refacturar</h3>
         <div class="lux-fields">
@@ -69,6 +78,23 @@
         </div>
         <p id="luxSaleStampStatus" role="status"></p>
       </dialog>
+    </div>
+  </section>
+  <section class="section" data-section="mayoreo-facturas">
+    <div class="panel lux-panel">
+      <div class="section-head compact-head"><h2>Facturas de Mayoreo</h2></div>
+      <form id="luxInvoiceSearchForm" class="lux-fields">
+        <label>Mes de timbrado <input type="month" id="luxInvoiceMonth" required></label>
+        <label>Buscar factura <input type="search" id="luxInvoiceSearch" placeholder="Cliente, RFC, folio o UUID"></label>
+        <button class="btn ghost" type="submit"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Cargar mes</button>
+      </form>
+      <p id="luxInvoiceStatus" class="muted" role="status"></p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Fecha</th><th>Cliente</th><th>Folio</th><th>UUID</th><th>Litros</th><th>Total</th><th>Pago</th><th>Estado</th><th>Documentos</th></tr></thead>
+          <tbody id="luxInvoiceRows"></tbody>
+        </table>
+      </div>
     </div>
   </section>
   <section class="section" data-section="mayoreo-comercializador">
@@ -136,7 +162,7 @@
   <script src="/static/js/gas_lp/conciliacion/00_state.js?v=conciliacion-fix-20260731"></script>
   <script src="/static/js/gas_lp/conciliacion/10_utils.js?v=mayoreo-metodo-confirmado-20261223"></script>
   <script src="/static/js/gas_lp/conciliacion/20_data_filters.js?v=mayoreo-control-20261223"></script>
-  <script src="/static/js/gas_lp/conciliacion/65_mayoreo.js?v=mayoreo-metodo-confirmado-20261223"></script>
+  <script src="/static/js/gas_lp/conciliacion/65_mayoreo.js?v=comparativo-mayoreo-20261224"></script>
   <script src="/static/js/gas_lp/conciliacion/30_facturas_render.js?v=conciliacion-fix-20260731"></script>
   <script src="/static/js/gas_lp/conciliacion/40_complementos_credito.js?v=search-independent-20260717"></script>
   <script src="/static/js/gas_lp/conciliacion/45_descuentos.js?v=discount-dashboard-20260717"></script>
