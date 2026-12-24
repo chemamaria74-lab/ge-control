@@ -246,24 +246,6 @@ def generar_pdf_cfdi_desde_xml(
 
     story.append(_section("Conceptos", Paragraph, styles))
     story.append(_conceptos_table(conceptos, Table, TableStyle, Paragraph, styles, colors, wine, cream, line))
-    lux_product = conceptos[0] if len(conceptos) == 1 else None
-    if (
-        template == "gas_lp"
-        and _attr(_first(root, "Emisor"), "Rfc").upper() == "GLU760309457"
-        and _attr(lux_product, "ClaveProdServ") == "15111510"
-        and _attr(lux_product, "ClaveUnidad") == "LTR"
-        and _attr(timbre, "UUID", "")
-    ):
-        story.append(_section("Datos para transporte · Gas Lux", Paragraph, styles))
-        transport_lines = [
-            f"RFC proveedor: {_attr(_first(root, 'Emisor'), 'Rfc')}",
-            f"RFC cliente: {_attr(_first(root, 'Receptor'), 'Rfc')}",
-            f"Cliente de la venta: {_attr(_first(root, 'Receptor'), 'Nombre')}",
-            f"Litros de Gas LP: {_attr(lux_product, 'Cantidad')}",
-            f"Precio por litro: {_attr(lux_product, 'ValorUnitario')}",
-            f"UUID de la venta: {_attr(timbre, 'UUID')}",
-        ]
-        story.append(_observaciones_block("\n".join(transport_lines), Table, TableStyle, Paragraph, styles, colors, line))
     hidro_nodes = _all(root, "HidroYPetro")
     if hidro_nodes:
         story.append(_section("Complemento Hidrocarburos y Petrolíferos", Paragraph, styles))
@@ -291,8 +273,12 @@ def generar_pdf_cfdi_desde_xml(
         story.append(_observaciones_block(observaciones_pdf, Table, TableStyle, Paragraph, styles, colors, line))
     story.append(_totals_block(root, traslados, retenciones, Table, TableStyle, Paragraph, styles, colors, cream, line, transfer_details=transfer_details))
     if commercial_details:
+        permit, _, optional_details = commercial_details.partition("\n")
         story.append(_section("Datos del comercializador", Paragraph, styles))
-        story.append(_observaciones_block(commercial_details, Table, TableStyle, Paragraph, styles, colors, line))
+        story.append(_observaciones_block(permit.replace("Permiso de comercialización Gas Lux: ", "Permiso Gas Lux: ", 1),
+                                         Table, TableStyle, Paragraph, styles, colors, line))
+        if optional_details:
+            story.append(_observaciones_block(optional_details, Table, TableStyle, Paragraph, styles, colors, line))
     story.append(Spacer(1, 4))
     if not preview:
         story.append(_seals_block(root, timbre, qr, Table, TableStyle, Paragraph, styles, colors, wine, cream, line))
