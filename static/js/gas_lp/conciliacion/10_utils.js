@@ -19,7 +19,7 @@ const CONCILIACION_WORKSPACE_BY_TAB={dashboard:'resumen',facturas:'facturacion',
 const CONCILIACION_DEFAULT_TAB={resumen:'dashboard',facturacion:'publico',control:'credito'};
 const CONCILIACION_LAST_TAB={...CONCILIACION_DEFAULT_TAB};
 function switchWorkspace(workspace){switchTab(CONCILIACION_LAST_TAB[workspace]||CONCILIACION_DEFAULT_TAB[workspace]||'dashboard')}
-function switchTab(t){const workspace=CONCILIACION_WORKSPACE_BY_TAB[t]||'resumen';CONCILIACION_LAST_TAB[workspace]=t;document.querySelectorAll('.workspace-tab').forEach(b=>b.classList.toggle('active',b.dataset.workspace===workspace));document.querySelectorAll('.workspace-subtabs').forEach(n=>n.classList.toggle('hidden',n.dataset.subtabs!==workspace));document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));document.querySelectorAll('.section').forEach(s=>s.classList.toggle('active',s.dataset.section===t));if(t==='clientes'&&typeof loadConciliacionClientes==='function')loadConciliacionClientes()}
+function switchTab(t){const workspace=CONCILIACION_WORKSPACE_BY_TAB[t]||'resumen';CONCILIACION_LAST_TAB[workspace]=t;document.querySelectorAll('.workspace-tab').forEach(b=>b.classList.toggle('active',b.dataset.workspace===workspace));document.querySelectorAll('.workspace-subtabs').forEach(n=>n.classList.toggle('hidden',n.dataset.subtabs!==workspace));document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));document.querySelectorAll('.section').forEach(s=>s.classList.toggle('active',s.dataset.section===t));if(t==='clientes'&&typeof loadConciliacionClientes==='function')loadConciliacionClientes();if(t==='mayoreo-comercializador')loadLuxCommercializer();if(t==='mayoreo-clientes')refreshLuxWholesaleCatalog()}
 function setMsg(id,msg,ok=true){const el=document.getElementById(id);if(!el)return;el.textContent=msg;el.className='status '+(ok?'ok':'err')}
 function setMsgHtml(id,html,ok=true){const el=document.getElementById(id);if(!el)return;el.innerHTML=html;el.className='status '+(ok?'ok':'warn')}
 const invoiceRound=(value,decimals=2)=>Number((Number(value||0)).toFixed(decimals));
@@ -94,6 +94,7 @@ function creditBadgeHtml(info){return `<span class="credit-badge ${esc(info.badg
 
 function apiErrorMessage({detail, message}) {
   if (typeof detail === 'string' && detail) return detail;
+  if (typeof detail?.message === 'string' && detail.message) return detail.message;
   if (Array.isArray(detail) && detail.length) {
     return 'Revisa los campos indicados: ' + detail.map(issue =>
       String(issue?.loc?.at(-1) || 'datos').replaceAll('_', ' ')

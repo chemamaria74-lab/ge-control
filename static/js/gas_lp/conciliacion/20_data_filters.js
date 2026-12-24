@@ -29,7 +29,31 @@ function concSessionCacheSet(key,data){try{localStorage.setItem(concSessionCache
 function concLastMonthKey(){return `ge_gaslp_conc_cache:${activePerfilId||0}:last-month`}
 function concRememberLastMonth(value){if(!/^\d{4}-\d{2}$/.test(String(value||'')))return;try{localStorage.setItem(concLastMonthKey(),JSON.stringify({t:Date.now(),month:value}))}catch(_e){}}
 async function restoreLastConciliacionMonth(){try{const item=JSON.parse(localStorage.getItem(concLastMonthKey())||'null');if(!item||Date.now()-Number(item.t||0)>CONC_SESSION_CACHE_TTL||!/^\d{4}-\d{2}$/.test(String(item.month||'')))return false;const cacheKey='loadAll:'+item.month;if(!concSessionCacheGet(cacheKey))return false;MONTH_OVERRIDE=item.month;periodoFiltro.value=item.month;try{await loadAll({force:false,cacheOnly:true})}finally{MONTH_OVERRIDE='';syncSelectedMonth(item.month)}return true}catch(_e){MONTH_OVERRIDE='';return false}}
-async function loadAll(opts={}){periodoFiltro.value=month();expMes.value=periodoFiltro.value;const mes=month();const cacheKey='loadAll:'+mes;let payload=!opts.force?concSessionCacheGet(cacheKey):null;if(!payload&&opts.cacheOnly)return false;if(!payload){const [summaryResult,compsResult]=await Promise.allSettled([api('/api/internal-auth/gas-lp/conciliacion/summary?periodo='+encodeURIComponent(mes)),api('/api/internal-auth/gas-lp/complementos-pago?mes='+encodeURIComponent(mes))]);payload={summaryResult,compsResult};if(summaryResult.status==='fulfilled')concSessionCacheSet(cacheKey,payload)}const {summaryResult,compsResult}=payload;if(summaryResult.status==='rejected')throw summaryResult.reason;concRememberLastMonth(mes);const d=summaryResult.value;companyLabel.textContent=(d.company?.name||'Empresa')+' · RFC '+(d.company?.rfc||'-')+' · '+mes;topRfcLabel.textContent='RFC '+(d.company?.rfc||'-');kFacturas.textContent=d.kpis?.facturas||0;kTotal.textContent=money(d.kpis?.total_facturado);kCredito.textContent=money(d.kpis?.credito_estimado);kCompPend.textContent=d.kpis?.complementos_pendientes||0;if(window.kDescuentos)kDescuentos.textContent=money(d.kpis?.descuentos_periodo);if(window.kCreditoEstado)kCreditoEstado.textContent=`${Number(d.kpis?.facturas_vencidas||0)} / ${Number(d.kpis?.facturas_vigentes||0)}`;FACTURAS=d.facturas||[];PPD_PENDIENTES=d.ppd_pendientes||[];CLIENTES=d.clientes||[];const diag=d.ppd_diagnostics||{};setMsg('compMsg',[`${PPD_PENDIENTES.length} PPD pendiente${PPD_PENDIENTES.length===1?'':'s'}`,diag.complementada?`${diag.complementada} ya complementada${diag.complementada===1?'':'s'}`:'',diag.cancelada?`${diag.cancelada} cancelada${diag.cancelada===1?'':'s'}`:''].filter(Boolean).join(' · '));if(compsResult.status==='fulfilled'){COMPLEMENTOS=compsResult.value.complementos||[];setMsg('compEmitidosMsg','')}else{console.warn('[Conciliacion complementos] no fue posible cargar historial',compsResult.reason);COMPLEMENTOS=[];setMsg('compEmitidosMsg',compsResult.reason?.message||'No fue posible cargar complementos emitidos.',false)}renderAll();return true}
+async function loadAll(opts={}) {
+  periodoFiltro.value = month();
+  expMes.value = periodoFiltro.value;
+  const mes = month(), profile = activePerfilId, cacheKey = 'loadAll:' + mes;
+  const cached = opts.force ? null : concSessionCacheGet(cacheKey);
+  if (!cached && opts.cacheOnly) return false;
+  const loadResult = url => api(url).then(
+    value => ({status: 'fulfilled', value}),
+    reason => ({status: 'rejected', reason}),
+  );
+  const complements = cached ? cached.compsResult
+    : loadResult('/api/internal-auth/gas-lp/complementos-pago?mes=' + encodeURIComponent(mes));
+  const summaryResult = cached ? cached.summaryResult
+    : await loadResult('/api/internal-auth/gas-lp/conciliacion/summary?periodo=' + encodeURIComponent(mes));
+  if (profile !== activePerfilId || mes !== month()) return false;
+  if (summaryResult.status === 'rejected') throw summaryResult.reason;
+  concRememberLastMonth(mes);const d=summaryResult.value;companyLabel.textContent=(d.company?.name||'Empresa')+' · RFC '+(d.company?.rfc||'-')+' · '+mes;topRfcLabel.textContent='RFC '+(d.company?.rfc||'-');kFacturas.textContent=d.kpis?.facturas||0;kTotal.textContent=money(d.kpis?.total_facturado);kCredito.textContent=money(d.kpis?.credito_estimado);kCompPend.textContent=d.kpis?.complementos_pendientes||0;if(window.kDescuentos)kDescuentos.textContent=money(d.kpis?.descuentos_periodo);if(window.kCreditoEstado)kCreditoEstado.textContent=`${Number(d.kpis?.facturas_vencidas||0)} / ${Number(d.kpis?.facturas_vigentes||0)}`;FACTURAS=d.facturas||[];PPD_PENDIENTES=d.ppd_pendientes||[];CLIENTES=d.clientes||[];const diag=d.ppd_diagnostics||{};setMsg('compMsg',[`${PPD_PENDIENTES.length} PPD pendiente${PPD_PENDIENTES.length===1?'':'s'}`,diag.complementada?`${diag.complementada} ya complementada${diag.complementada===1?'':'s'}`:'',diag.cancelada?`${diag.cancelada} cancelada${diag.cancelada===1?'':'s'}`:''].filter(Boolean).join(' · '));
+  if (!cached) {
+    COMPLEMENTOS = [];
+    renderAll();
+  }
+  const compsResult = await complements;
+  if (profile !== activePerfilId || mes !== month()) return false;
+  if (!cached) concSessionCacheSet(cacheKey, {summaryResult, compsResult});
+  if(compsResult.status==='fulfilled'){COMPLEMENTOS=compsResult.value.complementos||[];setMsg('compEmitidosMsg','')}else{console.warn('[Conciliacion complementos] no fue posible cargar historial',compsResult.reason);COMPLEMENTOS=[];setMsg('compEmitidosMsg',compsResult.reason?.message||'No fue posible cargar complementos emitidos.',false)}renderAll();return true}
 async function buscarDashboard(){DASHBOARD_SEARCHED=true;await loadAll({force:true});if(window.dashboardPrompt){dashboardPrompt.textContent=`Dashboard actualizado para ${periodoFiltro.value}.`;dashboardPrompt.classList.remove('hidden')}}
 async function buscarComplementos(){COMPLEMENTOS_SEARCHED=true;await loadAll({force:true});switchTab('complementos')}
 async function buscarCredito(){CREDITO_SEARCHED=true;await loadAll({force:true});switchTab('credito')}
