@@ -1,3 +1,4 @@
+CONCILIACION_WORKSPACE_BY_TAB['mayoreo-facturas'] = 'mayoreo';
 CONCILIACION_WORKSPACE_BY_TAB.mayoreo = 'mayoreo';
 CONCILIACION_WORKSPACE_BY_TAB['mayoreo-clientes'] = 'mayoreo';
 CONCILIACION_WORKSPACE_BY_TAB['mayoreo-comercializador'] = 'mayoreo';
@@ -49,7 +50,8 @@ function resetLuxWholesaleSale() {
   luxField('luxSaleReviewStatus').textContent = '';
   luxField('luxWholesaleSale').classList.add('hidden');
   luxField('luxPurchaseDetails').classList.add('hidden');
-  luxField('luxPurchaseDetails').replaceChildren();
+  luxField('luxBuyDetails').replaceChildren();
+  luxField('luxSellDetails').replaceChildren();
   luxField('luxSaleVerification').close();
 }
 
@@ -69,22 +71,37 @@ function updateLuxPurchaseQuote() {
   const {document: purchase, liters, cost} = luxPurchase;
   const net = Number((cost * (1 + markup / 100)).toFixed(6));
   luxPurchase.net = Number.isFinite(net) && markup >= 0 && net > 0 ? net : null;
-  const details = luxField('luxPurchaseDetails');
-  const number = value => Number(value).toLocaleString('es-MX', {maximumFractionDigits: 3});
-  const rows = [
+  const number = value => Number(value).toLocaleString('es-MX', {maximumFractionDigits: 4});
+  const customer = luxField('luxSaleClient');
+  const sale = luxPurchase.net ? luxSaleTotals(liters, net) : null;
+  renderLuxQuote('luxBuyDetails', [
+    ['Total de la factura con IVA', Number(purchase.total_compra) > 0 ? money(purchase.total_compra) : 'No detectado'],
+    ['Costo por litro sin IVA', `$${cost} / L`],
     ['Proveedor', purchase.proveedor || 'Petróleos Mexicanos'],
     ['RFC proveedor', purchase.rfc_proveedor || 'PME380607P35'],
-    ['Receptor de la compra', 'Gas Lux · GLU760309457'],
-    ['UUID de compra', purchase.uuid], ['Factura de compra', purchase.folio],
-    ['Litros', number(liters)], ['Kilos declarados', purchase.kilos ? number(purchase.kilos) : 'No detectados'],
+    ['Litros comprados', number(liters)],
+    ['Kilos declarados', purchase.kilos ? number(purchase.kilos) : 'No detectados'],
+    ['Factura de compra', purchase.folio],
     ['Permiso del proveedor', purchase.permiso_proveedor],
-    ['Costo Pemex por litro sin IVA', `$${cost.toFixed(5)} / L`],
-    ['Aumento sobre costo', luxPurchase.net ? `${markup}% · $${(net - cost).toFixed(5)} / L` : 'Revisa el porcentaje'],
-    ['Precio Gas Lux por litro sin IVA', luxPurchase.net ? `$${net.toFixed(6)} / L` : '—'],
-    ['Total factura Pemex con IVA', Number(purchase.total_compra) > 0 ? money(purchase.total_compra) : 'No detectado'],
-  ];
-  details.replaceChildren(...rows.map(([label, value]) => {
+    ['UUID de compra', purchase.uuid, true],
+  ]);
+  renderLuxQuote('luxSellDetails', [
+    ['Total estimado de la factura con IVA', sale ? money(sale.total) : '—'],
+    ['Precio por litro sin IVA', sale ? `$${net.toFixed(6)} / L` : '—'],
+    ['Aumento sobre costo', sale ? `${markup}%` : 'Revisa el porcentaje'],
+    ['Cliente', customer.value ? customer.selectedOptions[0].text : 'Por seleccionar', true],
+    ['Litros a facturar', number(liters)],
+    ['Subtotal', sale ? money(sale.subtotal) : '—'],
+    ['IVA', sale ? money(sale.tax) : '—'],
+  ]);
+  luxField('luxPurchaseDetails').classList.remove('hidden');
+  luxField('luxWholesaleSale').classList.toggle('hidden', !luxPurchase.net);
+}
+
+function renderLuxQuote(id, rows) {
+  luxField(id).replaceChildren(...rows.map(([label, value, wide]) => {
     const item = document.createElement('div');
+    if (wide) item.classList.add('lux-quote-wide');
     const title = document.createElement('dt');
     const data = document.createElement('dd');
     title.textContent = label;
@@ -92,8 +109,14 @@ function updateLuxPurchaseQuote() {
     item.append(title, data);
     return item;
   }));
-  details.classList.remove('hidden');
-  luxField('luxWholesaleSale').classList.toggle('hidden', !luxPurchase.net);
+}
+
+function luxSaleTotals(liters, net) {
+  const grossPrice = invoiceRound(net * 1.16, 6);
+  const gross = invoiceRound(invoiceRound(liters, 4) * grossPrice, 2);
+  const subtotal = invoiceRound(gross / 1.16, 2);
+  const tax = invoiceRound(subtotal * 0.16, 2);
+  return {grossPrice, subtotal, tax, total: invoiceRound(subtotal + tax, 2)};
 }
 
 async function loadLuxWholesaleOptions() {
@@ -281,11 +304,7 @@ function openLuxSaleVerification(purchase, customer, permit) {
   const liters = purchase.liters;
   const method = luxField('luxSaleMethod').value;
   if (!method) throw new Error('Selecciona PUE o PPD antes de abrir la revisión.');
-  const grossPrice = invoiceRound(purchase.net * 1.16, 6);
-  const gross = invoiceRound(invoiceRound(liters, 4) * grossPrice, 2);
-  const subtotal = invoiceRound(gross / 1.16, 2);
-  const tax = invoiceRound(subtotal * 0.16, 2);
-  const total = invoiceRound(subtotal + tax, 2);
+  const {grossPrice, subtotal, tax, total} = luxSaleTotals(liters, purchase.net);
   luxReviewedSale = {
     compra_uuid: purchase.document.uuid, cliente_id: Number(customer.value), litros: liters,
     precio_con_iva: grossPrice, metodo_pago: method, forma_pago: method === 'PPD' ? '99' : luxField('luxSaleForm').value,
@@ -335,14 +354,87 @@ for (const id of ['luxWholesaleXml', 'empresaSelect']) {
   luxField(id).addEventListener('change', resetLuxWholesaleSale);
 }
 luxField('luxWholesaleMarkup').addEventListener('input', updateLuxPurchaseQuote);
+luxField('luxSaleClient').addEventListener('change', updateLuxPurchaseQuote);
 
 async function openLuxIssuedInvoice(complement) {
-  switchTab(complement ? 'complementos' : 'facturas');
+  if (!complement) return openLuxInvoices(true);
+  switchTab('complementos');
   try {
-    if (complement) await buscarComplementos();
-    else await loadAll({force: true});
+    await buscarComplementos();
   } catch (error) {
     switchTab('mayoreo');
     luxField('luxWholesaleMessage').textContent = error.message;
   }
 }
+
+let luxInvoices = [];
+let luxInvoicesRequest = 0;
+
+async function openLuxInvoices(currentMonth = false) {
+  switchTab('mayoreo-facturas');
+  const monthField = luxField('luxInvoiceMonth');
+  if (currentMonth || !monthField.value) monthField.value = today().slice(0, 7);
+  if (currentMonth) luxField('luxInvoiceSearch').value = '';
+  await loadLuxInvoices();
+}
+
+async function loadLuxInvoices() {
+  const request = ++luxInvoicesRequest;
+  const profile = activePerfilId;
+  const period = luxField('luxInvoiceMonth').value;
+  const status = luxField('luxInvoiceStatus');
+  luxInvoices = [];
+  luxField('luxInvoiceRows').replaceChildren();
+  status.textContent = 'Cargando facturas de Mayoreo…';
+  try {
+    const data = await api('/api/internal-auth/gas-lp/conciliacion/mayoreo/facturas?periodo=' + encodeURIComponent(period));
+    if (request !== luxInvoicesRequest || profile !== activePerfilId) return;
+    luxInvoices = data.facturas;
+    renderLuxInvoices();
+  } catch (error) {
+    if (request === luxInvoicesRequest && profile === activePerfilId) status.textContent = error.message;
+  }
+}
+
+function renderLuxInvoices() {
+  const search = luxField('luxInvoiceSearch').value.trim().toLocaleLowerCase('es-MX');
+  const rows = luxInvoices.filter(invoice =>
+    [invoice.cliente_nombre, invoice.rfc_receptor, invoice.folio, invoice.record_uuid, invoice.uuid_sat]
+      .some(value => String(value || '').toLocaleLowerCase('es-MX').includes(search))
+  );
+  luxField('luxInvoiceStatus').textContent = rows.length
+    ? `${rows.length} ${rows.length === 1 ? 'factura' : 'facturas'}`
+    : 'No hay facturas de Mayoreo que coincidan.';
+  const body = luxField('luxInvoiceRows');
+  body.replaceChildren();
+  for (const invoice of rows) {
+    const row = body.insertRow();
+    const values = [
+      dateDMY(invoice.fecha_timbrado), [invoice.cliente_nombre, invoice.rfc_receptor].filter(Boolean).join(' · '),
+      invoice.folio, invoice.uuid_sat,
+      Number(invoice.volumen_litros || 0).toLocaleString('es-MX', {maximumFractionDigits: 4}),
+      money(invoice.total), [invoice.metodo_pago, invoice.forma_pago].filter(Boolean).join(' · '), invoice.status,
+    ];
+    for (const value of values) row.insertCell().textContent = value || '—';
+    const documents = row.insertCell();
+    for (const type of ['pdf', 'xml']) {
+      const link = document.createElement('a');
+      link.className = 'btn ghost sm';
+      link.textContent = type.toUpperCase();
+      link.target = '_blank';
+      link.rel = 'noopener';
+      const params = new URLSearchParams({token, perfil_id: activePerfilId});
+      link.href = `/api/internal-auth/gas-lp/facturas/${encodeURIComponent(invoice.id)}/${type}?${params}`;
+      documents.append(link);
+    }
+  }
+}
+
+luxField('luxInvoiceSearchForm').addEventListener('submit', event => {
+  event.preventDefault();
+  loadLuxInvoices();
+});
+luxField('luxInvoiceSearch').addEventListener('input', renderLuxInvoices);
+luxField('luxInvoiceMonth').addEventListener('change', () => {
+  if (luxField('luxInvoiceMonth').value) loadLuxInvoices();
+});
