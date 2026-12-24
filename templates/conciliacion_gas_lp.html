@@ -7,7 +7,7 @@
   <link rel="icon" href="/static/img/favicon.svg">
   <link rel="stylesheet" href="/static/css/ge-brand.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <link rel="stylesheet" href="/static/css/gas_lp/conciliacion.css?v=comparativo-mayoreo-20261224">
+  <link rel="stylesheet" href="/static/css/gas_lp/conciliacion.css?v=mensajes-mayoreo-20261224">
   <link rel="stylesheet" href="/static/css/company_switch_overlay.css?v=20260902">
 </head>
 <body>
@@ -70,10 +70,10 @@
         </div>
       </div>
       <dialog id="luxSaleVerification" class="panel lux-verification">
-        <h3>Verificación de GE Control</h3>
-        <div id="luxSaleSummary"></div>
+        <h3>Revisa tu factura antes de timbrar</h3>
+        <dl id="luxSaleSummary"></dl>
         <div class="toolbar">
-          <button type="button" class="btn ghost" onclick="this.closest('dialog').close()">Volver</button>
+          <button type="button" class="btn ghost" onclick="this.closest('dialog').close()">Volver a editar</button>
           <button type="button" class="btn" id="luxConfirmStamp" onclick="stampLuxWholesaleSale(this)">Confirmar y timbrar</button>
         </div>
         <p id="luxSaleStampStatus" role="status"></p>
@@ -162,7 +162,7 @@
   <script src="/static/js/gas_lp/conciliacion/00_state.js?v=conciliacion-fix-20260731"></script>
   <script src="/static/js/gas_lp/conciliacion/10_utils.js?v=mayoreo-metodo-confirmado-20261223"></script>
   <script src="/static/js/gas_lp/conciliacion/20_data_filters.js?v=mayoreo-control-20261223"></script>
-  <script src="/static/js/gas_lp/conciliacion/65_mayoreo.js?v=permiso-mayoreo-20261224"></script>
+  <script src="/static/js/gas_lp/conciliacion/65_mayoreo.js?v=mensajes-mayoreo-20261224"></script>
   <script src="/static/js/gas_lp/conciliacion/30_facturas_render.js?v=conciliacion-fix-20260731"></script>
   <script src="/static/js/gas_lp/conciliacion/40_complementos_credito.js?v=search-independent-20260717"></script>
   <script src="/static/js/gas_lp/conciliacion/45_descuentos.js?v=discount-dashboard-20260717"></script>
