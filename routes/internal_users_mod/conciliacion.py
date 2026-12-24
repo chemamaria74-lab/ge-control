@@ -397,7 +397,7 @@ async def gas_lp_mayoreo_facturas(token: str, periodo: str, perfil_id: int | Non
         get_supabase_admin().table("gas_lp_facturas")
         .select("id,record_uuid,uuid_sat,fecha_timbrado,cliente_nombre,rfc_receptor,volumen_litros,total,metodo_pago,forma_pago,status,metadata")
         .eq("tenant_id", user["tenant_id"]).eq("perfil_id", user["perfil_id"])
-        .or_("created_from.eq.wholesale_direct,metadata->>created_from.eq.wholesale_direct")
+        .or_("created_from.eq.wholesale_direct,metadata->>created_from.eq.wholesale_direct,metadata->>mayoreo_confirmado.eq.true")
         .gte("fecha_timbrado", bounds[0]).lt("fecha_timbrado", bounds[1])
         .order("fecha_timbrado", desc=True).order("id", desc=True)
     )
