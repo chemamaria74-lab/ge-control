@@ -117,3 +117,14 @@ textarea{min-height:74px;resize:vertical}.company-select{min-width:310px}.month-
 .lux-actions p { margin: 0 auto 0 0; }
 .lux-panel [role="status"]:empty { margin: 0; }
 .lux-actions [role="status"]:empty { display: none; }
+.lux-liters { flex: 1 1 145px; }
+.lux-liters output {
+  display: block;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fbfaf8;
+  font-size: 15px;
+}
