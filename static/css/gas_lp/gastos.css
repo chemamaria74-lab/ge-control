@@ -136,3 +136,22 @@ th,td{font-size:14px;padding:10px 11px}th{font-size:11px}
 .batch-invoice-fields.multiple-suppliers td[data-field]::before{content:attr(data-field);display:block;font-size:10px;font-weight:800;color:var(--muted);margin-bottom:4px}
 .batch-invoice-fields.multiple-suppliers input{min-width:0;padding:8px}
 @media(max-width:480px){.batch-invoice-fields.multiple-suppliers tr{grid-template-columns:1fr 1fr}.batch-invoice-fields.multiple-suppliers td:last-child{justify-self:end}}
+
+#directMsg.status.success {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #a7d9b6;
+  border-radius: 8px;
+  background: #edf9f0;
+  color: #17643a;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+#directMsg.status.success::before {
+  content: "✓" / "";
+  flex-shrink: 0;
+}
