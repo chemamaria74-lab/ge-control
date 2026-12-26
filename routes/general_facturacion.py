@@ -14,7 +14,7 @@ from fastapi import APIRouter, File, Form, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
-from services.general_cfdi import GeneralCfdiRequest, build_general_cfdi
+from services.general_cfdi import GeneralCfdiRequest, build_general_cfdi, select_issuer_regime
 from services.general_bank_reconciliation import extract_bank_statement
 from services.general_cfdi_preview import general_cfdi_preview_xml
 from services.general_document_names import general_invoice_filename
@@ -85,6 +85,7 @@ class FiscalConfig(BaseModel):
     codigo_postal: str = Field(pattern=r"^\d{5}$")
     lugar_expedicion: Optional[str] = Field(default=None, pattern=r"^\d{5}$")
     regimen_fiscal: str = Field(pattern=r"^\d{3}$")
+    regimen_fiscal_secundario: Optional[str] = Field(default=None, pattern=r"^\d{3}$")
     serie: str = Field(default="", max_length=25)
     email_envio: Optional[EmailStr] = None
     logo_data_url: str = Field(default="", max_length=500_000)
@@ -630,6 +631,16 @@ async def put_fiscal_config(payload: FiscalConfig, authorization: str = Header(d
     scope = _scope_required(authorization, x_perfil_id)
     existing = _sb_list(CONFIG, scope, active_only=True, order="updated_at", desc=True)
     values = payload.model_dump(mode="json", exclude_none=True)
+    if "regimen_fiscal_secundario" in payload.model_fields_set:
+        values["regimen_fiscal_secundario"] = payload.regimen_fiscal_secundario
+    secondary = values.get("regimen_fiscal_secundario", (existing[0] if existing else {}).get("regimen_fiscal_secundario"))
+    if secondary == payload.regimen_fiscal:
+        raise HTTPException(422, "El segundo régimen debe ser distinto del principal.")
+    if existing and {payload.regimen_fiscal, secondary} != {existing[0].get("regimen_fiscal"), existing[0].get("regimen_fiscal_secundario")}:
+        schedules = _sb_list(PROGRAMACIONES, scope, active_only=False, order="created_at", desc=True)
+        if any(row.get("regimen_emisor") and row.get("status") != "cancelada"
+               and row["regimen_emisor"] not in {payload.regimen_fiscal, secondary} for row in schedules):
+            raise HTTPException(409, "Cambia primero el régimen de las programaciones que todavía lo usan.")
     for field in ("banco", "titular_cuenta", "clabe"):
         if field not in payload.model_fields_set:
             values.pop(field, None)
@@ -684,7 +695,7 @@ async def update_general_client(cliente_id: int, payload: GeneralCliente, author
             schedule_values = {"email_destino": str(payload.email or "")}
             if schedule.get("producto_id"):
                 cfdi, email_destino = _schedule_cfdi_from_catalogs(
-                    scope, cliente_id, int(schedule["producto_id"])
+                    scope, cliente_id, int(schedule["producto_id"]), schedule.get("regimen_emisor")
                 )
                 schedule_values.update({
                     "cliente_id": cliente_id,
@@ -734,7 +745,7 @@ async def update_general_product(producto_id: int, payload: GeneralProducto, aut
         if not cliente_id:
             continue
         cfdi, email_destino = _schedule_cfdi_from_catalogs(
-            scope, int(cliente_id), producto_id
+            scope, int(cliente_id), producto_id, schedule.get("regimen_emisor")
         )
         if _profile_update(PROGRAMACIONES, int(schedule["id"]), scope, {
             "payload_json": cfdi,
@@ -816,6 +827,8 @@ async def timbrar_factura_general(
         return {"ok": previous.get("status") == "timbrada", "reused": True, "factura": previous}
 
     try:
+        config = (_sb_list(CONFIG, scope, active_only=True, order="updated_at", desc=True) or [{}])[0]
+        select_issuer_regime(config, payload.factura.emisor.regimen_fiscal)
         cfdi = build_general_cfdi(payload.factura)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -1597,6 +1610,7 @@ async def pdf_complemento_pago(complemento_id: int, authorization: str = Header(
 
 
 class ScheduleRequest(BaseModel):
+    regimen_emisor: Optional[str] = Field(default=None, pattern=r"^\d{3}$")
     nombre: str = Field(min_length=1, max_length=120)
     dia_mes: int = Field(ge=1, le=28)
     hora_local: str = Field(default="09:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -1609,7 +1623,7 @@ class ScheduleRequest(BaseModel):
     descripcion_concepto: Optional[str] = Field(default=None, max_length=1000)
 
 
-def _schedule_cfdi_from_catalogs(scope: dict, cliente_id: int, producto_id: int) -> tuple[dict, str]:
+def _schedule_cfdi_from_catalogs(scope: dict, cliente_id: int, producto_id: int, regimen_emisor: Optional[str] = None) -> tuple[dict, str]:
     """Construye la plantilla exclusivamente desde los catálogos de la empresa."""
     config = (_sb_list(CONFIG, scope, active_only=True, order="updated_at", desc=True) or [{}])[0]
     client = _sb_get(CLIENTES, cliente_id, scope)
@@ -1623,8 +1637,12 @@ def _schedule_cfdi_from_catalogs(scope: dict, cliente_id: int, producto_id: int)
         raise HTTPException(422, "El producto seleccionado necesita un precio mayor que cero en el catálogo.")
     payment_method = str(client.get("metodo_pago_default") or "PUE").upper()
     payment_form = "99" if payment_method == "PPD" else (client.get("forma_pago_default") or "99")
+    try:
+        regime = select_issuer_regime(config, regimen_emisor)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     request = GeneralCfdiRequest.model_validate({
-        "emisor": {"rfc": config.get("rfc"), "nombre": config.get("nombre_razon_social"), "codigo_postal": config.get("codigo_postal"), "regimen_fiscal": config.get("regimen_fiscal")},
+        "emisor": {"rfc": config.get("rfc"), "nombre": config.get("nombre_razon_social"), "codigo_postal": config.get("codigo_postal"), "regimen_fiscal": regime},
         "receptor": {"rfc": client.get("rfc"), "nombre": client.get("nombre"), "codigo_postal": client.get("codigo_postal"), "regimen_fiscal": client.get("regimen_fiscal"), "uso_cfdi": client.get("uso_cfdi")},
         "conceptos": [{"clave_prod_serv": product.get("clave_prod_serv"), "cantidad": 1, "clave_unidad": product.get("clave_unidad"), "unidad": product.get("unidad") or None, "descripcion": f"{product.get('descripcion')} — {{mes}} {{año}}", "no_identificacion": product.get("no_identificacion") or None, "cuenta_predial": product.get("cuenta_predial") or None, "valor_unitario": price, "objeto_imp": product.get("objeto_imp") or "02", "iva_tasa": product.get("iva_tasa") or 0, "iva_incluido": bool(product.get("precio_incluye_iva"))}],
         "tipo_comprobante": "I", "moneda": "MXN", "forma_pago": payment_form, "metodo_pago": payment_method, "lugar_expedicion": config.get("lugar_expedicion") or config.get("codigo_postal"), "exportacion": "01", "serie": config.get("serie") or None,
@@ -1635,6 +1653,7 @@ def _schedule_cfdi_from_catalogs(scope: dict, cliente_id: int, producto_id: int)
 
 
 class ScheduleUpdate(BaseModel):
+    regimen_emisor: Optional[str] = Field(default=None, pattern=r"^\d{3}$")
     nombre: str = Field(min_length=1, max_length=120)
     dia_mes: int = Field(ge=1, le=28)
     hora_local: str = Field(default="09:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -1694,7 +1713,7 @@ async def listar_programaciones(authorization: str = Header(default=""), x_perfi
         schedule["correo_cliente"] = client_email
         if schedule.get("cliente_id") and schedule.get("producto_id"):
             cfdi, current_email = _schedule_cfdi_from_catalogs(
-                scope, int(schedule["cliente_id"]), int(schedule["producto_id"])
+                scope, int(schedule["cliente_id"]), int(schedule["producto_id"]), schedule.get("regimen_emisor")
             )
             schedule["payload_json"] = cfdi
             schedule["email_destino"] = current_email
@@ -1761,7 +1780,7 @@ async def crear_programacion(payload: ScheduleRequest, authorization: str = Head
         local_time=payload.hora_local,
     )
     if cliente_id and producto_id:
-        cfdi, email_destino = _schedule_cfdi_from_catalogs(scope, cliente_id, producto_id)
+        cfdi, email_destino = _schedule_cfdi_from_catalogs(scope, cliente_id, producto_id, payload.regimen_emisor)
     elif payload.factura is not None:
         # Compatibilidad temporal con clientes anteriores al catálogo vinculado.
         cfdi = build_general_cfdi(payload.factura)
@@ -1781,6 +1800,7 @@ async def crear_programacion(payload: ScheduleRequest, authorization: str = Head
         "hora_local": payload.hora_local,
         "timezone": payload.timezone,
         "payload_json": cfdi,
+        "regimen_emisor": cfdi["Emisor"]["RegimenFiscal"],
         "email_destino": email_destino,
         "status": "activa",
         "logo_slot": payload.logo_slot,
@@ -1810,16 +1830,19 @@ async def editar_programacion(programacion_id: int, payload: ScheduleUpdate, aut
         exclude_id=programacion_id,
     )
     values = {"nombre": payload.nombre, "dia_mes": payload.dia_mes, "hora_local": payload.hora_local, "timezone": payload.timezone, "email_destino": str(payload.email_destino or ""), "logo_slot": payload.logo_slot}
-    if payload.cliente_id is not None or payload.producto_id is not None:
+    if payload.cliente_id is not None or payload.producto_id is not None or payload.regimen_emisor is not None:
         cliente_id = payload.cliente_id or schedule.get("cliente_id")
         producto_id = payload.producto_id or schedule.get("producto_id")
         if not cliente_id or not producto_id:
             raise HTTPException(422, "Selecciona un cliente y un producto del catálogo.")
-        cfdi, email_destino = _schedule_cfdi_from_catalogs(scope, int(cliente_id), int(producto_id))
+        cfdi, email_destino = _schedule_cfdi_from_catalogs(
+            scope, int(cliente_id), int(producto_id), payload.regimen_emisor or schedule.get("regimen_emisor")
+        )
         values.update({
             "cliente_id": int(cliente_id),
             "producto_id": int(producto_id),
             "payload_json": cfdi,
+            "regimen_emisor": cfdi["Emisor"]["RegimenFiscal"],
             "email_destino": email_destino,
         })
     if payload.descripcion_concepto is not None:
@@ -1887,7 +1910,7 @@ async def vista_previa_programacion_pdf(
     target = datetime(year, month, min(int(schedule.get("dia_mes") or 1), 28), hour, minute, tzinfo=tz)
     if schedule.get("cliente_id") and schedule.get("producto_id"):
         current_cfdi, _email = _schedule_cfdi_from_catalogs(
-            scope, int(schedule["cliente_id"]), int(schedule["producto_id"])
+            scope, int(schedule["cliente_id"]), int(schedule["producto_id"]), schedule.get("regimen_emisor")
         )
         preview_schedule = {**schedule, "payload_json": current_cfdi}
     else:
