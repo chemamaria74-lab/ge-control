@@ -176,6 +176,7 @@ class DirectInvoiceBatchLine(BaseModel):
 
 
 class DirectInvoiceBatchCreate(BaseModel):
+    preview_only: bool = False
     supplier_id: int | None = Field(default=None, gt=0)
     concept_id: int
     invoices: list[DirectInvoiceBatchLine] = Field(min_length=2, max_length=100)
@@ -1740,7 +1741,8 @@ def create_direct_invoice_batch(payload: DirectInvoiceBatchCreate, token: str = 
     rows: list[dict[str, Any]] = []
     alerts_by_invoice: list[dict[str, Any]] = []
     skipped_duplicates: list[dict[str, Any]] = []
-    for line, supplier_id in zip(payload.invoices, supplier_ids):
+    eligible = []
+    for index, (line, supplier_id) in enumerate(zip(payload.invoices, supplier_ids)):
         alerts = _invoice_alerts(
             ctx, supplier_id=supplier_id, invoice_number=line.invoice_number,
             invoice_date=line.invoice_date, total_mxn=line.total_mxn,
@@ -1756,6 +1758,9 @@ def create_direct_invoice_batch(payload: DirectInvoiceBatchCreate, token: str = 
                 "supplier_id": supplier_id, "invoice_number": line.invoice_number.strip(), "alerts": duplicate_alerts, "skipped": True,
             })
             continue
+        if payload.preview_only:
+            eligible.append({"index": index, "invoice_number": line.invoice_number.strip(), "supplier_name": supplier_names[supplier_id]})
+            continue
         rows.append({
             "tenant_id": ctx["tenant_id"], "profile_id": ctx["perfil_id"], "supplier_id": supplier_id,
             "expense_type": "direct", "invoice_number": line.invoice_number.strip(),
@@ -1770,6 +1775,8 @@ def create_direct_invoice_batch(payload: DirectInvoiceBatchCreate, token: str = 
             "observation": "Alerta: " + " ".join(alerts) if alerts else "",
         })
         alerts_by_invoice.append({"supplier_id": supplier_id, "invoice_number": line.invoice_number.strip(), "alerts": alerts, "skipped": False})
+    if payload.preview_only:
+        return {"eligible": eligible, "skipped_duplicates": skipped_duplicates}
     if not rows:
         return {"items": [], "count": 0, "alerts": alerts_by_invoice, "skipped_duplicates": skipped_duplicates}
     # The database resolves the whole batch atomically. Conflicting rows are
@@ -1800,6 +1807,20 @@ def create_direct_invoice_batch(payload: DirectInvoiceBatchCreate, token: str = 
     for item in created:
         _audit(ctx, "invoice", int(item["id"]), "direct_batch_created", after=item)
     return {"items": created, "count": len(created), "alerts": alerts_by_invoice, "skipped_duplicates": skipped_duplicates}
+
+
+@router.post("/gastos/invoices/direct/batch/preview")
+def preview_direct_invoice_batch(
+    payload: DirectInvoiceBatchCreate,
+    token: str = Query(default=""),
+    authorization: str = Header(default=""),
+    x_flotilla_access: str = Header(default="", alias="X-Flotilla-Access"),
+    x_perfil_id: str = Header(default="", alias="X-Perfil-ID"),
+):
+    return create_direct_invoice_batch(
+        payload.model_copy(update={"preview_only": True}),
+        token, authorization, x_flotilla_access, x_perfil_id,
+    )
 
 
 @router.get("/gastos/invoices")
