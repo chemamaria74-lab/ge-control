@@ -265,7 +265,7 @@ def catalog_cfdi_for_execution(sb, schedule: dict, *, now: datetime) -> dict:
     cliente_id, producto_id = schedule.get("cliente_id"), schedule.get("producto_id")
     if not cliente_id or not producto_id:
         return cfdi_for_execution(schedule, now=now)
-    from services.general_cfdi import GeneralCfdiRequest, build_general_cfdi
+    from services.general_cfdi import GeneralCfdiRequest, build_general_cfdi, select_issuer_regime
 
     def current_row(table: str, row_id: int) -> dict:
         rows = (sb.table(table).select("*").eq("id", row_id)
@@ -292,7 +292,7 @@ def catalog_cfdi_for_execution(sb, schedule: dict, *, now: datetime) -> dict:
     payment_method = str(client.get("metodo_pago_default") or "PUE").upper()
     payment_form = "99" if payment_method == "PPD" else (client.get("forma_pago_default") or "99")
     request = GeneralCfdiRequest.model_validate({
-        "emisor": {"rfc": config.get("rfc"), "nombre": config.get("nombre_razon_social"), "codigo_postal": config.get("codigo_postal"), "regimen_fiscal": config.get("regimen_fiscal")},
+        "emisor": {"rfc": config.get("rfc"), "nombre": config.get("nombre_razon_social"), "codigo_postal": config.get("codigo_postal"), "regimen_fiscal": select_issuer_regime(config, schedule.get("regimen_emisor"))},
         "receptor": {"rfc": client.get("rfc"), "nombre": client.get("nombre"), "codigo_postal": client.get("codigo_postal"), "regimen_fiscal": client.get("regimen_fiscal"), "uso_cfdi": client.get("uso_cfdi")},
         "conceptos": [{"clave_prod_serv": product.get("clave_prod_serv"), "cantidad": 1, "clave_unidad": product.get("clave_unidad"), "unidad": product.get("unidad") or None, "descripcion": f"{product.get('descripcion')} — {{mes}} {{año}}", "no_identificacion": product.get("no_identificacion") or None, "cuenta_predial": product.get("cuenta_predial") or None, "valor_unitario": execution_price, "objeto_imp": product.get("objeto_imp") or "02", "iva_tasa": product.get("iva_tasa") or 0, "iva_incluido": bool(product.get("precio_incluye_iva")) if current_price > 0 else False}],
         "tipo_comprobante": "I", "moneda": "MXN", "forma_pago": payment_form, "metodo_pago": payment_method, "lugar_expedicion": config.get("lugar_expedicion") or config.get("codigo_postal"), "exportacion": "01", "serie": config.get("serie") or None,

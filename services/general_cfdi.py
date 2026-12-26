@@ -290,3 +290,11 @@ def build_general_cfdi(payload: GeneralCfdiRequest) -> dict:
                     concept_retenciones.append({"Base": _money(base), "Impuesto": "002", "TipoFactor": "Tasa", "TasaOCuota": _sat_rate(payload.retencion_iva_tasa), "Importe": _money(base * payload.retencion_iva_tasa)})
                 taxes["Retenciones"] = concept_retenciones
     return result
+
+
+def select_issuer_regime(config: dict, selected: str | None = None) -> str:
+    primary = config.get("regimen_fiscal")
+    regime = selected or primary
+    if not regime or regime not in {primary, config.get("regimen_fiscal_secundario")}:
+        raise ValueError("Selecciona un régimen fiscal configurado para el emisor.")
+    return regime
