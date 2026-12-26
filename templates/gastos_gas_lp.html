@@ -5,7 +5,7 @@
   <title>GE CONTROL | Gastos y pagos</title>
   <link rel="icon" href="/static/img/favicon.svg">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <link rel="stylesheet" href="/static/css/gas_lp/gastos.css?v=multi-month-export-dialog-20261021-analytics-batch-20261223-save-confirmation-20261226">
+  <link rel="stylesheet" href="/static/css/gas_lp/gastos.css?v=multi-month-export-dialog-20261021-analytics-batch-20261223-duplicate-review-20261226">
   <link rel="stylesheet" href="/static/css/gas_lp/gastos_responsive.css?v=20260729a">
   <link rel="stylesheet" href="/static/css/company_switch_overlay.css?v=20260902">
 </head>
@@ -134,6 +134,24 @@
       <div class="export-modal-actions"><button class="btn secondary" id="closePaymentsExport" type="button">Cancelar</button><button class="btn primary" id="exportPayments" type="button"><i class="fa-solid fa-download"></i> Descargar Excel</button></div>
     </section>
   </div>
+  <dialog id="batchDuplicateDialog" class="expense-modal-card batch-duplicate-dialog" aria-labelledby="batchDuplicateTitle">
+    <h2 id="batchDuplicateTitle">Revisa las facturas antes de guardar</h2>
+    <div class="batch-duplicate-notice">
+      <span class="batch-duplicate-icon" aria-hidden="true">!</span>
+      <div>
+        <strong>Facturas ya registradas</strong>
+        <ul id="batchDuplicateFolios"></ul>
+      </div>
+    </div>
+    <div class="batch-eligible-notice">
+      <strong>Facturas disponibles para registrar</strong>
+      <ul id="batchEligibleFolios"></ul>
+    </div>
+    <form method="dialog" class="actions">
+      <button class="btn secondary" value="cancel" autofocus>Cancelar todo</button>
+      <button class="btn primary" value="save" id="batchRegisterEligible">Registrar solo las nuevas</button>
+    </form>
+  </dialog>
   <div id="pendingPayablesModal" class="expense-modal-layer" hidden role="dialog" aria-modal="true" aria-labelledby="pendingPayablesTitle">
     <article class="payment-confirm-card expense-modal-card pending-payables-card"><div class="pending-payables-icon"><i class="fa-solid fa-receipt" aria-hidden="true"></i></div><span class="eyebrow">Antes de preparar el pago</span><h3 id="pendingPayablesTitle">Ya hay más facturas pendientes</h3><p id="pendingPayablesMessage"></p><div class="pending-payables-total"><span>Total pendiente para este destinatario</span><strong id="pendingPayablesTotal">$0.00</strong><small id="pendingPayablesCount">0 facturas</small></div><div class="actions"><button class="btn primary" id="viewPendingPayables" type="button">Ver y sumar en Pagos</button><button class="btn secondary" id="closePendingPayables" type="button">Seguir capturando</button></div></article>
   </div>
@@ -148,5 +166,5 @@
   </div>
   <script src="/static/js/company_switch_overlay.js?v=20260902"></script>
   <script src="/static/js/session_timeout.js?v=inactivity-fix-20260901"></script>
-  <script src="/static/js/gas_lp/gastos_admin.js?v=paid-left-aligned-20260824-payment-month-filter-20260901-multi-month-export-dialog-20261021-analytics-batch-20261223-financial-pdf-v2-exact-payment-match"></script>
+  <script src="/static/js/gas_lp/gastos_admin.js?v=paid-left-aligned-20260824-payment-month-filter-20260901-multi-month-export-dialog-20261021-analytics-batch-20261223-financial-pdf-v2-exact-payment-match-duplicate-review"></script>
 </body></html>
