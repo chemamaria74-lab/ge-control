@@ -131,10 +131,7 @@ function trv2ServiceSetMonthMode(value = '') {
 
 async function trv2SearchServiceInvoices(tab = TRV2_SERVICE_TAB) {
   const targetTab = ['pendientes', 'facturadas', 'pago'].includes(tab) ? tab : TRV2_SERVICE_TAB;
-  await Promise.all([
-    trv2LoadServiceInvoices({force: true}),
-    trv2LoadServiceTariffs({force: true}),
-  ]);
+  await trv2LoadServiceInvoices({force: true});
   ['pendientes', 'facturadas', 'pago'].forEach(key => {
     TRV2_SERVICE_SEARCHED[key] = true;
     const table = document.getElementById(`trv2-service-table-${key}`);
@@ -1505,12 +1502,12 @@ async function trv2LoadServiceInvoices(options = {}) {
   if (!options.invoiceOnly && (options.force || !catalogsReady) && typeof trv2LoadCatalogs === 'function') {
     loads.push(trv2LoadCatalogs({silent: true, force: Boolean(options.force)}));
   }
-  if (loads.length) await Promise.all(loads);
-  if (!options.invoiceOnly) await trv2LoadServiceTariffs({force: Boolean(options.force)});
+  if (!options.invoiceOnly) loads.push(trv2LoadServiceTariffs({force: Boolean(options.force)}));
   const invoicePath = TRV2_SERVICE_MONTH
     ? `/api/tr-v2/facturas-servicio?periodo=${encodeURIComponent(TRV2_SERVICE_MONTH)}`
     : '/api/tr-v2/facturas-servicio';
-  const invoices = await trv2Api('GET', invoicePath, undefined, {silent: true, allowError: true, force: Boolean(options.force)});
+  const invoiceRequest = trv2Api('GET', invoicePath, undefined, {silent: true, allowError: true, force: Boolean(options.force)});
+  const [invoices] = await Promise.all([invoiceRequest, ...loads]);
   trv2WriteServiceInvoices(invoices?.facturas_servicio || []);
   trv2WriteServiceBilledTripIds(invoices?.viaje_ids_facturados || []);
   TRV2_SERVICE_LOADED = true;
