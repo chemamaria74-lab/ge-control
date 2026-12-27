@@ -125,14 +125,76 @@
 
   let captureMode='single',batchSupplierMode='same';
   const isMultipleBatch=()=>captureMode==='batch'&&batchSupplierMode==='multiple';
-  function refreshBatchSuppliers(){const rows=directCombos.supplier.rows(),options='<option value="">Selecciona proveedor</option>'+rows.map(x=>`<option value="${esc(x.id)}">${esc(directCombos.supplier.label(x))}</option>`).join('');$('batchInvoiceRows').querySelectorAll('[data-batch-supplier]').forEach(select=>{const selected=select.value;select.innerHTML=options;if(rows.some(x=>String(x.id)===selected))select.value=selected})}
-  function setBatchSupplierMode(mode){batchSupplierMode=mode;const multiple=isMultipleBatch();$('directSupplierField').hidden=multiple;$('directConcept').closest('label').classList.toggle('wide',multiple);$('batchInvoiceFields').classList.toggle('multiple-suppliers',multiple);$('batchInvoiceFields').querySelectorAll('.batch-supplier-cell').forEach(cell=>cell.hidden=!multiple);$('sameBatchSupplier').classList.toggle('active',!multiple);$('multipleBatchSuppliers').classList.toggle('active',multiple);$('sameBatchSupplier').setAttribute('aria-pressed',String(!multiple));$('multipleBatchSuppliers').setAttribute('aria-pressed',String(multiple));$('batchSupplierHelp').textContent=multiple?'Selecciona el proveedor de cada factura. El concepto, zona y destinatario son comunes.':'Agrega el folio, fecha y total de cada factura.';if(multiple){refreshBatchSuppliers();const shared=$('directSupplier').value;if(shared)$('batchInvoiceRows').querySelectorAll('[data-batch-supplier]').forEach(select=>{if(!select.value)select.value=shared})}}
+  function refreshBatchSuppliers(defaultId=''){
+    const supplier=directCombos.supplier;
+    const rows=supplier.rows();
+    $('batchInvoiceRows').querySelectorAll('[data-batch-supplier]').forEach(field=>{
+      const input=field.parentElement.querySelector('[data-batch-supplier-search]');
+      const selected=rows.find(row=>String(row.id)===(field.value||(!input.value?defaultId:'')));
+      if(selected||field.value)input.value=selected?supplier.label(selected):'';
+      field.value=selected?String(selected.id):'';
+    });
+  }
 
-  function batchRow(){return `<tr><td class="batch-supplier-cell" data-field="Proveedor" hidden><select data-batch-supplier aria-label="Proveedor de la factura"><option value="">Selecciona proveedor</option></select></td><td data-field="Folio"><input data-batch-folio maxlength="100" placeholder="Ej. 1726" aria-label="Folio"></td><td data-field="Fecha"><input data-batch-date type="date" value="${today}" aria-label="Fecha de factura"></td><td data-field="Total"><input data-batch-total type="text" inputmode="decimal" placeholder="$0.00" aria-label="Total"></td><td><button class="batch-remove" type="button" title="Quitar factura" aria-label="Quitar factura"><i class="fa-solid fa-trash"></i></button></td></tr>`}
+  function bindBatchSupplier(row){
+    const supplier=directCombos.supplier;
+    const field=row.querySelector('[data-batch-supplier]');
+    const input=row.querySelector('[data-batch-supplier-search]');
+    const options=row.querySelector('.expense-combobox-options');
+    const close=()=>{
+      options.hidden=true;
+      input.setAttribute('aria-expanded','false');
+    };
+    const show=()=>{
+      const normalize=text=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+      const term=field.value?'':normalize(input.value.trim());
+      const matches=supplier.rows().filter(item=>normalize(supplier.label(item)).includes(term));
+      options.innerHTML=matches.map(item=>`<button class="expense-combobox-option" type="button" role="option" data-supplier-id="${esc(item.id)}" aria-selected="${String(item.id)===field.value}">${esc(supplier.label(item))}</button>`).join('')||'<span class="expense-combobox-empty">Sin resultados.</span>';
+      options.hidden=false;
+      input.setAttribute('aria-expanded','true');
+    };
+    input.onfocus=show;
+    input.onclick=show;
+    input.oninput=()=>{field.value='';clearAdvanceMatch();show()};
+    const root=field.parentElement;
+    root.onfocusout=event=>{if(!root.contains(event.relatedTarget))close()};
+    root.onkeydown=event=>{
+      if(event.key==='Escape'){
+        input.focus();
+        close();
+      }
+      if(event.target!==input)return;
+      if(event.key==='ArrowDown'){
+        event.preventDefault();
+        if(options.hidden)show();
+        options.querySelector('button')?.focus();
+      }
+      if(event.key==='Enter'&&!options.hidden){
+        event.preventDefault();
+        const choice=options.querySelector('[aria-selected="true"]')||options.querySelector('button');
+        choice?.click();
+      }
+    };
+    options.onclick=event=>{
+      const button=event.target.closest('[data-supplier-id]');
+      if(!button)return;
+      field.value=button.dataset.supplierId;
+      input.value=button.textContent;
+      clearAdvanceMatch();
+      input.focus();
+      close();
+    };
+  }
+  function setBatchSupplierMode(mode){batchSupplierMode=mode;const multiple=isMultipleBatch();$('directSupplierField').hidden=multiple;$('directConcept').closest('label').classList.toggle('wide',multiple);$('batchInvoiceFields').classList.toggle('multiple-suppliers',multiple);$('batchInvoiceFields').querySelectorAll('.batch-supplier-cell').forEach(cell=>cell.hidden=!multiple);$('sameBatchSupplier').classList.toggle('active',!multiple);$('multipleBatchSuppliers').classList.toggle('active',multiple);$('sameBatchSupplier').setAttribute('aria-pressed',String(!multiple));$('multipleBatchSuppliers').setAttribute('aria-pressed',String(multiple));$('batchSupplierHelp').textContent=multiple?'Escribe el nombre y selecciona el proveedor de cada factura. El concepto, zona y destinatario son comunes.':'Agrega el folio, fecha y total de cada factura.';if(multiple)refreshBatchSuppliers($('directSupplier').value)}
+
+  let batchSupplierListId=0;
+  function batchRow(){
+    const listId=`batchSupplierList${++batchSupplierListId}`;
+    return `<tr><td class="batch-supplier-cell" data-field="Proveedor" hidden><div class="expense-combobox"><input type="hidden" data-batch-supplier><span class="expense-combobox-control"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input data-batch-supplier-search role="combobox" aria-controls="${listId}" aria-autocomplete="list" aria-expanded="false" aria-label="Proveedor de la factura" placeholder="Escribe para buscar proveedor" autocomplete="off"></span><div class="expense-combobox-options" id="${listId}" role="listbox" aria-label="Proveedores" hidden></div></div></td><td data-field="Folio"><input data-batch-folio maxlength="100" placeholder="Ej. 1726" aria-label="Folio"></td><td data-field="Fecha"><input data-batch-date type="date" value="${today}" aria-label="Fecha de factura"></td><td data-field="Total"><input data-batch-total type="text" inputmode="decimal" placeholder="$0.00" aria-label="Total"></td><td><button class="batch-remove" type="button" title="Quitar factura" aria-label="Quitar factura"><i class="fa-solid fa-trash"></i></button></td></tr>`}
   function updateBatchSummary(){const rows=[...$('batchInvoiceRows').querySelectorAll('tr')],total=rows.reduce((sum,row)=>sum+(parseMoney(row.querySelector('[data-batch-total]').value)||0),0);$('batchInvoiceCount').textContent=`${rows.length} factura${rows.length===1?'':'s'}`;$('batchInvoiceTotal').textContent=money(total);rows.forEach(row=>row.querySelector('.batch-remove').disabled=rows.length<=2)}
-  function bindBatchRows(){$('batchInvoiceRows').querySelectorAll('tr').forEach(row=>{const amount=row.querySelector('[data-batch-total]');amount.oninput=e=>{e.target.value=e.target.value.replace(/[^0-9.,]/g,'');updateBatchSummary()};amount.onblur=e=>{formatMoneyInput(e.target);updateBatchSummary()};row.querySelector('.batch-remove').onclick=()=>{row.remove();clearAdvanceMatch();updateBatchSummary()}});updateBatchSummary()}
+  function bindBatchRows(){$('batchInvoiceRows').querySelectorAll('tr').forEach(row=>{bindBatchSupplier(row);const amount=row.querySelector('[data-batch-total]');amount.oninput=e=>{e.target.value=e.target.value.replace(/[^0-9.,]/g,'');updateBatchSummary()};amount.onblur=e=>{formatMoneyInput(e.target);updateBatchSummary()};row.querySelector('.batch-remove').onclick=()=>{row.remove();clearAdvanceMatch();updateBatchSummary()}});updateBatchSummary()}
   function resetBatchRows(){$('batchInvoiceRows').innerHTML=batchRow()+batchRow();bindBatchRows();setBatchSupplierMode(batchSupplierMode)}
-  function addBatchRow(){if($('batchInvoiceRows').children.length>=100)return;clearAdvanceMatch();$('batchInvoiceRows').insertAdjacentHTML('beforeend',batchRow());bindBatchRows();setBatchSupplierMode(batchSupplierMode);$('batchInvoiceRows').lastElementChild.querySelector(isMultipleBatch()?'[data-batch-supplier]':'[data-batch-folio]').focus()}
+  function addBatchRow(){if($('batchInvoiceRows').children.length>=100)return;clearAdvanceMatch();$('batchInvoiceRows').insertAdjacentHTML('beforeend',batchRow());bindBatchRows();setBatchSupplierMode(batchSupplierMode);$('batchInvoiceRows').lastElementChild.querySelector(isMultipleBatch()?'[data-batch-supplier-search]':'[data-batch-folio]').focus()}
   let approvedUnrelatedPayment='',advanceFromCapture=false;
   function clearAdvanceMatch(){approvedUnrelatedPayment='';$('directAdvanceMatch').hidden=true;$('directAdvanceMatch').innerHTML=''}
   function paymentMatchesInvoice(payment,invoice,shared){
@@ -160,7 +222,7 @@
     $('directMsg').textContent='Revisa los pagos existentes antes de guardar.';box.scrollIntoView({behavior:'smooth',block:'nearest'});return true;
   }
   function setCaptureMode(mode){clearAdvanceMatch();captureMode=mode;const advance=mode==='advance';$('advanceCaptureHelp').hidden=!advance;$('singleCaptureMode').classList.toggle('active',mode==='single');$('batchCaptureMode').classList.toggle('active',mode==='batch');$('creditCaptureMode').classList.toggle('active',mode==='credit');$('advanceCaptureMode').classList.toggle('active',advance);$('singleInvoiceFields').hidden=mode==='batch';$('batchInvoiceFields').hidden=mode!=='batch';['directDate','directTotal'].forEach(id=>$(id).disabled=mode==='batch');$('directFolio').disabled=mode==='batch'||advance;$('directFolio').required=!advance&&mode!=='batch';$('directFolioField').hidden=advance;$('directFolioLabel').textContent=mode==='credit'?'Folio de nota de crédito':'Folio alfanumérico';$('directDateLabel').textContent=advance?'Fecha de pago':mode==='credit'?'Fecha de nota de crédito':'Fecha de factura';$('directTotalLabel').textContent=advance?'Monto pagado':mode==='credit'?'Total de la nota de crédito':'Total';$('directPaymentTargetField').hidden=mode==='credit'||advance;$('advanceReferenceField').hidden=!advance;$('directPaymentTarget').value='supplier';$('saveDirectButton').textContent=mode==='batch'?'Guardar todas':mode==='credit'?'Guardar nota de crédito':advance?'Guardar pago sin factura':'Guardar gasto';if(mode==='batch'&&!$('batchInvoiceRows').children.length)resetBatchRows();setBatchSupplierMode(batchSupplierMode);toggleRecipientField()}
-  function resetDirectCapture(mode){$('directForm').reset();Object.values(directCombos).forEach(c=>{$(c.select).value='';$(c.input).value='';delete $(c.input).dataset.selected});$('directFacility').value='';$('directDescription').value='';$('directDate').value=today;$('directMsg').textContent='';$('directMsg').className='status';resetBatchRows();setCaptureMode(mode);closeDirectCombos();setTimeout(()=>{if(isMultipleBatch())$('batchInvoiceRows').querySelector('[data-batch-supplier]').focus();else $('directSupplierSearch').focus()},0)}
+  function resetDirectCapture(mode){$('directForm').reset();Object.values(directCombos).forEach(c=>{$(c.select).value='';$(c.input).value='';delete $(c.input).dataset.selected});$('directFacility').value='';$('directDescription').value='';$('directDate').value=today;$('directMsg').textContent='';$('directMsg').className='status';resetBatchRows();setCaptureMode(mode);closeDirectCombos();setTimeout(()=>{if(isMultipleBatch())$('batchInvoiceRows').querySelector('[data-batch-supplier-search]').focus();else $('directSupplierSearch').focus()},0)}
   async function openRegisteredExpense(attempt){
     const data=await api(`/invoices?limit=500&search=${encodeURIComponent(attempt.invoice_number)}`,{},activeProfile),normalized=value=>String(value||'').trim().toUpperCase();
     const invoice=(data.items||[]).find(row=>normalized(row.invoice_number)===normalized(attempt.invoice_number)&&Number(row.supplier_id)===Number(attempt.supplier_id)&&String(row.invoice_date||'').slice(0,10)===attempt.invoice_date&&Math.abs(Number(row.total_mxn||0)-Number(attempt.total_mxn||0))<.005);
