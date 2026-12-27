@@ -1321,6 +1321,35 @@
      PANEL: CONFIGURACIÓN
      ══════════════════════════════════════════════════════════════ -->
 <div class="main-panel" id="mpanel-config">
+<nav class="weekly-price-tabs" aria-label="Administración de Gas LP">
+  <button type="button" class="btn-save" id="weeklyPriceSettingsTab" aria-pressed="true">Configuración</button>
+  <button type="button" class="btn-save" id="weeklyPriceTab" aria-pressed="false">Precios semanales</button>
+</nav>
+<section class="card weekly-price-panel" id="weeklyPricePanel" hidden aria-labelledby="weeklyPriceTitle">
+  <h2 id="weeklyPriceTitle">Precios semanales de Gas LP</h2>
+  <p>Sube el PDF de precios máximos de la CNE para preparar la tabla en el orden de reparto.</p>
+  <form id="weeklyPriceForm">
+    <label for="weeklyPricePdf">PDF de precios máximos</label>
+    <input id="weeklyPricePdf" name="archivo" type="file" accept=".pdf,application/pdf" required>
+    <label class="weekly-price-option">
+      <input id="weeklyPricePhotoRules" type="checkbox" checked>
+      Aplicar también las referencias de la hoja de ejemplo
+    </label>
+    <p class="weekly-price-help">Confirmadas: Colotlán toma Tlaltenango y Huejúcar toma Monte Escobedo si su referencia es más barata. Hoja de ejemplo: Villanueva toma Jerez y Zacatecas y Villa de Cos toman Guadalupe con la misma condición.</p>
+    <button type="submit" class="btn-save">Generar tabla</button>
+  </form>
+  <p id="weeklyPriceStatus" role="status"></p>
+  <div class="weekly-price-result" id="weeklyPriceResult" hidden>
+    <table>
+      <caption id="weeklyPriceCaption"></caption>
+      <thead><tr><th scope="col">Municipio</th><th scope="col">Kilo</th><th scope="col">Litro</th><th scope="col">30 kg</th></tr></thead>
+      <tbody id="weeklyPriceRows"></tbody>
+    </table>
+    <p class="weekly-price-help">Precios en MXN con IVA. El cilindro se calcula con 30 veces el precio por kilo.</p>
+  </div>
+</section>
+<div id="weeklyPriceSettings">
+
 
 <div class="admin-config-grid" hidden aria-hidden="true" style="display:none">
 <!-- ── Suscripción ─────────────────────────────────────────────────────── -->
@@ -1822,6 +1851,7 @@
   </div>
 </div>
 
+</div><!-- /weeklyPriceSettings -->
 </div><!-- /mpanel-config -->
 
 
