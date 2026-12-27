@@ -1324,7 +1324,13 @@
 <div class="main-panel" id="mpanel-precios">
 <section class="card weekly-price-panel" id="weeklyPricePanel" aria-labelledby="weeklyPriceTitle">
   <h2 id="weeklyPriceTitle">Precios semanales de Gas LP</h2>
-  <p>Sube el PDF de precios máximos de la CNE para preparar la tabla en el orden de reparto.</p>
+  <p>Busca la semana en la CNE o carga un PDF para preparar la tabla en el orden de reparto.</p>
+  <div class="weekly-price-form-actions">
+    <label for="weeklyPriceDate">Fecha dentro de la semana</label>
+    <input id="weeklyPriceDate" type="date" aria-describedby="weeklyPriceDateHelp">
+    <button type="button" class="btn-save" id="weeklyPriceSearch">Buscar en la CNE</button>
+  </div>
+  <p id="weeklyPriceDateHelp">Elige cualquier día de la semana que quieres consultar, incluso si todavía no empieza.</p>
   <form id="weeklyPriceForm">
     <label for="weeklyPricePdf">PDF de precios máximos</label>
     <input id="weeklyPricePdf" name="archivo" type="file" accept=".pdf,application/pdf" required>
@@ -1348,6 +1354,7 @@
   <p id="weeklyPriceStatus" role="status"></p>
   <div class="weekly-price-result" id="weeklyPriceResult" hidden>
     <div class="weekly-price-result-actions">
+      <a id="weeklyPriceSource" target="_blank" rel="noopener" hidden>Ver PDF oficial</a>
       <button type="button" class="btn-save" id="weeklyPriceDownload"><i class="fa-solid fa-download" aria-hidden="true"></i> Descargar PNG</button>
     </div>
     <table>
