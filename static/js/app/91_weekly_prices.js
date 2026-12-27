@@ -6,6 +6,9 @@
   const status = node('weeklyPriceStatus');
   const result = node('weeklyPriceResult');
   const rows = node('weeklyPriceRows');
+  const share = node('weeklyPriceShare');
+  const download = node('weeklyPriceDownload');
+  const filename = 'precios-semanales-gas-lp.png';
 
   let ready = null;
   let revision = 0;
@@ -13,6 +16,7 @@
   function clearResult() {
     revision++;
     ready = null;
+    share.hidden = true;
     result.hidden = true;
     rows.replaceChildren();
     status.textContent = '';
@@ -103,7 +107,18 @@
           }
         }
       }
-      ready = {output, profile};
+      const preview = {profile, image: renderPriceImage(output), shareData: null};
+      ready = preview;
+      if (typeof navigator.share === 'function' && typeof navigator.canShare === 'function') {
+        preview.image.then(blob => {
+          if (!blob || ready !== preview) return;
+          const data = {files: [new File([blob], filename, {type: 'image/png'})]};
+          if (navigator.canShare(data)) {
+            preview.shareData = data;
+            share.hidden = false;
+          }
+        });
+      }
       result.hidden = false;
       status.textContent = `Tabla lista con ${output.filas.length} municipios.`;
     } catch (error) {
@@ -113,16 +128,15 @@
       if (status.textContent === progress) status.textContent = '';
     }
   }
-  node('weeklyPriceDownload').addEventListener('click', () => {
-    if (!ready || ready.profile !== perfilId()) {
-      clearResult();
-      status.textContent = 'Genera la tabla para la empresa seleccionada.';
-      return;
-    }
-    const {output} = ready;
+  function renderPriceImage(output) {
     const canvas = document.createElement('canvas');
     canvas.width = 900;
-    canvas.height = 148 + output.filas.length * 43;
+    const adjustedRows = output.filas.map(price => ({
+      kilo: price.kilo !== price.tope_kilo,
+      litro: price.litro !== price.tope_litro,
+    }));
+    canvas.height = 148 + adjustedRows.reduce((height, {kilo, litro}) =>
+      height + (kilo || litro ? 66 : 43), 0);
     const context = canvas.getContext('2d');
     const fill = (color, x, y, width, height) => {
       context.fillStyle = color;
@@ -146,31 +160,67 @@
     label('Municipio', 36, 101, 23);
     ['Kilo', 'Litro', '30 kg'].forEach((title, i) =>
       label(title, [545, 700, 859][i], 101, 23, '#123759', 'right'));
+    let y = 120;
     output.filas.forEach((price, i) => {
-      const y = 120 + i * 43;
+      const {kilo, litro} = adjustedRows[i];
+      const adjusted = kilo || litro;
+      const height = adjusted ? 66 : 43;
       const color = i < 4 ? '#f0f2f4' : i < 9 ? '#fff4cf' : i < 12 ? '#e5f2e0' : '#deebf7';
-      fill(color, 24, y, 852, 43);
-      fill('#9bacbb', 24, y + 42, 852, 1);
+      fill(color, 24, y, 852, height);
+      fill('#9bacbb', 24, y + height - 1, 852, 1);
       label(price.municipio, 36, y + 21, 25);
+      if (adjusted) {
+        const unit = kilo && litro ? '' : kilo ? ' (kilo)' : ' (litro)';
+        label(`Ref. ${price.referencia}${unit}`, 36, y + 48, 18, '#445d73', 'left', 351);
+      }
       [price.kilo, price.litro, price.cilindro_30].forEach((value, column) => {
         if (value) label(`$${value}`, [545, 700, 859][column], y + 21, 25, '#145083', 'right');
       });
+      y += height;
     });
-    [24, 403, 561, 716, 875].forEach(x => fill('#9bacbb', x, 82, 1, 38 + output.filas.length * 43));
+    [24, 403, 561, 716, 875].forEach(x => fill('#9bacbb', x, 82, 1, y - 82));
     label('MXN con IVA · Fuente: CNE', 24, canvas.height - 13, 15, '#485568');
-    canvas.toBlob(blob => {
-      if (!blob) {
-        status.textContent = 'No se pudo preparar el PNG. Intenta de nuevo.';
-        return;
+    return new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+  }
+
+  function currentPreview() {
+    if (ready && ready.profile === perfilId()) return ready;
+    clearResult();
+    status.textContent = 'Genera la tabla para la empresa seleccionada.';
+    return null;
+  }
+
+  share.addEventListener('click', async () => {
+    const preview = currentPreview();
+    if (!preview?.shareData) return;
+    share.disabled = true;
+    try {
+      await navigator.share(preview.shareData);
+    } catch (error) {
+      if (error.name !== 'AbortError' && ready === preview) {
+        status.textContent = 'No se pudo compartir la imagen. Puedes usar Descargar PNG.';
       }
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = 'precios-semanales-gas-lp.png';
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }, 'image/png');
+    } finally {
+      share.disabled = false;
+    }
+  });
+
+  download.addEventListener('click', async () => {
+    const preview = currentPreview();
+    if (!preview) return;
+    const blob = await preview.image;
+    if (ready !== preview || preview.profile !== perfilId()) return;
+    if (!blob) {
+      status.textContent = 'No se pudo preparar el PNG. Intenta generar la tabla de nuevo.';
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
 })();
