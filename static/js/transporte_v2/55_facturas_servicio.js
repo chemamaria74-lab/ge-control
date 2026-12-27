@@ -1338,6 +1338,11 @@ function trv2RenderServiceGeneratedTables() {
   if (facturadas) {
     facturadas.innerHTML = filteredInvoices.length ? filteredInvoices.map(item => `
       <tr>
+        <td class="trv2-service-action-cell">
+          <div class="trv2-service-actions">
+            ${item.id ? `<button class="trv2-mini-btn" type="button" title="Abrir PDF en otra pestaña" onclick="trv2OpenServiceArtifact(${Number(item.id)}, 'pdf')">PDF</button><button class="trv2-mini-btn" type="button" onclick="trv2OpenServiceArtifact(${Number(item.id)}, 'xml', true)">XML</button><button class="trv2-mini-icon-btn trv2-mini-icon-danger" type="button" title="Cancelar Carta Ingreso" aria-label="Cancelar Carta Ingreso" onclick="trv2CancelServiceInvoice(${Number(item.id)})"><i class="fa-solid fa-ban"></i></button>` : 'Pendiente'}
+          </div>
+        </td>
         <td>${trv2Esc(trv2DisplayDate(item.fecha_emision || item.fecha_cfdi || item.created_at || item.fecha || ''))}</td>
         <td><span class="trv2-service-main">${trv2Esc(trv2ServiceInvoiceRouteValue(item, 'origen') || '—')}</span></td>
         <td><span class="trv2-service-main">${trv2Esc(trv2ServiceInvoiceRouteValue(item, 'destino') || '—')}</span></td>
@@ -1348,14 +1353,8 @@ function trv2RenderServiceGeneratedTables() {
         <td><strong>${trv2Esc(trv2ServiceInvoiceFolio(item))}</strong>${(item.metadata || {}).sync_pending ? '<br><small><i class="fa-solid fa-spinner fa-spin"></i> Actualizando…</small>' : ''}</td>
         <td><span class="trv2-service-uuid" title="${trv2Esc(item.uuid_sat || item.uuid_cfdi || '')}">${trv2Esc(trv2ServiceShortUuid(item.uuid_sat || item.uuid_cfdi || 'Pendiente de timbrar'))}</span></td>
         <td class="trv2-num"><strong>${trv2ServiceMoney(item.total)}</strong></td>
-        <td>${trv2ServicePaymentIcon(item)}</td>
-        <td class="trv2-service-action-cell">
-          <div class="trv2-service-actions">
-            ${item.id ? `<button class="trv2-mini-btn" type="button" onclick="trv2OpenServiceArtifact(${Number(item.id)}, 'pdf', true)">PDF</button><button class="trv2-mini-btn" type="button" onclick="trv2OpenServiceArtifact(${Number(item.id)}, 'xml', true)">XML</button><button class="trv2-mini-icon-btn trv2-mini-icon-danger" type="button" title="Cancelar Carta Ingreso" aria-label="Cancelar Carta Ingreso" onclick="trv2CancelServiceInvoice(${Number(item.id)})"><i class="fa-solid fa-xmark"></i></button>` : 'Pendiente'}
-          </div>
-        </td>
       </tr>
-    `).join('') : '<tr><td colspan="12"><div class="trv2-empty">No hay Cartas Ingreso facturadas para este producto, periodo o búsqueda.</div></td></tr>';
+    `).join('') : '<tr><td colspan="11"><div class="trv2-empty">No hay Cartas Ingreso facturadas para este producto, periodo o búsqueda.</div></td></tr>';
   }
   if (pago) {
     pago.innerHTML = filteredPaymentInvoices.length ? filteredPaymentInvoices.map(item => `
@@ -1439,24 +1438,40 @@ async function trv2SetServicePaymentStatus(invoiceId, status = 'pagada') {
 }
 
 async function trv2OpenServiceArtifact(invoiceId, kind, download = false) {
-  const suffix = kind === 'xml' ? 'xml' : `pdf${download ? '?download=true' : ''}`;
-  const response = await fetch(`/api/tr-v2/facturas-servicio/${Number(invoiceId)}/${suffix}`, {headers: trv2Headers()});
-  if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    trv2Toast(data.detail || `No se pudo abrir ${kind.toUpperCase()}.`, 'error');
+  const preview = kind === 'pdf' && !download;
+  const tab = preview ? window.open('', '_blank') : null;
+  if (preview && !tab) {
+    trv2Toast('Permite las ventanas emergentes para abrir el PDF.', 'error');
     return;
   }
-  const blob = await response.blob();
-  const url = URL.createObjectURL(blob);
-  if (download || kind === 'xml') {
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = trv2DownloadFilename(response.headers.get('Content-Disposition'), kind === 'xml' ? 'carta_ingreso.xml' : 'carta_ingreso.pdf');
-    anchor.click();
-  } else {
-    window.open(url, '_blank', 'noopener');
+  if (tab) {
+    tab.opener = null;
+    tab.document.title = 'Carta Ingreso';
+    tab.document.body.textContent = 'Cargando PDF de Carta Ingreso…';
   }
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  try {
+    const suffix = kind === 'xml' ? 'xml' : `pdf${download ? '?download=true' : ''}`;
+    const response = await fetch(`/api/tr-v2/facturas-servicio/${Number(invoiceId)}/${suffix}`, {headers: trv2Headers()});
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(trv2MessageText(data.detail || `No se pudo abrir ${kind.toUpperCase()}.`));
+    }
+    if (tab?.closed) return;
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    if (tab) {
+      tab.location.replace(url);
+    } else {
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = trv2DownloadFilename(response.headers.get('Content-Disposition'), kind === 'xml' ? 'carta_ingreso.xml' : 'carta_ingreso.pdf');
+      anchor.click();
+    }
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (error) {
+    tab?.close();
+    trv2Toast(error.message || 'No se pudo abrir el documento.', 'error');
+  }
 }
 
 function trv2DownloadFilename(disposition = '', fallback = 'archivo') {
