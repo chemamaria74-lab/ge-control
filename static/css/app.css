@@ -86,18 +86,42 @@ header i{color:#f8fafc}
 .empresa-card h2{font-size:1.18rem;font-weight:700;color:#1e293b;margin-bottom:.4rem;display:flex;align-items:center;gap:.5rem}
 .empresa-card p{font-size:.82rem;color:#64748b;margin-bottom:1.4rem}
 .empresa-list{display:flex;flex-direction:column;gap:.7rem;max-height:340px;overflow-y:auto;margin-bottom:1.4rem}
-.empresa-item{display:flex;align-items:center;justify-content:space-between;padding:1rem 1.2rem;border:2px solid #e2e8f0;border-radius:12px;cursor:pointer;transition:all .15s;gap:.8rem}
+.empresa-item{display:grid;grid-template-columns:minmax(0,1fr);padding:.85rem 1rem;border:2px solid #e2e8f0;border-radius:12px;cursor:pointer;transition:all .15s;gap:.45rem}
 .empresa-item:hover{border-color:#0f766e;background:#f0fdfa}
 .empresa-item.activo{border-color:#0f766e;background:#f0fdfa}
-.empresa-item-info{flex:1;min-width:0}
-.empresa-item-nombre{font-size:.92rem;font-weight:700;color:#1e293b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.empresa-item-info{min-width:0;overflow-wrap:anywhere}
+.empresa-item-nombre{font-size:1rem;font-weight:800;color:#1e293b;line-height:1.25}
 .empresa-item-rfc{font-size:.75rem;color:#64748b;font-family:monospace}
 .empresa-item-badge{background:#0f766e;color:#fff;border-radius:999px;font-size:.68rem;font-weight:700;padding:.2rem .6rem;white-space:nowrap}
-.empresa-item-actions{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;justify-content:flex-end}
+.empresa-item-actions{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap}
 .empresa-mini-btn{border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:7px;padding:.32rem .58rem;font-size:.74rem;font-weight:700;cursor:pointer;font-family:inherit}
 .empresa-mini-btn:hover{border-color:#0f766e;color:#0f766e;background:#f0fdfa}
 .empresa-mini-btn.danger{border-color:#fecaca;color:#dc2626;background:#fff}
 .empresa-mini-btn.danger:hover{background:#fef2f2;border-color:#fca5a5}
+#empresaOverlay .empresa-item-actions .danger {
+  margin-inline-start: auto;
+  padding-inline: .35rem;
+  border-color: transparent;
+  background: transparent;
+  color: #64748b;
+  font-weight: 600;
+}
+#empresaOverlay .empresa-item-actions .danger:is(:hover, :focus-visible):not(:disabled) {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+#empresaOverlay .empresa-item-actions .danger:disabled { opacity: .55; cursor: default; }
+@media (max-width: 640px) {
+  #empresaOverlay .empresa-card {
+    width: calc(100% - 1rem);
+    max-height: calc(100dvh - 1rem);
+    overflow-y: auto;
+    padding: 1.1rem;
+  }
+  #empresaOverlay .empresa-list { max-height: none; }
+  #empresaOverlay .empresa-item { padding: .65rem .75rem; }
+  #empresaOverlay .empresa-item-actions button { min-height: 44px; }
+}
 .empresa-table-wrap{max-width:100%;overflow:hidden;border:1px solid #e2e8f0;border-radius:8px}
 .empresa-table{width:100%;table-layout:fixed;margin-bottom:0}
 .empresa-table th,.empresa-table td{vertical-align:middle}
@@ -405,7 +429,6 @@ tr:hover td{background:#f8fafc}
 .weekly-price-tabs { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
 .weekly-price-tabs [aria-pressed="false"] { background: #fff; color: #7a1e2c; border: 1px solid #dbc7cb; }
 .weekly-price-panel [hidden], #weeklyPricePanel[hidden], #weeklyPriceSettings[hidden] { display: none !important; }
-.weekly-price-option { display: flex; align-items: center; gap: .5rem; margin-top: .8rem; }
 .weekly-price-help { color: #475569; font-size: .9rem; }
 .weekly-price-result { overflow-x: auto; }
 .weekly-price-result table { width: 100%; border-collapse: collapse; }
@@ -428,10 +451,42 @@ tr:hover td{background:#f8fafc}
 #weeklyPricePdf { width: 100%; padding: .6rem; border: 1px solid #d7cfc7; border-radius: 8px; background: #fff; }
 #weeklyPricePdf::file-selector-button { margin-right: .65rem; padding: .45rem .7rem; border: 0; border-radius: 6px; background: #f1e5e7; color: #781d2e; font-weight: 700; }
 #weeklyPriceForm button { justify-self: start; }
-.weekly-price-result-actions { display: flex; justify-content: flex-end; margin-bottom: .65rem; }
+.weekly-price-result-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; margin-bottom: .65rem; }
+#weeklyPriceSource { color: #245678; font-weight: 700; padding-block: .55rem; }
+#weeklyPriceDownload { margin-inline-start: auto; }
 .weekly-price-result tbody tr:nth-child(n+5):nth-child(-n+9) { background: #fff8e5; }
 .weekly-price-result tbody tr:nth-child(n+10):nth-child(-n+12) { background: #edf6e9; }
 .weekly-price-result tbody tr:nth-child(n+13) { background: #edf4fa; }
 
 .weekly-price-form-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
 #weeklyPriceForm .weekly-price-clear { background: #fff; color: #781d2e; border: 1px solid #dbc7cb; }
+
+
+.weekly-price-search { display: grid; gap: .6rem; margin-bottom: .9rem; }
+.weekly-price-search label { font-weight: 700; }
+#weeklyPriceDate { min-height: 44px; min-width: 0; max-width: 100%; padding: .5rem .65rem; border: 1px solid #d7cfc7; border-radius: 8px; background: #fff; font: inherit; }
+#weeklyPriceRange { margin: 0; color: #123759; font-weight: 700; }
+
+.admin-permit-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: .6rem; align-items: end; }
+.admin-table-scroll { max-width: 100%; overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: .8rem; }
+@media (max-width: 900px) {
+  .admin-permit-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  #mpanel-config { padding: .45rem; }
+  #mpanel-config .card, .weekly-price-panel { min-width: 0; padding: .8rem; }
+  #mpanel-config .field { min-width: 0; }
+  #mpanel-config .field :is(input, select, textarea) { max-width: 100%; font-size: 16px; }
+  #mpanel-config code { overflow-wrap: anywhere; }
+  #mpanel-config :is(.admin-permit-fields, .admin-config-grid, .admin-subscription-grid) { grid-template-columns: minmax(0, 1fr); }
+  #mpanel-config .empresa-table-wrap { overflow-x: auto; }
+  #mpanel-config :is(.admin-table-scroll table, .empresa-table) { min-width: 34rem; }
+  #mpanel-config :is(button, .btn-save) { min-height: 44px; }
+  #weeklyPriceForm { grid-template-columns: minmax(0, 1fr); padding: .7rem; }
+  #weeklyPricePdf { min-width: 0; }
+  .weekly-price-form-actions > :is(input, button) { flex: 1 1 9rem; min-height: 44px; }
+  #weeklyPriceDate { font-size: 16px; }
+  .weekly-price-result th, .weekly-price-result td { padding: .45rem .25rem; }
+  .weekly-price-result :is(th, td):not(:first-child) { text-align: right; }
+  .weekly-price-result td small { font-size: .67rem; overflow-wrap: anywhere; }
+}
