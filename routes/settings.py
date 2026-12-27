@@ -328,7 +328,6 @@ async def save_settings(
 @router.post("/settings/precios-gas-lp")
 def preview_weekly_gas_lp_prices(
     archivo: UploadFile = File(...),
-    aplicar_reglas_foto: bool = Form(True),
     authorization: str = Header(default=""),
     x_perfil_id: str = Header(default=""),
 ):
@@ -345,7 +344,7 @@ def preview_weekly_gas_lp_prices(
     if not content.startswith(b"%PDF-"):
         raise HTTPException(422, "Selecciona un archivo PDF válido.")
     try:
-        return calculate_weekly_prices(content, apply_photo_rules=aplicar_reglas_foto)
+        return calculate_weekly_prices(content)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     except PdfReadError as exc:
@@ -355,7 +354,6 @@ def preview_weekly_gas_lp_prices(
 @router.post("/settings/precios-gas-lp/cne")
 def preview_cne_weekly_gas_lp_prices(
     fecha: date = Form(...),
-    aplicar_reglas_foto: bool = Form(True),
     authorization: str = Header(default=""),
     x_perfil_id: str = Header(default=""),
 ):
@@ -367,7 +365,7 @@ def preview_cne_weekly_gas_lp_prices(
     _deny_assistant_config(user_id, token)
     _require_active_profile(user_id, _require_perfil_id(x_perfil_id))
     try:
-        return fetch_weekly_prices(fecha, apply_photo_rules=aplicar_reglas_foto)
+        return fetch_weekly_prices(fecha)
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
     except httpx.HTTPError as exc:
