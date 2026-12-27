@@ -413,3 +413,25 @@ tr:hover td{background:#f8fafc}
 .weekly-price-result th, .weekly-price-result td { border-bottom: 1px solid #e2e8f0; padding: .6rem; text-align: left; }
 .weekly-price-result th { background: #f4eeee; }
 .weekly-price-result td small { display: block; color: #475569; }
+
+.weekly-price-panel { padding: clamp(1rem, 3vw, 2rem); }
+.weekly-price-panel h2 { margin-top: 0; }
+#weeklyPriceForm {
+  display: grid;
+  gap: .65rem;
+  padding: 1rem;
+  margin: 1rem 0;
+  background: #f9f6f3;
+  border: 1px solid #e6dbd2;
+  border-radius: 12px;
+}
+#weeklyPricePdf { width: 100%; padding: .6rem; border: 1px solid #d7cfc7; border-radius: 8px; background: #fff; }
+#weeklyPricePdf::file-selector-button { margin-right: .65rem; padding: .45rem .7rem; border: 0; border-radius: 6px; background: #f1e5e7; color: #781d2e; font-weight: 700; }
+#weeklyPriceForm button { justify-self: start; }
+.weekly-price-result-actions { display: flex; justify-content: flex-end; margin-bottom: .65rem; }
+.weekly-price-result tbody tr:nth-child(n+5):nth-child(-n+9) { background: #fff8e5; }
+.weekly-price-result tbody tr:nth-child(n+10):nth-child(-n+12) { background: #edf6e9; }
+.weekly-price-result tbody tr:nth-child(n+13) { background: #edf4fa; }
+
+.weekly-price-form-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+#weeklyPriceForm .weekly-price-clear { background: #fff; color: #781d2e; border: 1px solid #dbc7cb; }
