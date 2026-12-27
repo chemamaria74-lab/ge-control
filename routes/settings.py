@@ -7,6 +7,7 @@
 import json
 import os
 import logging
+from datetime import date
 from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, EmailStr, TypeAdapter, field_validator
@@ -349,3 +350,29 @@ def preview_weekly_gas_lp_prices(
         raise HTTPException(422, str(exc)) from exc
     except PdfReadError as exc:
         raise HTTPException(422, "No se pudo leer el PDF. Descarga de nuevo el archivo de la CNE.") from exc
+
+
+@router.post("/settings/precios-gas-lp/cne")
+def preview_cne_weekly_gas_lp_prices(
+    fecha: date = Form(...),
+    aplicar_reglas_foto: bool = Form(True),
+    authorization: str = Header(default=""),
+    x_perfil_id: str = Header(default=""),
+):
+    import httpx
+    from pypdf.errors import PdfReadError
+    from services.gas_lp_weekly_prices import fetch_weekly_prices
+
+    user_id, token = _auth(authorization)
+    _deny_assistant_config(user_id, token)
+    _require_active_profile(user_id, _require_perfil_id(x_perfil_id))
+    try:
+        return fetch_weekly_prices(fecha, apply_photo_rules=aplicar_reglas_foto)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, "No se pudo consultar la CNE. Intenta de nuevo o carga el PDF.") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except PdfReadError as exc:
+        raise HTTPException(422, "No se pudo leer el PDF publicado por la CNE.") from exc
