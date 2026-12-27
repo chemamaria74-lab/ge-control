@@ -1324,28 +1324,27 @@
 <div class="main-panel" id="mpanel-precios">
 <section class="card weekly-price-panel" id="weeklyPricePanel" aria-labelledby="weeklyPriceTitle">
   <h2 id="weeklyPriceTitle">Precios semanales de Gas LP</h2>
-  <p>Busca la semana en la CNE o carga un PDF para preparar la tabla en el orden de reparto.</p>
-  <div class="weekly-price-form-actions">
-    <label for="weeklyPriceDate">Fecha dentro de la semana</label>
-    <input id="weeklyPriceDate" type="date" aria-describedby="weeklyPriceDateHelp">
-    <button type="button" class="btn-save" id="weeklyPriceSearch">Buscar en la CNE</button>
+  <div class="weekly-price-search">
+    <label for="weeklyPriceDate">¿Qué semana quieres consultar?</label>
+    <div class="weekly-price-form-actions">
+      <input id="weeklyPriceDate" type="date" aria-describedby="weeklyPriceRange">
+      <button type="button" class="btn-save" id="weeklyPriceSearch">Buscar en la CNE</button>
+    </div>
+    <p id="weeklyPriceRange" aria-live="polite"></p>
   </div>
-  <p id="weeklyPriceDateHelp">Elige cualquier día de la semana que quieres consultar, incluso si todavía no empieza.</p>
+  <details class="weekly-price-help">
+    <summary>¿Cuándo se baja un precio?</summary>
+    <p>Si el municipio de referencia tiene un precio menor, se usa ese precio. Se compara por kilo y por litro.</p>
+    <ul>
+      <li>Colotlán se compara con Tlaltenango.</li>
+      <li>Huejúcar se compara con Monte Escobedo.</li>
+      <li>Villanueva se compara con Jerez.</li>
+      <li>Zacatecas y Villa de Cos se comparan con Guadalupe.</li>
+    </ul>
+  </details>
   <form id="weeklyPriceForm">
-    <label for="weeklyPricePdf">PDF de precios máximos</label>
+    <label for="weeklyPricePdf">Cargar PDF manualmente</label>
     <input id="weeklyPricePdf" name="archivo" type="file" accept=".pdf,application/pdf" required>
-    <label class="weekly-price-option">
-      <input id="weeklyPricePhotoRules" type="checkbox" checked>
-      Incluir los ajustes de Villanueva, Zacatecas y Villa de Cos
-    </label>
-    <details class="weekly-price-help">
-      <summary>¿Cuándo se baja un precio?</summary>
-      <p>Si el municipio de referencia está más barato, se usa ese precio. La comparación se hace por kilo y por litro.</p>
-      <ul>
-        <li><strong>Siempre:</strong> Colotlán se compara con Tlaltenango y Huejúcar con Monte Escobedo.</li>
-        <li><strong>Con la casilla marcada:</strong> Villanueva se compara con Jerez. Zacatecas y Villa de Cos se comparan con Guadalupe.</li>
-      </ul>
-    </details>
     <div class="weekly-price-form-actions">
       <button type="submit" class="btn-save">Generar tabla</button>
       <button type="button" class="btn-save weekly-price-clear" id="weeklyPriceClear"><i class="fa-solid fa-eraser" aria-hidden="true"></i> Borrar carga</button>
@@ -1506,7 +1505,7 @@
   <div style="font-size:.76rem;color:#64748b;margin-bottom:.8rem;line-height:1.5">
     Cada instalación tiene su propio Permiso CRE y Clave de Instalación. Al procesar CFDIs, selecciona la instalación activa en la pestaña <strong>Procesar</strong>.
   </div>
-  <div style="overflow-x:auto;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:.8rem">
+  <div class="admin-table-scroll" tabindex="0" role="region" aria-label="Instalaciones">
     <table id="tblFacilities" style="margin-bottom:0">
       <thead>
         <tr>
@@ -1748,7 +1747,7 @@
     <strong>Entregas a XAXX010101000</strong> (Público en General): siempre se genera sin permiso — sin advertencias.<br>
     <strong>Entregas a otros RFC:</strong> se usa el permiso si existe; si no, se deja vacío — sin alertas ni bloqueos.
   </div>
-  <div style="overflow-x:auto;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:.8rem">
+  <div class="admin-table-scroll" tabindex="0" role="region" aria-label="Catálogo de permisos">
     <table id="tblProveedores" style="margin-bottom:0">
       <thead>
         <tr>
@@ -1770,7 +1769,7 @@
       <b>Permiso CRE</b> → va en <code>Nacional.PermisoClienteOProveedor</code> (identificación del proveedor en el reporte).<br>
       <b>Permiso Almacenamiento Terminal</b> → va en <code>TerminalAlmYDist.PermisoAlmYDist</code> (permiso CRE de la terminal que almacena el gas antes de enviártelo). Obligatorio para Recepciones.
     </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr auto;gap:.6rem;align-items:flex-end">
+    <div class="admin-permit-fields">
       <div class="field" style="margin:0">
         <label style="font-size:.72rem">RFC <span style="color:#e63946">*</span></label>
         <input id="provRfc" placeholder="Ej. MGC010101AAA" style="text-transform:uppercase">
