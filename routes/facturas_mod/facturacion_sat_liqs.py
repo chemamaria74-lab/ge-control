@@ -1180,7 +1180,7 @@ async def crear_factura_servicio(payload: FacturaServicioCreate, authorization: 
         tq = tq.eq("perfil_id", perfil_factura)
     tarifas = tq.execute().data or []
     if payload.cliente_id:
-        viajes_calc = [{**v, "cliente_id": payload.cliente_id} for v in viajes]
+        viajes_calc = [{**v, "cliente_id": v.get("cliente_id") or payload.cliente_id} for v in viajes]
     else:
         viajes_calc = viajes
     calculo_servicio = _sumar_calculos_servicio(viajes_calc, tarifas)
