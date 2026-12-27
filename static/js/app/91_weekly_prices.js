@@ -8,8 +8,10 @@
   const rows = node('weeklyPriceRows');
 
   let ready = null;
+  let revision = 0;
 
   function clearResult() {
+    revision++;
     ready = null;
     result.hidden = true;
     rows.replaceChildren();
@@ -24,27 +26,51 @@
     status.textContent = 'Carga borrada. Puedes seleccionar otro PDF.';
     input.focus();
   });
-  form.addEventListener('submit', async event => {
+  const dateInput = node('weeklyPriceDate');
+  const search = node('weeklyPriceSearch');
+  const upload = form.querySelector('[type="submit"]');
+  const source = node('weeklyPriceSource');
+  dateInput.value = new Intl.DateTimeFormat('sv-SE', {timeZone: 'America/Mexico_City'}).format(new Date());
+  dateInput.addEventListener('change', clearResult);
+  search.addEventListener('click', () => {
+    if (!dateInput.value) {
+      status.textContent = 'Selecciona una fecha dentro de la semana.';
+      dateInput.focus();
+      return;
+    }
+    generate(true);
+  });
+  form.addEventListener('submit', event => {
     event.preventDefault();
-    const button = event.submitter || form.querySelector('[type="submit"]');
-    if (button.disabled) return;
+    generate(false);
+  });
+
+  async function generate(fromCne) {
+    if (search.disabled) return;
     const profile = perfilId();
+    const selectedDate = dateInput.value;
     const file = node('weeklyPricePdf').files[0];
     const photoRules = node('weeklyPricePhotoRules').checked;
-    const data = new FormData(form);
+    const data = fromCne ? new FormData() : new FormData(form);
+    if (fromCne) data.set('fecha', selectedDate);
     data.set('aplicar_reglas_foto', String(photoRules));
     clearResult();
-    button.disabled = true;
-    status.textContent = 'Leyendo precios del PDF…';
+    const started = revision;
+    const current = () => revision === started && profile === perfilId() && dateInput.value === selectedDate
+      && node('weeklyPricePdf').files[0] === file
+      && node('weeklyPricePhotoRules').checked === photoRules;
+    search.disabled = upload.disabled = true;
+    const progress = fromCne ? 'Buscando el PDF oficial de esa semana…' : 'Leyendo precios del PDF…';
+    status.textContent = progress;
     try {
-      const response = await fetch('/api/settings/precios-gas-lp', {
-        method: 'POST', headers: authHeader(), body: data,
-      });
+      const endpoint = '/api/settings/precios-gas-lp' + (fromCne ? '/cne' : '');
+      const response = await fetch(endpoint, {method: 'POST', headers: authHeader(), body: data});
       const output = await response.json();
-      if (profile !== perfilId() || node('weeklyPricePdf').files[0] !== file
-          || node('weeklyPricePhotoRules').checked !== photoRules) return;
-      if (!response.ok) throw new Error(typeof output.detail === 'string' ? output.detail : 'No se pudo leer el PDF.');
+      if (!current()) return;
+      if (!response.ok) throw new Error(typeof output.detail === 'string' ? output.detail : 'No se pudo generar la tabla.');
       node('weeklyPriceCaption').textContent = `Vigencia ${output.vigencia}`;
+      source.hidden = !output.fuente_url;
+      if (output.fuente_url) source.href = output.fuente_url;
       for (const price of output.filas) {
         const row = rows.insertRow();
         row.insertCell().textContent = price.municipio;
@@ -62,13 +88,12 @@
       result.hidden = false;
       status.textContent = `Tabla lista con ${output.filas.length} municipios.`;
     } catch (error) {
-      if (profile === perfilId() && node('weeklyPricePdf').files[0] === file
-          && node('weeklyPricePhotoRules').checked === photoRules) status.textContent = error.message;
+      if (current()) status.textContent = error.message;
     } finally {
-      button.disabled = false;
-      if (status.textContent === 'Leyendo precios del PDF…') status.textContent = '';
+      search.disabled = upload.disabled = false;
+      if (status.textContent === progress) status.textContent = '';
     }
-  });
+  }
   node('weeklyPriceDownload').addEventListener('click', () => {
     if (!ready || ready.profile !== perfilId()) {
       clearResult();
