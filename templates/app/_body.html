@@ -171,6 +171,7 @@
   <button class="main-nav-tab active" data-main="historial"><i class="fa-solid fa-file-lines"></i> <span data-i18n="nav.historial">Reportes SAT</span></button>
   <button class="main-nav-tab" data-main="controles"><i class="fa-solid fa-gauge-high"></i> <span data-i18n="nav.controles">Inventario</span></button>
   <button class="main-nav-tab" data-main="proveedores"><i class="fa-solid fa-truck-fast"></i> <span data-i18n="nav.proveedores">Proveedores</span></button>
+  <button class="main-nav-tab" type="button" data-main="precios"><i class="fa-solid fa-tags" aria-hidden="true"></i> Precios semanales</button>
   <button class="main-nav-tab" data-main="config"><i class="fa-solid fa-gear"></i> Administración</button>
   <button class="main-nav-tab" id="tabAdmin" data-main="admin" style="display:none"><i class="fa-solid fa-users-gear"></i> Asistentes</button>
 </div>
@@ -1320,12 +1321,8 @@
 <!-- ══════════════════════════════════════════════════════════════════════
      PANEL: CONFIGURACIÓN
      ══════════════════════════════════════════════════════════════ -->
-<div class="main-panel" id="mpanel-config">
-<nav class="weekly-price-tabs" aria-label="Administración de Gas LP">
-  <button type="button" class="btn-save" id="weeklyPriceSettingsTab" aria-pressed="true">Configuración</button>
-  <button type="button" class="btn-save" id="weeklyPriceTab" aria-pressed="false">Precios semanales</button>
-</nav>
-<section class="card weekly-price-panel" id="weeklyPricePanel" hidden aria-labelledby="weeklyPriceTitle">
+<div class="main-panel" id="mpanel-precios">
+<section class="card weekly-price-panel" id="weeklyPricePanel" aria-labelledby="weeklyPriceTitle">
   <h2 id="weeklyPriceTitle">Precios semanales de Gas LP</h2>
   <p>Sube el PDF de precios máximos de la CNE para preparar la tabla en el orden de reparto.</p>
   <form id="weeklyPriceForm">
@@ -1335,11 +1332,17 @@
       <input id="weeklyPricePhotoRules" type="checkbox" checked>
       Aplicar también las referencias de la hoja de ejemplo
     </label>
-    <p class="weekly-price-help">Confirmadas: Colotlán toma Tlaltenango y Huejúcar toma Monte Escobedo si su referencia es más barata. Hoja de ejemplo: Villanueva toma Jerez y Zacatecas y Villa de Cos toman Guadalupe con la misma condición.</p>
-    <button type="submit" class="btn-save">Generar tabla</button>
+    <details class="weekly-price-help"><summary>Ver reglas de ajuste</summary><p>Confirmadas: Colotlán toma Tlaltenango y Huejúcar toma Monte Escobedo si su referencia es más barata. Hoja de ejemplo: Villanueva toma Jerez y Zacatecas y Villa de Cos toman Guadalupe con la misma condición.</p></details>
+    <div class="weekly-price-form-actions">
+      <button type="submit" class="btn-save">Generar tabla</button>
+      <button type="button" class="btn-save weekly-price-clear" id="weeklyPriceClear"><i class="fa-solid fa-eraser" aria-hidden="true"></i> Borrar carga</button>
+    </div>
   </form>
   <p id="weeklyPriceStatus" role="status"></p>
   <div class="weekly-price-result" id="weeklyPriceResult" hidden>
+    <div class="weekly-price-result-actions">
+      <button type="button" class="btn-save" id="weeklyPriceDownload"><i class="fa-solid fa-download" aria-hidden="true"></i> Descargar PNG</button>
+    </div>
     <table>
       <caption id="weeklyPriceCaption"></caption>
       <thead><tr><th scope="col">Municipio</th><th scope="col">Kilo</th><th scope="col">Litro</th><th scope="col">30 kg</th></tr></thead>
@@ -1348,7 +1351,10 @@
     <p class="weekly-price-help">Precios en MXN con IVA. El cilindro se calcula con 30 veces el precio por kilo.</p>
   </div>
 </section>
-<div id="weeklyPriceSettings">
+</div>
+
+<div class="main-panel" id="mpanel-config">
+
 
 
 <div class="admin-config-grid" hidden aria-hidden="true" style="display:none">
@@ -1851,7 +1857,6 @@
   </div>
 </div>
 
-</div><!-- /weeklyPriceSettings -->
 </div><!-- /mpanel-config -->
 
 
