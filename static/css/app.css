@@ -401,3 +401,15 @@ tr:hover td{background:#f8fafc}
 @media(max-width:420px){
   .hist-delivery-origin-actions .admin-auto-btn{flex:1 1 100%}
 }
+
+.weekly-price-tabs { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+.weekly-price-tabs [aria-pressed="false"] { background: #fff; color: #7a1e2c; border: 1px solid #dbc7cb; }
+.weekly-price-panel [hidden], #weeklyPricePanel[hidden], #weeklyPriceSettings[hidden] { display: none !important; }
+.weekly-price-option { display: flex; align-items: center; gap: .5rem; margin-top: .8rem; }
+.weekly-price-help { color: #475569; font-size: .9rem; }
+.weekly-price-result { overflow-x: auto; }
+.weekly-price-result table { width: 100%; border-collapse: collapse; }
+.weekly-price-result caption { font-weight: 700; text-align: left; padding: .5rem 0; }
+.weekly-price-result th, .weekly-price-result td { border-bottom: 1px solid #e2e8f0; padding: .6rem; text-align: left; }
+.weekly-price-result th { background: #f4eeee; }
+.weekly-price-result td small { display: block; color: #475569; }
