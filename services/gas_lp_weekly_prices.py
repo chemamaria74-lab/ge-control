@@ -31,8 +31,13 @@ MUNICIPIOS = (
     ("Teocaltiche", "Jalisco", "Teocaltiche"),
     ("Nochistlán", "Zacatecas", "Nochistlán de Mejía"),
 )
-REGLAS_CONFIRMADAS = {"Colotlán": "Tlaltenango", "Huejúcar": "Monte Escobedo"}
-REGLAS_DE_LA_FOTO = {"Villanueva": "Jerez", "Zacatecas": "Guadalupe", "Villa de Cos": "Guadalupe"}
+REFERENCIAS = {
+    "Colotlán": "Tlaltenango",
+    "Huejúcar": "Monte Escobedo",
+    "Villanueva": "Jerez",
+    "Zacatecas": "Guadalupe",
+    "Villa de Cos": "Guadalupe",
+}
 SIN_CILINDRO = {"Jalpa", "Aguascalientes"}
 
 
@@ -41,7 +46,7 @@ def _key(text: str) -> str:
     return " ".join("".join(c for c in clean if not unicodedata.combining(c)).casefold().split())
 
 
-def calculate_weekly_prices(content: bytes, *, apply_photo_rules: bool = True) -> dict:
+def calculate_weekly_prices(content: bytes) -> dict:
     reader = PdfReader(BytesIO(content))
     if not 1 <= len(reader.pages) <= 150:
         raise ValueError("El PDF debe tener entre 1 y 150 páginas.")
@@ -69,10 +74,9 @@ def calculate_weekly_prices(content: bytes, *, apply_photo_rules: bool = True) -
     missing = [label for label, _, _ in MUNICIPIOS if label not in official]
     if missing:
         raise ValueError("Faltan precios en el PDF para " + ", ".join(missing) + ".")
-    references = {**REGLAS_CONFIRMADAS, **(REGLAS_DE_LA_FOTO if apply_photo_rules else {})}
     rows = []
     for label, state, _ in MUNICIPIOS:
-        reference = references.get(label)
+        reference = REFERENCIAS.get(label)
         max_kg, max_liter = official[label]
         ref_kg, ref_liter = official[reference] if reference else (max_kg, max_liter)
         kg, liter = min(max_kg, ref_kg), min(max_liter, ref_liter)
@@ -124,7 +128,7 @@ def _read_cne(client: httpx.Client, url: str, limit: int) -> bytes:
         return bytes(result)
 
 
-def fetch_weekly_prices(day: date, *, apply_photo_rules: bool = True) -> dict:
+def fetch_weekly_prices(day: date) -> dict:
     from html.parser import HTMLParser
 
     class Links(HTMLParser):
@@ -163,7 +167,7 @@ def fetch_weekly_prices(day: date, *, apply_photo_rules: bool = True) -> dict:
                 content = _read_cne(client, url, 8 * 1024 * 1024)
                 if not content.startswith(b"%PDF-"):
                     raise ValueError("La CNE no devolvió un PDF válido.")
-                result = calculate_weekly_prices(content, apply_photo_rules=apply_photo_rules)
+                result = calculate_weekly_prices(content)
                 if _price_period(result["vigencia"]) != period:
                     raise ValueError("La vigencia escrita en el PDF no coincide con el enlace de la CNE.")
                 return {**result, "fuente_url": url}
