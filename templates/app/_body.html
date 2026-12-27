@@ -1330,9 +1330,16 @@
     <input id="weeklyPricePdf" name="archivo" type="file" accept=".pdf,application/pdf" required>
     <label class="weekly-price-option">
       <input id="weeklyPricePhotoRules" type="checkbox" checked>
-      Aplicar también las referencias de la hoja de ejemplo
+      Incluir los ajustes de Villanueva, Zacatecas y Villa de Cos
     </label>
-    <details class="weekly-price-help"><summary>Ver reglas de ajuste</summary><p>Confirmadas: Colotlán toma Tlaltenango y Huejúcar toma Monte Escobedo si su referencia es más barata. Hoja de ejemplo: Villanueva toma Jerez y Zacatecas y Villa de Cos toman Guadalupe con la misma condición.</p></details>
+    <details class="weekly-price-help">
+      <summary>¿Cuándo se baja un precio?</summary>
+      <p>Si el municipio de referencia está más barato, se usa ese precio. La comparación se hace por kilo y por litro.</p>
+      <ul>
+        <li><strong>Siempre:</strong> Colotlán se compara con Tlaltenango y Huejúcar con Monte Escobedo.</li>
+        <li><strong>Con la casilla marcada:</strong> Villanueva se compara con Jerez. Zacatecas y Villa de Cos se comparan con Guadalupe.</li>
+      </ul>
+    </details>
     <div class="weekly-price-form-actions">
       <button type="submit" class="btn-save">Generar tabla</button>
       <button type="button" class="btn-save weekly-price-clear" id="weeklyPriceClear"><i class="fa-solid fa-eraser" aria-hidden="true"></i> Borrar carga</button>
