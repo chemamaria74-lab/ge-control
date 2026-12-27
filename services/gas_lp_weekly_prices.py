@@ -1,6 +1,10 @@
 """Read the CNE price table and prepare the Gas LP distribution worksheet."""
 import re
 import unicodedata
+from datetime import date
+from urllib.parse import urljoin, urlsplit, unquote
+
+import httpx
 from decimal import Decimal
 from io import BytesIO
 
@@ -79,3 +83,90 @@ def calculate_weekly_prices(content: bytes, *, apply_photo_rules: bool = True) -
             "referencia": reference,
         })
     return {"vigencia": validity, "filas": rows}
+
+
+CNE_PAGES = (
+    "https://www.gob.mx/cne/articulos/precios-maximos-de-gas-lp-399035",
+    "https://www.gob.mx/cne/documentos/precios-maximos-aplicables-de-gas-lp-399897",
+)
+MONTHS = (
+    "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+    "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+)
+PERIOD = re.compile(
+    r"\b(\d{1,2})(?: de ([a-z]+)(?: de (\d{4}))?)? al "
+    r"(\d{1,2}) de ([a-z]+) de (\d{4})\b"
+)
+
+
+def _price_period(text: str):
+    match = PERIOD.search(_key(re.sub(r"[_–—-]+", " ", text)))
+    if not match:
+        return None
+    day, month, year, end_day, end_month, end_year = match.groups()
+    try:
+        last_month = MONTHS.index(end_month) + 1
+        first_month = MONTHS.index(month) + 1 if month else last_month
+        first_year = int(year) if year else int(end_year) - int(first_month > last_month)
+        return date(first_year, first_month, int(day)), date(int(end_year), last_month, int(end_day))
+    except ValueError:
+        return None
+
+
+def _read_cne(client: httpx.Client, url: str, limit: int) -> bytes:
+    with client.stream("GET", url) as response:
+        response.raise_for_status()
+        result = bytearray()
+        for chunk in response.iter_bytes():
+            if len(result) + len(chunk) > limit:
+                raise ValueError("El archivo publicado por la CNE supera el límite de lectura.")
+            result.extend(chunk)
+        return bytes(result)
+
+
+def fetch_weekly_prices(day: date, *, apply_photo_rules: bool = True) -> dict:
+    from html.parser import HTMLParser
+
+    class Links(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.hrefs = []
+
+        def handle_starttag(self, tag, attrs):
+            href = dict(attrs).get("href")
+            if tag == "a" and href:
+                self.hrefs.append(href)
+
+    available = False
+    with httpx.Client(timeout=8, follow_redirects=False) as client:
+        for page in CNE_PAGES:
+            try:
+                html = _read_cne(client, page, 8 * 1024 * 1024)
+            except httpx.HTTPError:
+                continue
+            available = True
+            links = Links()
+            links.feed(html.decode("utf-8", errors="replace"))
+            for href in links.hrefs:
+                target = urlsplit(urljoin(page, href))
+                if (target.scheme, target.netloc) != ("https", "www.gob.mx"):
+                    continue
+                if not re.fullmatch(r"/cms/uploads/attachment/file/\d+/[^/]+\.pdf", target.path, re.I):
+                    continue
+                filename = unquote(target.path.rsplit("/", 1)[-1])
+                if not _key(filename.replace("_", " ")).startswith("precios maximos vigentes"):
+                    continue
+                period = _price_period(filename)
+                if not period or not period[0] <= day <= period[1]:
+                    continue
+                url = f"https://www.gob.mx{target.path}"
+                content = _read_cne(client, url, 8 * 1024 * 1024)
+                if not content.startswith(b"%PDF-"):
+                    raise ValueError("La CNE no devolvió un PDF válido.")
+                result = calculate_weekly_prices(content, apply_photo_rules=apply_photo_rules)
+                if _price_period(result["vigencia"]) != period:
+                    raise ValueError("La vigencia escrita en el PDF no coincide con el enlace de la CNE.")
+                return {**result, "fuente_url": url}
+    if not available:
+        raise httpx.RequestError("No se pudo consultar gob.mx.")
+    raise LookupError("No encontramos un PDF de la CNE para esa fecha. Verifica la fecha o carga el PDF si ya lo tienes.")
