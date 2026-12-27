@@ -30,11 +30,33 @@
   const search = node('weeklyPriceSearch');
   const upload = form.querySelector('[type="submit"]');
   const source = node('weeklyPriceSource');
-  dateInput.value = new Intl.DateTimeFormat('sv-SE', {timeZone: 'America/Mexico_City'}).format(new Date());
-  dateInput.addEventListener('change', clearResult);
+  const range = node('weeklyPriceRange');
+  const displayDate = new Intl.DateTimeFormat('es-MX', {
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC',
+  });
+
+  function selectWeek(value, upcoming = false) {
+    if (!value) {
+      range.textContent = 'Elige una fecha para ver la vigencia de domingo a sábado.';
+      return;
+    }
+    const start = new Date(`${value}T00:00:00Z`);
+    start.setUTCDate(start.getUTCDate() - start.getUTCDay() + (upcoming ? 7 : 0));
+    const end = new Date(start);
+    end.setUTCDate(start.getUTCDate() + 6);
+    dateInput.value = start.toISOString().slice(0, 10);
+    range.textContent = `Del ${displayDate.format(start)} al ${displayDate.format(end)}`;
+  }
+
+  const today = new Intl.DateTimeFormat('sv-SE', {timeZone: 'America/Mexico_City'}).format(new Date());
+  selectWeek(today, true);
+  dateInput.addEventListener('change', () => {
+    selectWeek(dateInput.value);
+    clearResult();
+  });
   search.addEventListener('click', () => {
     if (!dateInput.value) {
-      status.textContent = 'Selecciona una fecha dentro de la semana.';
+      status.textContent = 'Selecciona la semana que quieres consultar.';
       dateInput.focus();
       return;
     }
@@ -50,15 +72,12 @@
     const profile = perfilId();
     const selectedDate = dateInput.value;
     const file = node('weeklyPricePdf').files[0];
-    const photoRules = node('weeklyPricePhotoRules').checked;
     const data = fromCne ? new FormData() : new FormData(form);
     if (fromCne) data.set('fecha', selectedDate);
-    data.set('aplicar_reglas_foto', String(photoRules));
     clearResult();
     const started = revision;
     const current = () => revision === started && profile === perfilId() && dateInput.value === selectedDate
-      && node('weeklyPricePdf').files[0] === file
-      && node('weeklyPricePhotoRules').checked === photoRules;
+      && node('weeklyPricePdf').files[0] === file;
     search.disabled = upload.disabled = true;
     const progress = fromCne ? 'Buscando el PDF oficial de esa semana…' : 'Leyendo precios del PDF…';
     status.textContent = progress;
