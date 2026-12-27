@@ -7,7 +7,7 @@
 import json
 import os
 import logging
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, EmailStr, TypeAdapter, field_validator
 from typing import Optional, Any
@@ -322,3 +322,30 @@ async def save_settings(
         "perfil_id": perfil_id,
         "settings":  saved,
     })
+
+
+@router.post("/settings/precios-gas-lp")
+def preview_weekly_gas_lp_prices(
+    archivo: UploadFile = File(...),
+    aplicar_reglas_foto: bool = Form(True),
+    authorization: str = Header(default=""),
+    x_perfil_id: str = Header(default=""),
+):
+    from pypdf.errors import PdfReadError
+    from services.gas_lp_weekly_prices import calculate_weekly_prices
+
+    user_id, token = _auth(authorization)
+    _deny_assistant_config(user_id, token)
+    _require_active_profile(user_id, _require_perfil_id(x_perfil_id))
+    limit = 8 * 1024 * 1024
+    content = archivo.file.read(limit + 1)
+    if len(content) > limit:
+        raise HTTPException(413, "El PDF supera el límite de 8 MB.")
+    if not content.startswith(b"%PDF-"):
+        raise HTTPException(422, "Selecciona un archivo PDF válido.")
+    try:
+        return calculate_weekly_prices(content, apply_photo_rules=aplicar_reglas_foto)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except PdfReadError as exc:
+        raise HTTPException(422, "No se pudo leer el PDF. Descarga de nuevo el archivo de la CNE.") from exc
