@@ -64,7 +64,7 @@ function resetDashboard(){
   document.getElementById('kLitrosFacturados').textContent='0.00 L';
   document.getElementById('kPPDDetalle').textContent='0 facturas · 0.00 L';
   const scope=document.getElementById('dashboardScope');
-  scope.innerHTML='<option value="todas">Todas las instalaciones</option><option value="plantas">Solo plantas</option><option value="estaciones">Solo estaciones</option><option value="sin_clasificar">Sin clasificar</option>';
+  scope.innerHTML='<option value="todas">Todas las instalaciones</option>';
   dashboardExcluded.classList.add('hidden');dashboardBreakdown.classList.add('hidden');
   dashboardPrompt.textContent='Selecciona un mes y presiona Buscar dashboard.';
   dashboardSearchButton.disabled=false;
