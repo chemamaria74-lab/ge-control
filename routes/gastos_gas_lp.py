@@ -671,29 +671,21 @@ def _is_without_folio(value: Any) -> bool:
 
 
 def _invoice_alerts(ctx: dict[str, Any], *, supplier_id: int, invoice_number: str,
-                    invoice_date: date, total_mxn: float, exclude_invoice_id: int | None = None,
-                    registered_matches: list[dict[str, Any]] | None = None) -> list[str]:
-    rows = _base_query(ctx, "gas_lp_expense_invoices").eq("supplier_id", supplier_id).execute().data or []
+                    invoice_date: date, total_mxn: float, exclude_invoice_id: int | None = None) -> list[str]:
+    rows = _base_query(ctx, "gas_lp_expense_invoices").execute().data or []
     rows = [
         row for row in rows
         if int(row.get("id") or 0) != int(exclude_invoice_id or 0)
         and row.get("status") not in {"rejected", "cancelled"}
     ]
     alerts: list[str] = []
-    matches = [
-        row for row in rows
-        if not _is_without_folio(invoice_number)
-        and int(row.get("supplier_id") or 0) == int(supplier_id)
+    if not _is_without_folio(invoice_number) and any(
+        int(row.get("supplier_id") or 0) == int(supplier_id)
         and not _is_without_folio(row.get("invoice_number"))
         and _normalize(row.get("invoice_number")) == _normalize(invoice_number)
-    ]
-    if matches:
+        for row in rows
+    ):
         alerts.append("Número de factura repetido para este proveedor.")
-        if registered_matches is not None:
-            registered_matches.extend(
-                {key: row.get(key) for key in ("id", "supplier_id", "invoice_number", "invoice_date", "total_mxn", "status", "paid_on")}
-                for row in matches
-            )
     if any(
         int(row.get("supplier_id") or 0) == int(supplier_id)
         and str(row.get("invoice_date") or "")[:10] == invoice_date.isoformat()
@@ -702,6 +694,53 @@ def _invoice_alerts(ctx: dict[str, Any], *, supplier_id: int, invoice_number: st
     ):
         alerts.append("Ya existe una factura del mismo proveedor, fecha e importe.")
     return alerts
+
+
+def _supplier_invoice_history(ctx: dict[str, Any], supplier_id: int) -> list[dict[str, Any]]:
+    """Read the selected company's supplier history, including older invoices."""
+    rows = []
+    offset = 0
+    while True:
+        page = (_base_query(ctx, "gas_lp_expense_invoices")
+                .eq("supplier_id", supplier_id).order("id")
+                .range(offset, offset + 499).execute().data or [])
+        rows.extend(page)
+        if len(page) < 500:
+            return rows
+        offset += len(page)
+
+
+def _duplicate_invoice_details(rows, invoice_number, invoice_date, total_mxn):
+    """Same supplier and folio; for S/F use exact date and amount instead."""
+    details = []
+    for row in rows:
+        if row.get("status") == "cancelled" or _normalize(row.get("invoice_number")) != _normalize(invoice_number):
+            continue
+        exact = (str(row.get("invoice_date") or "")[:10] == str(invoice_date)[:10]
+                 and round(float(row.get("total_mxn") or 0), 2) == round(total_mxn, 2))
+        if not exact and (_is_without_folio(invoice_number) or row.get("status") == "rejected"):
+            continue
+        details.append({key: row.get(key) for key in (
+            "id", "supplier_id", "invoice_number", "invoice_date", "total_mxn",
+            "status", "paid_amount_mxn", "paid_on", "paid_at",
+        )})
+    return details
+
+
+def _registered_invoice_entry(supplier_id, supplier_name, invoice_number, existing):
+    return {"supplier_id": supplier_id, "supplier_name": supplier_name,
+            "invoice_number": invoice_number.strip(), "existing": existing,
+            "alerts": ["Esta factura ya está registrada."]}
+
+
+def _reject_registered_invoice(ctx, supplier_id, supplier_name, invoice_number, invoice_date, total_mxn):
+    existing = _duplicate_invoice_details(
+        _supplier_invoice_history(ctx, supplier_id), invoice_number, invoice_date, total_mxn)
+    if existing:
+        raise HTTPException(409, {
+            "message": "Esta factura ya está registrada. No se agregó otra vez.",
+            "skipped_duplicates": [_registered_invoice_entry(supplier_id, supplier_name, invoice_number, existing)],
+        })
 
 
 def _send_payment_notification(ctx: dict[str, Any], invoice: dict[str, Any]) -> dict[str, Any]:
@@ -1516,6 +1555,8 @@ def apply_supplier_advances(payload: SupplierAdvanceApply, token: str = Query(de
                  .eq("validation_status", "validated").eq("status", "active").limit(1).execute().data or [])
     if not suppliers:
         raise HTTPException(400, "Proveedor no disponible en esta empresa.")
+    _reject_registered_invoice(ctx, payload.supplier_id, suppliers[0].get("commercial_name") or "Proveedor",
+                               payload.invoice_number, payload.invoice_date, payload.total_mxn)
     alerts = _invoice_alerts(
         ctx, supplier_id=payload.supplier_id, invoice_number=payload.invoice_number,
         invoice_date=payload.invoice_date, total_mxn=payload.total_mxn,
@@ -1585,6 +1626,12 @@ def create_invoice_from_vouchers(payload: VoucherInvoiceCreate, token: str = Que
     total = round(sum(float(row["amount_mxn"]) for row in rows), 2)
     if abs(total - round(payload.total_mxn, 2)) > MONEY_TOLERANCE:
         raise HTTPException(400, f"El total debe coincidir con la suma de los vales: ${total:,.2f}.")
+    if ctx.get("is_admin"):
+        supplier_id = int(rows[0]["supplier_id"])
+        suppliers = (_base_query(ctx, "gas_lp_expense_suppliers").eq("id", supplier_id)
+                     .limit(1).execute().data or [{}])
+        _reject_registered_invoice(ctx, supplier_id, suppliers[0].get("commercial_name") or "Proveedor",
+                                   payload.invoice_number, payload.invoice_date, total)
     alerts = _invoice_alerts(
         ctx, supplier_id=int(rows[0]["supplier_id"]), invoice_number=payload.invoice_number,
         invoice_date=payload.invoice_date, total_mxn=total,
@@ -1651,6 +1698,8 @@ def create_direct_invoice(payload: DirectInvoiceCreate, token: str = Query(defau
                .eq("status", "active").limit(1).execute().data or [])
     if not concept:
         raise HTTPException(400, "Concepto no disponible en esta empresa.")
+    _reject_registered_invoice(ctx, payload.supplier_id, supplier[0].get("commercial_name") or "Proveedor",
+                               payload.invoice_number, payload.invoice_date, payload.total_mxn)
     alerts = _invoice_alerts(
         ctx, supplier_id=payload.supplier_id, invoice_number=payload.invoice_number,
         invoice_date=payload.invoice_date, total_mxn=payload.total_mxn,
@@ -1669,7 +1718,14 @@ def create_direct_invoice(payload: DirectInvoiceCreate, token: str = Query(defau
         "status": "sent_to_accountant", "sent_to_accountant_at": _now(),
         "observation": "Alerta: " + " ".join(alerts) if alerts else "",
     }
-    created_rows, duplicates = _insert_expense_invoices(ctx, row)
+    try:
+        created_rows, duplicates = _insert_expense_invoices(ctx, row)
+    except HTTPException as exc:
+        if exc.status_code == 409:
+            # A concurrent insert may have won after the preview.
+            _reject_registered_invoice(ctx, payload.supplier_id, supplier[0].get("commercial_name") or "Proveedor",
+                                       payload.invoice_number, payload.invoice_date, payload.total_mxn)
+        raise
     if not created_rows:
         raise HTTPException(500, "No se pudo confirmar la captura.")
     created = created_rows[0]
@@ -1750,25 +1806,27 @@ def create_direct_invoice_batch(payload: DirectInvoiceBatchCreate, token: str = 
     alerts_by_invoice: list[dict[str, Any]] = []
     skipped_duplicates: list[dict[str, Any]] = []
     eligible = []
+    histories = {supplier_id: _supplier_invoice_history(ctx, supplier_id) for supplier_id in set(supplier_ids)}
     for index, (line, supplier_id) in enumerate(zip(payload.invoices, supplier_ids)):
-        registered_matches: list[dict[str, Any]] = []
-        alerts = _invoice_alerts(
-            ctx, supplier_id=supplier_id, invoice_number=line.invoice_number,
-            invoice_date=line.invoice_date, total_mxn=line.total_mxn, registered_matches=registered_matches,
-        )
-        # Same date and amount is only a review warning: recurring suppliers
-        # commonly issue several different folios for the same amount. The
-        # previous batch path skipped every alert, while single capture saved
-        # these invoices, which made multi-capture appear broken.
-        duplicate_alerts = [alert for alert in alerts if alert.startswith("Número de factura repetido")]
-        if duplicate_alerts:
-            skipped_duplicates.append({"supplier_id": supplier_id, "supplier_name": supplier_names[supplier_id], "invoice_number": line.invoice_number.strip(), "alerts": duplicate_alerts, "registered_invoices": registered_matches})
+        history = histories[supplier_id]
+        existing = _duplicate_invoice_details(history, line.invoice_number, line.invoice_date, line.total_mxn)
+        if existing:
+            entry = _registered_invoice_entry(supplier_id, supplier_names[supplier_id], line.invoice_number, existing)
+            skipped_duplicates.append(entry)
             alerts_by_invoice.append({
-                "supplier_id": supplier_id, "invoice_number": line.invoice_number.strip(), "alerts": duplicate_alerts, "skipped": True,
+                "supplier_id": supplier_id, "invoice_number": line.invoice_number.strip(),
+                "alerts": entry["alerts"], "skipped": True,
             })
             continue
+        # Equal amounts on the same day can be legitimate different invoices.
+        alerts = ["Ya existe una factura del mismo proveedor, fecha e importe."] if any(
+            row.get("status") not in {"rejected", "cancelled"}
+            and str(row.get("invoice_date") or "")[:10] == line.invoice_date.isoformat()
+            and abs(float(row.get("total_mxn") or 0) - round(line.total_mxn, 2)) <= MONEY_TOLERANCE
+            for row in history
+        ) else []
         if payload.preview_only:
-            eligible.append({"index": index, "invoice_number": line.invoice_number.strip(), "supplier_name": supplier_names[supplier_id]})
+            eligible.append({"index": index, "invoice_number": line.invoice_number.strip(), "supplier_name": supplier_names[supplier_id], "invoice_date": line.invoice_date.isoformat(), "total_mxn": round(line.total_mxn, 2)})
             continue
         rows.append({
             "tenant_id": ctx["tenant_id"], "profile_id": ctx["perfil_id"], "supplier_id": supplier_id,
@@ -1799,9 +1857,7 @@ def create_direct_invoice_batch(payload: DirectInvoiceBatchCreate, token: str = 
                 "supplier_name": supplier_names[request_row["supplier_id"]],
                 "invoice_number": request_row["invoice_number"],
                 "alerts": ["Factura duplicada detectada durante el guardado; no se agregó otra vez a pagos."],
-                "registered_invoices": [
-                    {key: item.get(key) for key in ("id", "supplier_id", "invoice_number", "invoice_date", "total_mxn", "status", "paid_on")}
-                ],
+                "existing": _duplicate_invoice_details([item], request_row["invoice_number"], request_row["invoice_date"], request_row["total_mxn"]),
             })
             _audit(ctx, "invoice", int(item["id"]), "duplicate_capture_rejected", after={
                 "invoice_number": request_row["invoice_number"],
@@ -1845,12 +1901,9 @@ def list_invoices(status: str = Query(default=""), search: str = Query(default="
                   limit: int = Query(default=200, ge=1, le=500), token: str = Query(default=""),
                   authorization: str = Header(default=""),
                   x_flotilla_access: str = Header(default="", alias="X-Flotilla-Access"),
-                  x_perfil_id: str = Header(default="", alias="X-Perfil-ID"),
-                  invoice_id: int | None = None):
+                  x_perfil_id: str = Header(default="", alias="X-Perfil-ID")):
     ctx = _ctx(authorization, x_flotilla_access, token, x_perfil_id)
     query = _base_query(ctx, "gas_lp_expense_invoices")
-    if invoice_id is not None:
-        query = query.eq("id", invoice_id)
     if ctx["is_manager"]:
         query = query.eq("created_by_type", "manager").eq("created_by", ctx["actor_id"])
     if payable_only:
