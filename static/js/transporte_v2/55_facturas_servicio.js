@@ -1338,21 +1338,21 @@ function trv2RenderServiceGeneratedTables() {
   if (facturadas) {
     facturadas.innerHTML = filteredInvoices.length ? filteredInvoices.map(item => `
       <tr>
-        <td class="trv2-service-action-cell">
+        <td data-label="Fecha ingreso">${trv2Esc(trv2DisplayDate(item.fecha_emision || item.fecha_cfdi || item.created_at || item.fecha || ''))}</td>
+        <td data-label="Origen"><span class="trv2-service-main">${trv2Esc(trv2ServiceInvoiceRouteValue(item, 'origen') || '—')}</span></td>
+        <td data-label="Destino"><span class="trv2-service-main">${trv2Esc(trv2ServiceInvoiceRouteValue(item, 'destino') || '—')}</span></td>
+        <td data-label="Litros" class="trv2-num">${trv2ServiceNumber(trv2ServiceInvoiceQuantity(item, 'litros'))}</td>
+        <td data-label="Kilos" class="trv2-num">${trv2ServiceNumber(trv2ServiceInvoiceQuantity(item, 'kilos'))}</td>
+        <td data-label="Chofer"><span class="trv2-service-main">${trv2Esc(trv2ServiceInvoiceDriver(item) || '—')}</span></td>
+        <td data-label="Carta Porte"><strong title="${trv2Esc((item.metadata || {}).uuid_carta_porte_base || '')}">${trv2Esc(trv2ServiceInvoiceCartaPorte(item) || '—')}</strong></td>
+        <td data-label="Carta Ingreso"><strong>${trv2Esc(trv2ServiceInvoiceFolio(item))}</strong>${(item.metadata || {}).sync_pending ? '<br><small><i class="fa-solid fa-spinner fa-spin"></i> Actualizando…</small>' : ''}</td>
+        <td data-label="UUID ingreso"><span class="trv2-service-uuid" title="${trv2Esc(item.uuid_sat || item.uuid_cfdi || '')}">${trv2Esc(trv2ServiceShortUuid(item.uuid_sat || item.uuid_cfdi || 'Pendiente de timbrar'))}</span></td>
+        <td data-label="Total" class="trv2-num"><strong>${trv2ServiceMoney(item.total)}</strong></td>
+        <td data-label="Acciones" class="trv2-service-action-cell">
           <div class="trv2-service-actions">
             ${item.id ? `<button class="trv2-mini-btn" type="button" title="Abrir PDF en otra pestaña" onclick="trv2OpenServiceArtifact(${Number(item.id)}, 'pdf')">PDF</button><button class="trv2-mini-btn" type="button" onclick="trv2OpenServiceArtifact(${Number(item.id)}, 'xml', true)">XML</button><button class="trv2-mini-icon-btn trv2-mini-icon-danger" type="button" title="Cancelar Carta Ingreso" aria-label="Cancelar Carta Ingreso" onclick="trv2CancelServiceInvoice(${Number(item.id)})"><i class="fa-solid fa-ban"></i></button>` : 'Pendiente'}
           </div>
         </td>
-        <td>${trv2Esc(trv2DisplayDate(item.fecha_emision || item.fecha_cfdi || item.created_at || item.fecha || ''))}</td>
-        <td><span class="trv2-service-main">${trv2Esc(trv2ServiceInvoiceRouteValue(item, 'origen') || '—')}</span></td>
-        <td><span class="trv2-service-main">${trv2Esc(trv2ServiceInvoiceRouteValue(item, 'destino') || '—')}</span></td>
-        <td class="trv2-num">${trv2ServiceNumber(trv2ServiceInvoiceQuantity(item, 'litros'))}</td>
-        <td class="trv2-num">${trv2ServiceNumber(trv2ServiceInvoiceQuantity(item, 'kilos'))}</td>
-        <td><span class="trv2-service-main">${trv2Esc(trv2ServiceInvoiceDriver(item) || '—')}</span></td>
-        <td><strong title="${trv2Esc((item.metadata || {}).uuid_carta_porte_base || '')}">${trv2Esc(trv2ServiceInvoiceCartaPorte(item) || '—')}</strong></td>
-        <td><strong>${trv2Esc(trv2ServiceInvoiceFolio(item))}</strong>${(item.metadata || {}).sync_pending ? '<br><small><i class="fa-solid fa-spinner fa-spin"></i> Actualizando…</small>' : ''}</td>
-        <td><span class="trv2-service-uuid" title="${trv2Esc(item.uuid_sat || item.uuid_cfdi || '')}">${trv2Esc(trv2ServiceShortUuid(item.uuid_sat || item.uuid_cfdi || 'Pendiente de timbrar'))}</span></td>
-        <td class="trv2-num"><strong>${trv2ServiceMoney(item.total)}</strong></td>
       </tr>
     `).join('') : '<tr><td colspan="11"><div class="trv2-empty">No hay Cartas Ingreso facturadas para este producto, periodo o búsqueda.</div></td></tr>';
   }

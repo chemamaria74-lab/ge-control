@@ -288,7 +288,7 @@ function trv2RenderStampedCartaPorteList(filter = 'hoy', items = []) {
         <td data-label="UUID"><code title="${trv2Esc(uuid)}">${trv2Esc(uuid)}</code>${cancelled ? '<span class="trv2-cp-status trv2-cp-status-cancelled">Cancelada</span>' : ''}${cancelError ? '<span class="trv2-cp-status trv2-cp-status-warning">Error cancelación</span>' : ''}</td>
         <td class="trv2-doc-actions">
           <button class="trv2-mini-btn trv2-mini-btn-primary" type="button" onclick="trv2DownloadCartaPorteFile(${Number(item.viaje_id || 0)}, 'pdf')"><i class="fa-solid fa-file-pdf"></i> PDF</button>
-          <button class="trv2-mini-btn trv2-cp-share" type="button" onclick="trv2DownloadCartaPorteFile(${Number(item.viaje_id || 0)}, 'pdf', {share: true})"><i class="fa-solid fa-share-nodes"></i> Compartir PDF</button>
+          <button class="trv2-mini-btn trv2-cp-share" type="button" onclick="trv2ShareCartaPorte(this, ${Number(item.viaje_id || 0)})"><i class="fa-solid fa-share-nodes"></i> Compartir PDF</button>
           <button class="trv2-mini-btn" type="button" onclick="trv2DownloadCartaPorteFile(${Number(item.viaje_id || 0)}, 'xml')"><i class="fa-solid fa-file-code"></i> XML</button>
           ${cancelled ? '' : `<button class="trv2-mini-btn trv2-mini-btn-danger" type="button" onclick="trv2CancelCartaPorte(${Number(item.viaje_id || 0)})"><i class="fa-solid fa-ban"></i> Cancelar</button>`}
         </td>
@@ -369,40 +369,79 @@ async function trv2CancelCartaPorte(viajeId) {
   }
 }
 
-async function trv2DownloadCartaPorteFile(viajeId, type = 'pdf', {share = false} = {}) {
+async function trv2FetchCartaPorteFile(id, type) {
+  const isPdf = type === 'pdf';
+  const path = `/api/tr-v2/carta-porte/${id}/${isPdf ? 'pdf?download=1' : 'xml'}`;
+  const response = await fetch(TRV2_API_BASE + trv2WithPerfil(path), {headers: trv2Headers()});
+  if (!response.ok) {
+    const text = await response.text();
+    let message = text || response.statusText;
+    try {
+      const data = JSON.parse(text);
+      message = data.detail || data.message || message;
+    } catch (_err) {}
+    throw new Error(message);
+  }
+  const blob = await response.blob();
+  const disposition = response.headers.get('Content-Disposition') || '';
+  const match = disposition.match(/filename="?([^";]+)"?/i);
+  const filename = match?.[1] || `carta_porte_${id}.${isPdf ? 'pdf' : 'xml'}`;
+  return {blob, filename};
+}
+
+const trv2PreparedCartaPorteShares = new WeakMap();
+
+async function trv2PrepareCartaPorteShare(button, id) {
+  const profile = TRV2_PERFIL?.id;
+  button.disabled = true;
+  button.textContent = 'Preparando PDF…';
+  try {
+    const {blob, filename} = await trv2FetchCartaPorteFile(id, 'pdf');
+    if (!button.isConnected || profile !== TRV2_PERFIL?.id) return false;
+    const data = {files: [new File([blob], filename, {type: 'application/pdf'})]};
+    if (!navigator.canShare(data)) {
+      button.hidden = true;
+      trv2Toast('Este navegador no permite compartir el PDF. Puedes usar el botón PDF.', 'error');
+      return false;
+    }
+    trv2PreparedCartaPorteShares.set(button, {profile, data});
+    return true;
+  } catch (error) {
+    if (button.isConnected) trv2Toast(error.message || 'No se pudo preparar el PDF.', 'error');
+    return false;
+  } finally {
+    button.textContent = 'Compartir PDF';
+    button.disabled = false;
+  }
+}
+
+async function trv2ShareCartaPorte(button, id) {
+  if (typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') {
+    trv2Toast('Este navegador no permite compartir el PDF. Puedes usar el botón PDF.', 'error');
+    return;
+  }
+  const prepared = trv2PreparedCartaPorteShares.get(button);
+  if (!prepared || prepared.profile !== TRV2_PERFIL?.id) {
+    if (await trv2PrepareCartaPorteShare(button, id)) {
+      trv2Toast('PDF listo. Toca Compartir PDF y elige WhatsApp.', 'success');
+    }
+    return;
+  }
+  try {
+    await navigator.share(prepared.data);
+  } catch (error) {
+    if (error.name !== 'AbortError') trv2Toast('No se pudo compartir. Puedes volver a intentar o usar el botón PDF.', 'error');
+  }
+}
+
+async function trv2DownloadCartaPorteFile(viajeId, type = 'pdf') {
   const id = Number(viajeId || 0);
   if (!id) {
     trv2Toast('No se encontró el viaje de la Carta Porte.', 'error');
     return;
   }
-  const isPdf = type === 'pdf';
-  const path = `/api/tr-v2/carta-porte/${id}/${isPdf ? 'pdf?download=1' : 'xml'}`;
   try {
-    const response = await fetch(TRV2_API_BASE + trv2WithPerfil(path), {headers: trv2Headers()});
-    if (!response.ok) {
-      const text = await response.text();
-      let message = text || response.statusText;
-      try {
-        const data = JSON.parse(text);
-        message = data.detail || data.message || message;
-      } catch (_err) {}
-      throw new Error(message);
-    }
-    const blob = await response.blob();
-    const disposition = response.headers.get('Content-Disposition') || '';
-    const match = disposition.match(/filename="?([^";]+)"?/i);
-    const filename = match?.[1] || `carta_porte_${id}.${isPdf ? 'pdf' : 'xml'}`;
-    if (share && isPdf && typeof navigator.share === 'function' && typeof File === 'function') {
-      const file = new File([blob], filename, {type: 'application/pdf'});
-      if (navigator.canShare?.({files: [file]})) {
-        try {
-          await navigator.share({files: [file]});
-          return;
-        } catch (error) {
-          if (error.name === 'AbortError') return;
-        }
-      }
-    }
+    const {blob, filename} = await trv2FetchCartaPorteFile(id, type);
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -411,9 +450,7 @@ async function trv2DownloadCartaPorteFile(viajeId, type = 'pdf', {share = false}
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
-    trv2Toast(share
-      ? 'PDF descargado. Ábrelo desde Descargas y usa Compartir para enviarlo.'
-      : `${isPdf ? 'PDF' : 'XML'} Carta Porte descargado.`, 'success');
+    trv2Toast(`${type === 'pdf' ? 'PDF' : 'XML'} Carta Porte descargado.`, 'success');
   } catch (err) {
     trv2Toast(err.message || 'No se pudo descargar Carta Porte.', 'error');
   }
@@ -785,17 +822,22 @@ async function trv2ConfirmStampCartaPorte() {
   if (typeof trv2ClearCartaPorteLoad === 'function') {
     trv2ClearCartaPorteLoad({silent: true, message: 'Carta Porte timbrada. Selecciona otra factura para analizar.'});
   }
-  const panel = document.getElementById('trv2-cp-preview-panel');
+  const panel = document.getElementById('trv2-cp-share-latest');
   if (panel) {
     const stampedViajeId = Number(data.viaje_id || viajeId || 0);
     const pdf = stampedViajeId ? `<button class="trv2-btn trv2-btn-secondary" type="button" onclick="trv2DownloadCartaPorteFile(${stampedViajeId}, 'pdf')"><i class="fa-solid fa-file-pdf"></i> PDF</button>` : '';
     const xml = stampedViajeId ? `<button class="trv2-btn trv2-btn-secondary" type="button" onclick="trv2DownloadCartaPorteFile(${stampedViajeId}, 'xml')"><i class="fa-solid fa-file-code"></i> XML</button>` : '';
-    panel.insertAdjacentHTML('afterbegin', `
+    const canShare = stampedViajeId && matchMedia('(max-width: 720px)').matches
+      && typeof navigator.share === 'function' && typeof navigator.canShare === 'function';
+    const share = canShare ? `<button class="trv2-btn trv2-btn-primary" type="button" data-share-stamped onclick="trv2ShareCartaPorte(this, ${stampedViajeId})">Compartir PDF</button>` : '';
+    panel.innerHTML = `
       <div class="trv2-alert trv2-alert-ok">
         Carta Porte timbrada correctamente. UUID: <b>${trv2Esc(data.uuid_sat || data.uuid_cfdi || '')}</b>
       </div>
-      <div class="trv2-form-actions trv2-form-actions-inline">${pdf}${xml}</div>
-    `);
+      <div class="trv2-form-actions trv2-form-actions-inline">${share}${pdf}${xml}</div>
+    `;
+    panel.hidden = false;
+    if (canShare) void trv2PrepareCartaPorteShare(panel.querySelector('[data-share-stamped]'), stampedViajeId);
   }
   await trv2LoadTrips();
   trv2PopulateCartaPorteTrips();

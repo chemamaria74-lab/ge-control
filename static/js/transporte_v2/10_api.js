@@ -14,9 +14,16 @@ function trv2AuthMessage(status = 0) {
 function trv2SaveProfile(profile) {
   const previousProfileId = Number(TRV2_PERFIL?.id || 0);
   TRV2_PERFIL = profile || null;
-  if (previousProfileId !== Number(TRV2_PERFIL?.id || 0) && typeof TRV2_SERVICE_SEARCHED !== 'undefined') {
-    Object.keys(TRV2_SERVICE_SEARCHED).forEach(key => { TRV2_SERVICE_SEARCHED[key] = false; });
-    if (typeof TRV2_SERVICE_LOADED !== 'undefined') TRV2_SERVICE_LOADED = false;
+  if (previousProfileId !== Number(TRV2_PERFIL?.id || 0)) {
+    const latest = document.getElementById('trv2-cp-share-latest');
+    if (latest) {
+      latest.hidden = true;
+      latest.replaceChildren();
+    }
+    if (typeof TRV2_SERVICE_SEARCHED !== 'undefined') {
+      Object.keys(TRV2_SERVICE_SEARCHED).forEach(key => { TRV2_SERVICE_SEARCHED[key] = false; });
+      if (typeof TRV2_SERVICE_LOADED !== 'undefined') TRV2_SERVICE_LOADED = false;
+    }
   }
   if (TRV2_PERFIL?.id) {
     localStorage.setItem(TRV2_PROFILE_KEY, JSON.stringify(TRV2_PERFIL));
