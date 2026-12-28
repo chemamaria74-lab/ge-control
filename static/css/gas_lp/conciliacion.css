@@ -172,3 +172,5 @@ textarea{min-height:74px;resize:vertical}.company-select{min-width:310px}.month-
   background: #fbfaf8;
   font-size: 15px;
 }
+
+.dashboard-search-actions select{width:auto;max-width:100%;min-width:145px}.dashboard-search-actions .btn{white-space:nowrap}#dashboardBreakdown td:not(:first-child),#dashboardBreakdown th:not(:first-child){text-align:right;white-space:nowrap}#dashboardExcluded{margin:8px 0}
