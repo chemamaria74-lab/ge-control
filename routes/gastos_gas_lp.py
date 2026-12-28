@@ -179,7 +179,7 @@ class DirectInvoiceBatchCreate(BaseModel):
     preview_only: bool = False
     supplier_id: int | None = Field(default=None, gt=0)
     concept_id: int
-    invoices: list[DirectInvoiceBatchLine] = Field(min_length=2, max_length=100)
+    invoices: list[DirectInvoiceBatchLine] = Field(min_length=1, max_length=100)
     period_key: str = Field(default="", pattern=r"^$|^\d{4}-\d{2}$")
     description: str = Field(default="", max_length=500)
     group_id: int | None = None
@@ -671,21 +671,29 @@ def _is_without_folio(value: Any) -> bool:
 
 
 def _invoice_alerts(ctx: dict[str, Any], *, supplier_id: int, invoice_number: str,
-                    invoice_date: date, total_mxn: float, exclude_invoice_id: int | None = None) -> list[str]:
-    rows = _base_query(ctx, "gas_lp_expense_invoices").execute().data or []
+                    invoice_date: date, total_mxn: float, exclude_invoice_id: int | None = None,
+                    registered_matches: list[dict[str, Any]] | None = None) -> list[str]:
+    rows = _base_query(ctx, "gas_lp_expense_invoices").eq("supplier_id", supplier_id).execute().data or []
     rows = [
         row for row in rows
         if int(row.get("id") or 0) != int(exclude_invoice_id or 0)
         and row.get("status") not in {"rejected", "cancelled"}
     ]
     alerts: list[str] = []
-    if not _is_without_folio(invoice_number) and any(
-        int(row.get("supplier_id") or 0) == int(supplier_id)
+    matches = [
+        row for row in rows
+        if not _is_without_folio(invoice_number)
+        and int(row.get("supplier_id") or 0) == int(supplier_id)
         and not _is_without_folio(row.get("invoice_number"))
         and _normalize(row.get("invoice_number")) == _normalize(invoice_number)
-        for row in rows
-    ):
+    ]
+    if matches:
         alerts.append("Número de factura repetido para este proveedor.")
+        if registered_matches is not None:
+            registered_matches.extend(
+                {key: row.get(key) for key in ("id", "supplier_id", "invoice_number", "invoice_date", "total_mxn", "status", "paid_on")}
+                for row in matches
+            )
     if any(
         int(row.get("supplier_id") or 0) == int(supplier_id)
         and str(row.get("invoice_date") or "")[:10] == invoice_date.isoformat()
@@ -1743,9 +1751,10 @@ def create_direct_invoice_batch(payload: DirectInvoiceBatchCreate, token: str = 
     skipped_duplicates: list[dict[str, Any]] = []
     eligible = []
     for index, (line, supplier_id) in enumerate(zip(payload.invoices, supplier_ids)):
+        registered_matches: list[dict[str, Any]] = []
         alerts = _invoice_alerts(
             ctx, supplier_id=supplier_id, invoice_number=line.invoice_number,
-            invoice_date=line.invoice_date, total_mxn=line.total_mxn,
+            invoice_date=line.invoice_date, total_mxn=line.total_mxn, registered_matches=registered_matches,
         )
         # Same date and amount is only a review warning: recurring suppliers
         # commonly issue several different folios for the same amount. The
@@ -1753,7 +1762,7 @@ def create_direct_invoice_batch(payload: DirectInvoiceBatchCreate, token: str = 
         # these invoices, which made multi-capture appear broken.
         duplicate_alerts = [alert for alert in alerts if alert.startswith("Número de factura repetido")]
         if duplicate_alerts:
-            skipped_duplicates.append({"supplier_id": supplier_id, "supplier_name": supplier_names[supplier_id], "invoice_number": line.invoice_number.strip(), "alerts": duplicate_alerts})
+            skipped_duplicates.append({"supplier_id": supplier_id, "supplier_name": supplier_names[supplier_id], "invoice_number": line.invoice_number.strip(), "alerts": duplicate_alerts, "registered_invoices": registered_matches})
             alerts_by_invoice.append({
                 "supplier_id": supplier_id, "invoice_number": line.invoice_number.strip(), "alerts": duplicate_alerts, "skipped": True,
             })
@@ -1790,6 +1799,9 @@ def create_direct_invoice_batch(payload: DirectInvoiceBatchCreate, token: str = 
                 "supplier_name": supplier_names[request_row["supplier_id"]],
                 "invoice_number": request_row["invoice_number"],
                 "alerts": ["Factura duplicada detectada durante el guardado; no se agregó otra vez a pagos."],
+                "registered_invoices": [
+                    {key: item.get(key) for key in ("id", "supplier_id", "invoice_number", "invoice_date", "total_mxn", "status", "paid_on")}
+                ],
             })
             _audit(ctx, "invoice", int(item["id"]), "duplicate_capture_rejected", after={
                 "invoice_number": request_row["invoice_number"],
@@ -1833,9 +1845,12 @@ def list_invoices(status: str = Query(default=""), search: str = Query(default="
                   limit: int = Query(default=200, ge=1, le=500), token: str = Query(default=""),
                   authorization: str = Header(default=""),
                   x_flotilla_access: str = Header(default="", alias="X-Flotilla-Access"),
-                  x_perfil_id: str = Header(default="", alias="X-Perfil-ID")):
+                  x_perfil_id: str = Header(default="", alias="X-Perfil-ID"),
+                  invoice_id: int | None = None):
     ctx = _ctx(authorization, x_flotilla_access, token, x_perfil_id)
     query = _base_query(ctx, "gas_lp_expense_invoices")
+    if invoice_id is not None:
+        query = query.eq("id", invoice_id)
     if ctx["is_manager"]:
         query = query.eq("created_by_type", "manager").eq("created_by", ctx["actor_id"])
     if payable_only:
