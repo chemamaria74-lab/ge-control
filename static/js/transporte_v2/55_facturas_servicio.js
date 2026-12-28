@@ -201,14 +201,12 @@ function trv2ServiceCartaPorteNumber(seriesValue = '', folioValue = '') {
 function trv2ServiceTripData(row = {}) {
   const ruta = trv2FindCatalog?.('rutas', row.ruta_id) || {};
   const producto = trv2FindCatalog?.('productos', row.producto_id || row.producto_operacion_id) || {};
-  const cliente = trv2FindCatalog?.('clientes', row.cliente_id) || {};
   const meta = row.metadata || {};
   const rutaMeta = ruta.metadata && typeof ruta.metadata === 'object' ? ruta.metadata : {};
   const cartaMeta = meta.carta_porte && typeof meta.carta_porte === 'object' ? meta.carta_porte : {};
   const origenMeta = meta.origen_instalacion && typeof meta.origen_instalacion === 'object' ? meta.origen_instalacion : {};
   const destinoMeta = meta.destino_instalacion && typeof meta.destino_instalacion === 'object' ? meta.destino_instalacion : {};
   const proveedorId = Number(meta.proveedor_id || meta.proveedor_origen_id || 0) || null;
-  const clienteId = Number(row.cliente_id || meta.cliente_id || 0) || null;
   const productoId = Number(row.producto_id || row.producto_operacion_id || meta.producto_id || 0) || null;
   const origenId = Number(row.origen_id || meta.origen_id || ruta.origen_id || rutaMeta.origen_id || 0) || null;
   const destinoId = Number(row.destino_id || meta.destino_id || ruta.destino_id || rutaMeta.destino_id || 0) || null;
@@ -216,6 +214,9 @@ function trv2ServiceTripData(row = {}) {
   const proveedor = trv2FindCatalog?.('proveedores', proveedorId) || {};
   const origenCatalogo = trv2FindCatalog?.('origenes', origenId) || {};
   const destinoCatalogo = trv2FindCatalog?.('destinos', destinoId) || {};
+  const clienteDestinoId = Number(destinoCatalogo.cliente_id || destinoCatalogo.metadata?.cliente_id || 0) || null;
+  const clienteId = clienteDestinoId || Number(row.cliente_id || meta.cliente_id || 0) || null;
+  const cliente = trv2FindCatalog?.('clientes', clienteId) || {};
   const vehiculoCatalogo = trv2FindCatalog?.('vehiculos', vehiculoId) || {};
   const origen = row.origen || ruta.origen || trv2ServiceTripMeta(row, 'origen') || '';
   const destino = row.destino || ruta.destino || trv2ServiceTripMeta(row, 'destino') || '';
@@ -236,8 +237,8 @@ function trv2ServiceTripData(row = {}) {
     vehiculo_id: vehiculoId,
     fecha: row.fecha_salida || row.fecha_hora_salida || row.created_at || '',
     fecha_descarga: row.fecha_hora_llegada || row.fecha_llegada_estimada || row.fecha_llegada || meta.fecha_hora_llegada || meta.fecha_llegada_estimada || meta.fecha_llegada || '',
-    cliente: cliente.nombre || row.cliente_nombre || trv2ServiceTripMeta(row, 'cliente_nombre') || '',
-    rfc: cliente.rfc || trv2ServiceTripMeta(row, 'cliente_rfc') || '',
+    cliente: cliente.nombre || (clienteDestinoId ? destinoCatalogo.cliente_nombre : row.cliente_nombre || trv2ServiceTripMeta(row, 'cliente_nombre')) || '',
+    rfc: cliente.rfc || (clienteDestinoId ? '' : trv2ServiceTripMeta(row, 'cliente_rfc')) || '',
     // El catálogo de clientes es la única fuente vigente del correo. No revivir
     // correos históricos guardados en el viaje después de borrarlos del catálogo.
     email: cliente.email_facturacion || cliente.email || '',
@@ -1179,6 +1180,10 @@ async function trv2ConfirmServiceInvoice(tripId) {
     document.getElementById('trv2-service-tarifa-override')?.focus();
     return;
   }
+  if (!service.rfc || !service.cliente) {
+    trv2Toast('Revisa el cliente fiscal de la planta de destino antes de timbrar.', 'error');
+    return;
+  }
   const email = String(service.email || '').trim().toLowerCase();
   const metodoPago = String(cliente.metodo_pago_default || 'PUE').toUpperCase();
   const formaPago = metodoPago === 'PPD' && (!cliente.forma_pago_default || cliente.forma_pago_default === '03')
@@ -1302,22 +1307,22 @@ function trv2RenderServicePendingTable() {
       : `<span class="trv2-warning-text" title="${trv2Esc(tariffMatch.reason)}">${tariffMatch.status === 'ambiguous' ? 'Tarifa ambigua' : 'Sin tarifa exacta'}</span>`;
     return `
       <tr>
-        <td>${trv2Esc(trv2DisplayDate(service.fecha || ''))}</td>
-        <td><strong title="${trv2Esc(service.uuid_carta_porte)}">${trv2Esc(service.no_carta_porte || 'T')}</strong></td>
-        <td><span class="trv2-service-main">${trv2Esc(service.origen)}</span></td>
-        <td><span class="trv2-service-main">${trv2Esc(service.destino)}</span></td>
-        <td><span class="trv2-service-main">${trv2Esc(service.producto)}</span></td>
-        <td class="trv2-num">${trv2ServiceNumber(service.litros)}</td>
-        <td class="trv2-num">${trv2ServiceNumber(service.kilos)}</td>
-        <td><span class="trv2-service-main">${trv2Esc(service.chofer)}</span></td>
-        <td title="${trv2Esc(service.vehiculo)}">${trv2Esc(trv2ServiceVehicleShort(service.vehiculo))}</td>
-        <td><span class="trv2-service-uuid" title="${trv2Esc(service.uuid_carta_porte)}">${trv2Esc(trv2ServiceShortUuid(service.uuid_carta_porte))}</span></td>
-        <td class="trv2-num"><strong>${tariffLabel}</strong></td>
-        <td class="trv2-num">${trv2ServiceMoney(calc.subtotal)}</td>
-        <td class="trv2-num">${trv2ServiceMoney(calc.iva)}</td>
-        <td class="trv2-num">${trv2ServiceMoney(calc.retencion)}</td>
-        <td class="trv2-num"><strong>${trv2ServiceMoney(calc.total)}</strong></td>
-        <td class="trv2-service-action-cell">
+        <td data-label="Fecha">${trv2Esc(trv2DisplayDate(service.fecha || ''))}</td>
+        <td data-label="Carta Porte"><strong title="${trv2Esc(service.uuid_carta_porte)}">${trv2Esc(service.no_carta_porte || 'T')}</strong></td>
+        <td data-label="Origen"><span class="trv2-service-main">${trv2Esc(service.origen)}</span></td>
+        <td data-label="Destino"><span class="trv2-service-main">${trv2Esc(service.destino)}</span></td>
+        <td data-label="Producto"><span class="trv2-service-main">${trv2Esc(service.producto)}</span></td>
+        <td data-label="Litros" class="trv2-num">${trv2ServiceNumber(service.litros)}</td>
+        <td data-label="Kilos" class="trv2-num">${trv2ServiceNumber(service.kilos)}</td>
+        <td data-label="Chofer"><span class="trv2-service-main">${trv2Esc(service.chofer)}</span></td>
+        <td data-label="Vehículo" title="${trv2Esc(service.vehiculo)}">${trv2Esc(trv2ServiceVehicleShort(service.vehiculo))}</td>
+        <td data-label="UUID"><span class="trv2-service-uuid" title="${trv2Esc(service.uuid_carta_porte)}">${trv2Esc(trv2ServiceShortUuid(service.uuid_carta_porte))}</span></td>
+        <td data-label="Tarifa de catálogo" class="trv2-num"><strong>${tariffLabel}</strong></td>
+        <td data-label="Subtotal" class="trv2-num">${trv2ServiceMoney(calc.subtotal)}</td>
+        <td data-label="IVA" class="trv2-num">${trv2ServiceMoney(calc.iva)}</td>
+        <td data-label="Retención" class="trv2-num">${trv2ServiceMoney(calc.retencion)}</td>
+        <td data-label="Total" class="trv2-num"><strong>${trv2ServiceMoney(calc.total)}</strong></td>
+        <td data-label="Acciones" class="trv2-service-action-cell">
           <div class="trv2-service-actions">
             <button class="trv2-mini-icon-btn" type="button" title="Detalle" aria-label="Detalle" onclick="trv2OpenServiceDetail(${Number(row.id)})"><i class="fa-solid fa-circle-info"></i></button>
             ${!tariff ? `<button class="trv2-mini-btn" type="button" onclick="trv2ResolveAmbiguousServiceTariff(${Number(row.id)})"><i class="fa-solid fa-screwdriver-wrench"></i> Resolver tarifa</button>` : ''}
