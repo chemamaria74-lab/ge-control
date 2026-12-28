@@ -15,13 +15,13 @@ const CONCILIACION_PROFILES_CACHE_KEY='ge_gaslp_conciliacion_profiles';
 function renderPerfilesOptions(){empresaSelect.innerHTML=PERFILES.length?PERFILES.map(p=>`<option value="${Number(p.id)}">${esc(p.nombre||'Empresa')}${p.rfc?' · RFC '+esc(p.rfc):''}</option>`).join(''):'<option value="">Sin empresas Gas LP</option>';if(activePerfilId)empresaSelect.value=String(activePerfilId);updateHeaderCompany()}
 function restoreCachedPerfiles(){try{const cached=JSON.parse(localStorage.getItem(CONCILIACION_PROFILES_CACHE_KEY)||'[]');if(!Array.isArray(cached)||!cached.length)return false;PERFILES=cached;const saved=PERFILES.find(p=>Number(p.id)===Number(activePerfilId))||PERFILES[0];activePerfilId=saved?Number(saved.id):null;renderPerfilesOptions();return true}catch(_e){return false}}
 async function loadPerfiles(){if(!token){location.href='/gas-lp/conciliacion';return}const d=await api('/api/internal-auth/gas-lp/conciliacion/perfiles',{},false);PERFILES=d.perfiles||[];const saved=PERFILES.find(p=>Number(p.id)===Number(activePerfilId));const resolved=saved||PERFILES.find(p=>Number(p.id)===Number(d.perfil_id))||PERFILES[0];activePerfilId=resolved?Number(resolved.id):null;if(activePerfilId)localStorage.setItem(PROFILE_KEY,String(activePerfilId));if(PERFILES.length)try{localStorage.setItem(CONCILIACION_PROFILES_CACHE_KEY,JSON.stringify(PERFILES))}catch(_e){}renderPerfilesOptions()}
-async function loadFacilities(){const d=await api('/api/internal-auth/gas-lp/conciliacion/facilities');FACILITIES=d.facilities||[];PUBLICO_COMPANY_PRICE=d.precio_venta_litro_configurado?numericFrom(d.precio_venta_litro):0;pubFacility.innerHTML=FACILITIES.length?'<option value="">Selecciona instalación</option>'+FACILITIES.map(f=>`<option value="${Number(f.id)}">${esc(f.nombre||f.clave_instalacion||'Instalación')}</option>`).join(''):'<option value="">Sin instalaciones</option>';clearPublicoTransient({keepStatus:true});btnPubTimbrar.disabled=!FACILITIES.length;if(!FACILITIES.length)setMsg('pubMsg','La empresa seleccionada no tiene instalaciones.',false);else setMsg('pubMsg','')}
-function showSetupState(msg){resetDashboard();PERFILES=[];FACILITIES=[];FACTURAS=[];PPD_PENDIENTES=[];COMPLEMENTOS=[];SEL={};activePerfilId=null;localStorage.removeItem(PROFILE_KEY);empresaSelect.innerHTML='<option value="">Sin empresas disponibles</option>';companyLabel.textContent='Sin empresa configurada para Conciliación';topRfcLabel.textContent='RFC -';kFacturas.textContent='0';kTotal.textContent=money(0);kCredito.textContent=money(0);kCompPend.textContent='0';pubFacility.innerHTML='<option value="">Sin instalaciones</option>';btnPubTimbrar.disabled=true;facturasRows.innerHTML=`<tr><td colspan="15">${esc(msg||'Configura una empresa Gas LP en administración para usar Conciliación.')}</td></tr>`;complementosRows.innerHTML='<tr><td colspan="8">Sin empresa configurada.</td></tr>';if(window.compEmitidosRows)compEmitidosRows.innerHTML='<tr><td colspan="8">Sin empresa configurada.</td></tr>';if(window.compEmitidosCount)compEmitidosCount.textContent='0 complementos';if(window.credRows)credRows.innerHTML='<tr><td colspan="7">Sin empresa configurada.</td></tr>';if(window.credDetalle)credDetalle.innerHTML='<div class="notice">Sin empresa configurada.</div>';satRows.innerHTML='<tr><td colspan="6">Sin empresa configurada.</td></tr>';publicoTodayRows.innerHTML='<tr><td colspan="9">Sin empresa configurada.</td></tr>';selCount.textContent='0 seleccionadas';selTotal.textContent=money(0);selCliente.textContent='Sin cliente seleccionado';setMsg('pubMsg','Selecciona o configura una empresa de Conciliación antes de timbrar.',false)}
+async function loadFacilities(){const profile=activePerfilId;const d=await api('/api/internal-auth/gas-lp/conciliacion/facilities');if(profile!==activePerfilId)return;FACILITIES=d.facilities||[];renderDashboardFacilityOptions();PUBLICO_COMPANY_PRICE=d.precio_venta_litro_configurado?numericFrom(d.precio_venta_litro):0;pubFacility.innerHTML=FACILITIES.length?'<option value="">Selecciona instalación</option>'+FACILITIES.map(f=>`<option value="${Number(f.id)}">${esc(f.nombre||f.clave_instalacion||'Instalación')}</option>`).join(''):'<option value="">Sin instalaciones</option>';clearPublicoTransient({keepStatus:true});btnPubTimbrar.disabled=!FACILITIES.length;if(!FACILITIES.length)setMsg('pubMsg','La empresa seleccionada no tiene instalaciones.',false);else setMsg('pubMsg','')}
+function showSetupState(msg){FACILITIES=[];resetDashboard();PERFILES=[];FACTURAS=[];PPD_PENDIENTES=[];COMPLEMENTOS=[];SEL={};activePerfilId=null;localStorage.removeItem(PROFILE_KEY);empresaSelect.innerHTML='<option value="">Sin empresas disponibles</option>';companyLabel.textContent='Sin empresa configurada para Conciliación';topRfcLabel.textContent='RFC -';kFacturas.textContent='0';kTotal.textContent=money(0);kCredito.textContent=money(0);kCompPend.textContent='0';pubFacility.innerHTML='<option value="">Sin instalaciones</option>';btnPubTimbrar.disabled=true;facturasRows.innerHTML=`<tr><td colspan="15">${esc(msg||'Configura una empresa Gas LP en administración para usar Conciliación.')}</td></tr>`;complementosRows.innerHTML='<tr><td colspan="8">Sin empresa configurada.</td></tr>';if(window.compEmitidosRows)compEmitidosRows.innerHTML='<tr><td colspan="8">Sin empresa configurada.</td></tr>';if(window.compEmitidosCount)compEmitidosCount.textContent='0 complementos';if(window.credRows)credRows.innerHTML='<tr><td colspan="7">Sin empresa configurada.</td></tr>';if(window.credDetalle)credDetalle.innerHTML='<div class="notice">Sin empresa configurada.</div>';satRows.innerHTML='<tr><td colspan="6">Sin empresa configurada.</td></tr>';publicoTodayRows.innerHTML='<tr><td colspan="9">Sin empresa configurada.</td></tr>';selCount.textContent='0 seleccionadas';selTotal.textContent=money(0);selCliente.textContent='Sin cliente seleccionado';setMsg('pubMsg','Selecciona o configura una empresa de Conciliación antes de timbrar.',false)}
 function syncSelectedMonth(value){if(typeof DASHBOARD_DATA!=='undefined'&&((DASHBOARD_DATA&&DASHBOARD_DATA.periodo!==value)||document.getElementById('dashboardSearchButton')?.disabled))resetDashboard();const selected=String(value||'').slice(0,7);if(!/^\d{4}-\d{2}$/.test(selected))return;if(window.expMes)expMes.value=selected;if(window.satMesFiltro)satMesFiltro.value=selected;if(window.pubMes)pubMes.value=selected}
 function showMonthPromptState(){resetDashboard();FACTURAS=[];PPD_PENDIENTES=[];COMPLEMENTOS=[];CLIENTES=[];SEL={};CRED_CLIENT_KEY='';DESC_CLIENT_KEY='';DASHBOARD_SEARCHED=false;COMPLEMENTOS_SEARCHED=false;CREDITO_SEARCHED=false;DESCUENTOS_SEARCHED=false;kFacturas.textContent='0';kTotal.textContent=money(0);kCredito.textContent=money(0);kCompPend.textContent='0';if(window.kDescuentos)kDescuentos.textContent=money(0);if(window.kCreditoEstado)kCreditoEstado.textContent='0 / 0';renderAll();facturasRows.innerHTML='<tr><td colspan="17">Selecciona un mes y presiona Cargar mes.</td></tr>';complementosRows.innerHTML='<tr><td colspan="8">Presiona Buscar PPD pendientes.</td></tr>';credRows.innerHTML='<tr><td colspan="10">Presiona Buscar cartera.</td></tr>';if(window.descRows)descRows.innerHTML='<tr><td colspan="7">Presiona Buscar descuentos.</td></tr>';if(window.dashboardPrompt){dashboardPrompt.textContent='Selecciona un mes y presiona Buscar dashboard.';dashboardPrompt.classList.remove('hidden')}satRows.innerHTML='<tr><td colspan="6">Selecciona un mes y presiona Cargar mes.</td></tr>';if(window.satCount)satCount.textContent='0 documentos'}
 let CONCILIACION_INIT_RETRIES=0;
 async function init(){try{const initialMonth=today().slice(0,7);periodoFiltro.value=initialMonth;expMes.value=initialMonth;if(window.satMesFiltro)satMesFiltro.value=initialMonth;if(window.descuentosMes)descuentosMes.value=initialMonth;fechaPago.value=localDateTimeValue();pubFecha.value=localDateTimeValue();pubMes.value=initialMonth;updatePublicoDiscountMode();restoreCachedPerfiles();await loadPerfiles();if(!activePerfilId){showSetupState('Configura un usuario o empresa Gas LP antes de usar Conciliación.');return}await loadFacilities();if(!await restoreLastConciliacionMonth())showMonthPromptState();CONCILIACION_INIT_RETRIES=0}catch(e){console.warn(e);const keptProfiles=restoreCachedPerfiles();if(e.status===401&&CONCILIACION_INIT_RETRIES<1){CONCILIACION_INIT_RETRIES+=1;setTimeout(init,1200);return}if(keptProfiles){companyLabel.textContent='No se pudo actualizar la sesión. Conservamos la empresa seleccionada; intenta de nuevo.';return}showSetupState(e.message)}}
-async function changeEmpresa(){const selectedId=Number(empresaSelect.value||'0')||null,profile=PERFILES.find(item=>Number(item.id)===selectedId);const change=async()=>{activePerfilId=selectedId;resetDashboard();if(activePerfilId)localStorage.setItem(PROFILE_KEY,String(activePerfilId));updateHeaderCompany();if(typeof CONCILIACION_CLIENTES_LOADED_FOR!=='undefined')CONCILIACION_CLIENTES_LOADED_FOR='';await loadFacilities();if(!await restoreLastConciliacionMonth())showMonthPromptState();if(document.querySelector('[data-section="clientes"]')?.classList.contains('active'))await loadConciliacionClientes(true)};try{if(window.GECompanySwitch)await window.GECompanySwitch.run(profile,empresaSelect,change);else await change()}catch(error){console.error(error);alert(error.message||'No se pudo cambiar de empresa.')}}
+async function changeEmpresa(){const selectedId=Number(empresaSelect.value||'0')||null,profile=PERFILES.find(item=>Number(item.id)===selectedId);const change=async()=>{activePerfilId=selectedId;FACILITIES=[];resetDashboard({keepSelection:false});if(activePerfilId)localStorage.setItem(PROFILE_KEY,String(activePerfilId));updateHeaderCompany();if(typeof CONCILIACION_CLIENTES_LOADED_FOR!=='undefined')CONCILIACION_CLIENTES_LOADED_FOR='';await loadFacilities();if(!await restoreLastConciliacionMonth())showMonthPromptState();if(document.querySelector('[data-section="clientes"]')?.classList.contains('active'))await loadConciliacionClientes(true)};try{if(window.GECompanySwitch)await window.GECompanySwitch.run(profile,empresaSelect,change);else await change()}catch(error){console.error(error);alert(error.message||'No se pudo cambiar de empresa.')}}
 const CONC_SESSION_CACHE_TTL=12*60*60*1000;
 function concSessionCacheKey(key){return `ge_gaslp_conc_cache:${activePerfilId||0}:${key}`}
 function concSessionCacheGet(key){try{const storageKey=concSessionCacheKey(key);const raw=localStorage.getItem(storageKey);if(!raw)return null;const item=JSON.parse(raw);if(!item||Date.now()-Number(item.t||0)>CONC_SESSION_CACHE_TTL){localStorage.removeItem(storageKey);return null}return item.data||null}catch(_e){return null}}
@@ -56,15 +56,33 @@ async function loadAll(opts={}) {
   if (!cached) concSessionCacheSet(cacheKey, {summaryResult, compsResult});
   if(compsResult.status==='fulfilled'){COMPLEMENTOS=compsResult.value.complementos||[];setMsg('compEmitidosMsg','')}else{console.warn('[Conciliacion complementos] no fue posible cargar historial',compsResult.reason);COMPLEMENTOS=[];setMsg('compEmitidosMsg',compsResult.reason?.message||'No fue posible cargar complementos emitidos.',false)}renderAll();return true}
 let DASHBOARD_DATA=null, DASHBOARD_REQUEST=0;
-function resetDashboard(){
+function renderDashboardFacilityOptions({keepSelection=true}={}){
+  const scope=document.getElementById('dashboardScope');
+  const selected=keepSelection?scope.value:'todas';
+  const facilities=new Map();
+  // Use the authorized installation catalog immediately; dashboard results only supplement it.
+  for(const f of FACILITIES){
+    if(f.id==null)continue;
+    facilities.set(String(f.id),f.nombre||f.clave_instalacion||'Instalación #'+f.id);
+  }
+  for(const f of DASHBOARD_DATA?.facilities||[]){
+    if(f.id!=null&&!facilities.has(String(f.id)))facilities.set(String(f.id),f.nombre||'Sin instalación registrada');
+  }
+  scope.innerHTML='<option value="todas">Todas las instalaciones</option>';
+  for(const [id,name] of [...facilities.entries()].sort((a,b)=>a[1].localeCompare(b[1],'es'))){
+    const option=document.createElement('option');
+    option.value='facility:'+id;option.textContent=name;option.dataset.facility='1';scope.append(option);
+  }
+  scope.value=Array.from(scope.options).some(o=>o.value===selected)?selected:'todas';
+}
+function resetDashboard({keepSelection=true}={}){
   DASHBOARD_DATA=null;DASHBOARD_REQUEST++;DASHBOARD_SEARCHED=false;
   for(const id of ['kFacturas','kCompPend'])document.getElementById(id).textContent='0';
   for(const id of ['kTotal','kCredito','kDescuentos','kPPDFacturado','kPPDPendientePeriodo'])document.getElementById(id).textContent=money(0);
   document.getElementById('kCreditoEstado').textContent='0 / 0';
   document.getElementById('kLitrosFacturados').textContent='0.00 L';
   document.getElementById('kPPDDetalle').textContent='0 facturas · 0.00 L';
-  const scope=document.getElementById('dashboardScope');
-  scope.innerHTML='<option value="todas">Todas las instalaciones</option>';
+  renderDashboardFacilityOptions({keepSelection});
   dashboardExcluded.classList.add('hidden');dashboardBreakdown.classList.add('hidden');
   dashboardPrompt.textContent='Selecciona un mes y presiona Buscar dashboard.';
   dashboardSearchButton.disabled=false;
@@ -74,7 +92,9 @@ function renderDashboardScope(){
   if(!DASHBOARD_DATA)return;
   const selected=dashboardScope.value;
   const individual=DASHBOARD_DATA.facilities.find(f=>'facility:'+f.id===selected);
-  const k=individual?.kpis||DASHBOARD_DATA.scopes[selected]||DASHBOARD_DATA.scopes.todas;
+  // A configured installation can have zero invoices in the selected period.
+  // Never show company-wide totals when that individual facility has no results.
+  const k=selected.startsWith('facility:')?(individual?.kpis||{}):(DASHBOARD_DATA.scopes[selected]||DASHBOARD_DATA.scopes.todas);
   kFacturas.textContent=k.facturas||0;kTotal.textContent=money(k.total_facturado);
   kLitrosFacturados.textContent=dashboardLiters(k.litros_facturados);
   kPPDFacturado.textContent=money(k.ppd_facturado_periodo);kPPDPendientePeriodo.textContent=money(k.ppd_pendiente_periodo_actual);
@@ -84,20 +104,22 @@ function renderDashboardScope(){
   dashboardExcluded.textContent=`Fuera de ventas: ${k.traspasos||0} traspasos (${dashboardLiters(k.litros_traspasos)} · ${money(k.total_traspasos)}) · ${k.canceladas||0} canceladas · ${k.otros_documentos||0} otros documentos.`;
   dashboardExcluded.classList.remove('hidden');
   const facilities=DASHBOARD_DATA.facilities.filter(f=>selected==='todas'||f.grupo===selected||'facility:'+f.id===selected);
+  if(selected.startsWith('facility:')&&!facilities.length){
+    const facility=FACILITIES.find(f=>'facility:'+String(f.id)===selected);
+    if(facility)facilities.push({nombre:facility.nombre||facility.clave_instalacion||'Instalación',kpis:{facturas:0}});
+  }
   dashboardBreakdown.innerHTML='<table><thead><tr><th>Instalación</th><th>Facturas</th><th>Litros vendidos</th><th>Facturado</th><th>Descuentos</th><th>PPD del periodo</th><th>PPD del periodo pendiente</th><th>PPD actual</th></tr></thead><tbody>'+facilities.map(f=>`<tr><td>${esc(f.nombre)}</td><td>${f.kpis.facturas}</td><td>${dashboardLiters(f.kpis.litros_facturados)}</td><td>${money(f.kpis.total_facturado)}</td><td>${money(f.kpis.descuentos_periodo)}</td><td>${money(f.kpis.ppd_facturado_periodo)}</td><td>${money(f.kpis.ppd_pendiente_periodo_actual)}</td><td>${money(f.kpis.credito_estimado)}</td></tr>`).join('')+'</tbody></table>';
   dashboardBreakdown.classList.remove('hidden');
 }
 async function buscarDashboard(){
-  const mes=month(), profile=activePerfilId, selected=dashboardScope.value, basis=dashboardDateBasis.value, request=++DASHBOARD_REQUEST;
+  const mes=month(), profile=activePerfilId, basis=dashboardDateBasis.value, request=++DASHBOARD_REQUEST;
   dashboardSearchButton.disabled=true;dashboardPrompt.textContent='Calculando dashboard…';
   dashboardExcluded.classList.add('hidden');dashboardBreakdown.classList.add('hidden');
   try{
     const d=await api('/api/internal-auth/gas-lp/conciliacion/dashboard?periodo='+encodeURIComponent(mes)+'&fecha_base='+encodeURIComponent(basis));
     if(request!==DASHBOARD_REQUEST||profile!==activePerfilId||mes!==month()||basis!==dashboardDateBasis.value)return;
     DASHBOARD_DATA=d;DASHBOARD_SEARCHED=true;
-    dashboardScope.querySelectorAll('option[data-facility]').forEach(o=>o.remove());
-    for(const f of d.facilities){const option=document.createElement('option');option.value='facility:'+f.id;option.textContent=f.nombre;option.dataset.facility='1';dashboardScope.append(option)}
-    dashboardScope.value=Array.from(dashboardScope.options).some(o=>o.value===selected)?selected:'todas';
+    renderDashboardFacilityOptions();
     renderDashboardScope();dashboardPrompt.textContent=`Dashboard actualizado para ${mes} por fecha de ${basis==='emision'?'emisión':'timbrado'}. Facturado no equivale a depósitos bancarios.`;
   }catch(e){
     if(request===DASHBOARD_REQUEST){resetDashboard();dashboardPrompt.textContent=e.message||'No fue posible cargar el dashboard.'}
