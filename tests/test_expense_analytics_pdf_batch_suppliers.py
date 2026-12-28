@@ -169,5 +169,6 @@ def test_existing_payment_check_is_before_saving_invoice_and_uses_scoped_supplie
     assert "Relacionar pago con esta factura" in script
     assert "Guardar sin relacionar" in script
     assert "if(await offerExistingPayments(shared,[attemptedInvoice]))return;d=await api('/invoices/direct'" in script
-    assert "if(await offerExistingPayments(shared,invoices))return;d=await api('/invoices/direct/batch'" in script
+    assert "if(await offerExistingPayments(shared,invoices))return;const preview=await api('/invoices/direct/batch/preview'" in script
+    assert script.index("await confirmBatchDuplicates(preview)") < script.index("d=await api('/invoices/direct/batch'")
     assert "supplier_ids=" in script

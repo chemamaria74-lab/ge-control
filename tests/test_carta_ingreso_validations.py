@@ -183,3 +183,29 @@ def test_tarifa_carta_ingreso_bloquea_dos_importes_igual_de_especificos():
 
     assert calculo["tarifa_id"] is None
     assert "ambigua" in calculo["tarifa_error"].lower()
+
+
+def test_carta_ingreso_uses_catalog_rate_for_historical_gas_lp_trip():
+    viaje = {
+        "id": 529,
+        "producto_descripcion": "GAS L.P.",
+        "peso_kg": 21572,
+        "metadata": {"origen": "PROPANE", "destino": "Planta Tlaltenango", "cliente_id": 8},
+    }
+    tarifa = {
+        "id": 25,
+        "cliente_id": 8,
+        "origen": "PROPANE",
+        "destino": "Planta Tlaltenango",
+        "producto": "Gas LP",
+        "regla_calculo": "kilos",
+        "tarifa": 0.80,
+    }
+
+    calculo = _calcular_tarifa_operativa(viaje, [tarifa])
+    assert calculo["tarifa_id"] == 25
+    assert calculo["subtotal"] == 17257.60
+    assert calculo["total"] == 19328.52
+
+    otra_planta = {**tarifa, "destino": "Planta Jerez"}
+    assert _calcular_tarifa_operativa(viaje, [otra_planta])["tarifa_id"] is None
