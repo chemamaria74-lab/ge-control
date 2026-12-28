@@ -518,3 +518,11 @@ tr:hover td{background:#f8fafc}
   }
   #weeklyPriceShare { flex: 1 0 100%; order: -1; min-height: 44px; }
 }
+
+@media (max-width: 640px) {
+  .main-panel, .main-panel .card, .main-grid > * { min-width: 0; }
+  .main-grid { grid-template-columns: minmax(0, 1fr); }
+  .main-panel .field { min-width: 0 !important; }
+  .main-panel .field :is(input, select, textarea) { max-width: 100%; }
+  .main-panel .table-wrap { max-width: 100%; overflow-x: auto; }
+}

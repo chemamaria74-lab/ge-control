@@ -253,3 +253,12 @@ body.company-switching { overflow:hidden; }
   .config-summary-card { align-items:stretch; flex-direction:column; }
   .config-summary-grid { grid-template-columns:1fr 1fr; }
 }
+
+@media (max-width: 700px) {
+  .app-shell { grid-template-columns: minmax(0, 1fr); }
+  .app-shell > :is(.sidebar, .content), .content .view, .content .card { min-width: 0; }
+  .topbar, .sidebar { position: relative; top: auto; }
+  .page-head, .card-head, .bank-upload-card .toolbar { flex-wrap: wrap; }
+  .bank-upload-card .bank-file { min-width: 0; flex-basis: 100%; }
+  .view .card > .table-wrap { max-width: 100%; overscroll-behavior-x: contain; }
+}
