@@ -5,7 +5,7 @@
   <title>GE CONTROL | Gastos y pagos</title>
   <link rel="icon" href="/static/img/favicon.svg">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <link rel="stylesheet" href="/static/css/gas_lp/gastos.css?v=multi-month-export-dialog-20261021-analytics-batch-20261223-duplicate-review-20261226-batch-supplier-search">
+  <link rel="stylesheet" href="/static/css/gas_lp/gastos.css?v=multi-month-export-dialog-20261021-analytics-batch-20261223-duplicate-review-20261228-linked-invoices">
   <link rel="stylesheet" href="/static/css/gas_lp/gastos_responsive.css?v=20260729a-mobile-layout">
   <link rel="stylesheet" href="/static/css/company_switch_overlay.css?v=20260902">
 </head>
@@ -135,20 +135,23 @@
     </section>
   </div>
   <dialog id="batchDuplicateDialog" class="expense-modal-card batch-duplicate-dialog" aria-labelledby="batchDuplicateTitle">
-    <h2 id="batchDuplicateTitle">Revisa las facturas antes de guardar</h2>
-    <div class="batch-duplicate-notice">
-      <span class="batch-duplicate-icon" aria-hidden="true">!</span>
-      <div>
-        <strong>Facturas ya registradas</strong>
+    <header class="batch-dialog-heading">
+      <span class="batch-dialog-icon" aria-hidden="true"><i class="fa-solid fa-file-invoice"></i></span>
+      <div><h2 id="batchDuplicateTitle">Revisa las facturas antes de guardar</h2><p>Las facturas ya registradas no se volverán a agregar a pagos.</p></div>
+    </header>
+    <div class="batch-dialog-content">
+      <section class="batch-duplicate-notice" aria-labelledby="batchDuplicateSectionTitle">
+        <div class="batch-section-heading"><span class="batch-section-icon"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i></span><strong id="batchDuplicateSectionTitle">Facturas ya registradas</strong><span class="batch-count" id="batchDuplicateCount">0</span></div>
+        <p>Consulta cada folio para ver si está pagado o pendiente. Si abres un gasto, el lote no se guardará y podrás volver a la captura.</p>
         <ul id="batchDuplicateFolios"></ul>
-      </div>
+      </section>
+      <section class="batch-eligible-notice" aria-labelledby="batchEligibleSectionTitle">
+        <div class="batch-section-heading"><span class="batch-section-icon"><i class="fa-solid fa-circle-check" aria-hidden="true"></i></span><strong id="batchEligibleSectionTitle">Facturas nuevas</strong><span class="batch-count" id="batchEligibleCount">0</span></div>
+        <ul id="batchEligibleFolios"></ul>
+      </section>
     </div>
-    <div class="batch-eligible-notice">
-      <strong>Facturas disponibles para registrar</strong>
-      <ul id="batchEligibleFolios"></ul>
-    </div>
-    <form method="dialog" class="actions">
-      <button class="btn secondary" value="cancel" autofocus>Cancelar todo</button>
+    <form method="dialog" class="actions batch-dialog-actions">
+      <button class="btn secondary" value="cancel" id="batchDuplicateCancel" autofocus>Volver a captura</button>
       <button class="btn primary" value="save" id="batchRegisterEligible">Registrar solo las nuevas</button>
     </form>
   </dialog>
@@ -166,5 +169,5 @@
   </div>
   <script src="/static/js/company_switch_overlay.js?v=20260902"></script>
   <script src="/static/js/session_timeout.js?v=inactivity-fix-20260901"></script>
-  <script src="/static/js/gas_lp/gastos_admin.js?v=paid-left-aligned-20260824-payment-month-filter-20260901-multi-month-export-dialog-20261021-analytics-batch-20261223-financial-pdf-v2-exact-payment-match-duplicate-review-batch-supplier-search"></script>
+  <script src="/static/js/gas_lp/gastos_admin.js?v=paid-left-aligned-20260824-payment-month-filter-20260901-multi-month-export-dialog-20261021-analytics-batch-20261223-financial-pdf-v2-exact-payment-match-duplicate-review-linked-invoices-20261228"></script>
 </body></html>
