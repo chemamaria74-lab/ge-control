@@ -577,6 +577,23 @@ def _get_row(sb, table: str, uid: str, perfil_id, row_id) -> dict:
     return rows[0] if rows else {}
 
 
+def _fact_serv_destination_client(sb, uid: str, perfil_id, viaje: dict) -> dict:
+    meta = _fact_serv_trip_meta(viaje)
+    destino_id = viaje.get("destino_id") or meta.get("destino_id")
+    if not destino_id:
+        ruta_id = viaje.get("ruta_id") or meta.get("ruta_id")
+        ruta = _get_row(sb, "tr_rutas", uid, perfil_id, ruta_id)
+        destino_id = ruta.get("destino_id") or _fact_serv_trip_meta(ruta).get("destino_id")
+    destino = _get_row(sb, "tr_destinos", uid, perfil_id, destino_id)
+    cliente_id = destino.get("cliente_id") or _fact_serv_trip_meta(destino).get("cliente_id")
+    if not cliente_id:
+        return {}
+    cliente = _get_row(sb, _TBL_CLIENTES, uid, perfil_id, cliente_id)
+    if not cliente.get("rfc"):
+        raise HTTPException(400, "Configura el cliente fiscal de la planta de destino antes de timbrar Carta Ingreso.")
+    return cliente
+
+
 def _build_carta_ingreso_viaje(viaje: dict, payload: FacturaServicioCreate, calculo: dict, settings: dict, sb, uid: str, perfil_id) -> tuple[ViajeCreate, dict, dict]:
     from routes.transporte_v2 import (
         TBL_PRODUCTOS,
@@ -1091,6 +1108,21 @@ async def crear_factura_servicio(payload: FacturaServicioCreate, authorization: 
     faltantes = [vid for vid in payload.viaje_ids if vid not in encontrados]
     if faltantes:
         raise HTTPException(404, f"Viajes no encontrados: {faltantes}")
+    clientes_destino = {}
+    for viaje in viajes:
+        cliente = _fact_serv_destination_client(sb, uid, perfil_factura, viaje)
+        if not cliente:
+            continue
+        if (str(cliente["rfc"]).strip().upper() != str(payload.rfc_receptor).strip().upper()
+                or (payload.cliente_id and str(payload.cliente_id) != str(cliente["id"]))):
+            raise HTTPException(
+                400,
+                f"El receptor debe ser {cliente.get('nombre') or cliente['rfc']}, "
+                "cliente fiscal de la planta de destino. Actualiza la pantalla y revisa la Carta Ingreso.",
+            )
+        clientes_destino[viaje["id"]] = cliente["id"]
+    if clientes_destino and not payload.cliente_id:
+        payload = payload.model_copy(update={"cliente_id": next(iter(clientes_destino.values()))})
     base_cartas = _base_cartas_porte_timbradas(sb, uid, perfil_factura, payload.viaje_ids)
     no_timbrados = [v["id"] for v in viajes if int(v["id"]) not in base_cartas]
     if no_timbrados:
@@ -1205,7 +1237,7 @@ async def crear_factura_servicio(payload: FacturaServicioCreate, authorization: 
     viajes_calc = []
     for viaje in viajes:
         meta = _fact_serv_trip_meta(viaje)
-        cliente_id = viaje.get("cliente_id") or meta.get("cliente_id") or payload.cliente_id
+        cliente_id = clientes_destino.get(viaje["id"]) or viaje.get("cliente_id") or meta.get("cliente_id") or payload.cliente_id
         ruta_id = viaje.get("ruta_id") or meta.get("ruta_id")
         viaje_calc = {**viaje, "cliente_id": cliente_id, "ruta_id": ruta_id}
         falta_ubicacion = any(
