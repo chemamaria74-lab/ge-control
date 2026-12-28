@@ -2623,6 +2623,7 @@ def _gas_lp_company_facturas_rows_impl(
     realized_date: str = "",
     fetch_all: bool = False,
     month_by_stamped: bool = False,
+    ppd_prefilter: bool = False,
 ) -> list[dict]:
     filters: list[dict] = []
     created_range = _gas_lp_month_created_range(month)
@@ -2659,6 +2660,9 @@ def _gas_lp_company_facturas_rows_impl(
         query = query.or_("tipo_comprobante.is.null,tipo_comprobante.neq.T")
         filters.append({"tipo_comprobante": "not T"})
     if ppd_pending:
+        if ppd_prefilter:
+            # Keep legacy rows without a canonical payment method as candidates.
+            query = query.or_("metodo_pago.ilike.PPD,metodo_pago.is.null,metodo_pago.eq.,metadata->>metodo_pago.ilike.PPD")
         filters.append({"payment": "PPD pending resolved after metadata/payment normalization", "operation": "not transfer"})
     if discounted_only:
         query = query.or_("descuento_total.gt.0,descuento_confirmado.gt.0,descuento_por_litro.gt.0")

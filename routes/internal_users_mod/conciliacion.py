@@ -120,7 +120,7 @@ def _conciliacion_discount_info(row: dict, metadata: dict, info: dict) -> dict:
     tipo = str(metadata.get("tipo_descuento") or "").strip()
     litros = float(_money(info.get("litros") or row.get("volumen_litros") or metadata.get("litros") or 0))
     por_litro = float(_money(metadata.get("descuento_por_litro") or 0))
-    candidates = []
+    candidates = [float(_money(row.get("descuento_confirmado") or 0))]
     for key in ("descuento_confirmado", "descuento_preview", "descuento", "descuento_capturado"):
         value = metadata.get(key)
         if isinstance(value, dict):
@@ -470,6 +470,139 @@ async def gas_lp_conciliacion_facilities(token: str, perfil_id: int | None = Non
         "precio_venta_litro": precio_venta_litro,
         "precio_venta_litro_configurado": precio_venta_litro_configurado,
     })
+
+
+def _conciliacion_dashboard_scope(row, facilities):
+    """Classify by the recorded issuing installation, never by customer or series."""
+    md = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+    fid = _safe_int_id(row.get("facility_id") or row.get("origen_facility_id") or md.get("origen_facility_id"))
+    facility = facilities.get(fid, {})
+    kind = str(facility.get("tipo_instalacion") or "").lower().strip()
+    permit = str(facility.get("num_permiso") or "").upper()
+    if kind in {"estacion", "estación", "expendio"} or "/EXP/" in permit:
+        group = "estaciones"
+    elif kind == "planta" or "/DIST/PLA/" in permit:
+        group = "plantas"
+    else:
+        group = "sin_clasificar"
+    name = facility.get("nombre") or (f"Instalación #{fid} sin clasificar" if fid else "Sin instalación registrada")
+    return group, str(fid or 0), name
+
+
+def _conciliacion_dashboard_breakdown(rows, pending_rows, facilities, complements, clients, today_key):
+    def blank():
+        return dict(facturas=0, total_facturado=Decimal("0"), litros_facturados=Decimal("0"), descuentos_periodo=Decimal("0"),
+                    ppd_facturado_periodo=Decimal("0"), ppd_litros_periodo=Decimal("0"), ppd_facturas_periodo=0,
+                    ppd_pendiente_periodo_actual=Decimal("0"),
+                    credito_estimado=Decimal("0"), complementos_pendientes=0, facturas_vencidas=0,
+                    facturas_vigentes=0, traspasos=0, total_traspasos=Decimal("0"), litros_traspasos=Decimal("0"), canceladas=0,
+                    otros_documentos=0)
+    groups = {key: blank() for key in ("todas", "plantas", "estaciones", "sin_clasificar")}
+    detail = {}
+    facilities = {_safe_int_id(f.get("id")): f for f in facilities if _safe_int_id(f.get("id"))}
+    clients_by_id = {_safe_int_id(c.get("id")): c for c in clients if _safe_int_id(c.get("id"))}
+    clients_by_rfc = {str(c.get("rfc") or "").upper(): c for c in clients if c.get("rfc")}
+    period_ids = {_safe_int_id(r.get("id")) for r in rows}
+    combined = { _safe_int_id(r.get("id")): r for r in pending_rows }
+    combined.update({_safe_int_id(r.get("id")): r for r in rows})
+    for rid, row in combined.items():
+        if not rid:
+            continue
+        group, fid, name = _conciliacion_dashboard_scope(row, facilities)
+        item = detail.setdefault(fid, {"id": fid, "nombre": name, "grupo": group, "kpis": blank()})
+        targets = (groups["todas"], groups[group], item["kpis"])
+        md = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+        in_period = rid in period_ids
+        info = _factura_payment_info(row)
+        amount = _money(info["total"])
+        liters = info["litros"]
+        cancelled = _gas_lp_factura_fiscal_status_info(row)["code"] == "cancelada" or _gas_lp_factura_cancelada(row)
+        transfer = bool(row.get("is_transfer") or md.get("is_transfer") or
+                        str(row.get("tipo_operacion") or md.get("tipo_operacion") or "").lower() == "traspaso" or
+                        md.get("operation_type") == "transfer")
+        kind = str(row.get("tipo_comprobante") or md.get("tipo_comprobante") or "").upper()
+        if in_period:
+            if cancelled:
+                for target in targets:
+                    target["canceladas"] += 1
+            elif transfer:
+                for target in targets:
+                    target["traspasos"] += 1
+                    target["total_traspasos"] += amount
+                    target["litros_traspasos"] += liters
+            elif kind not in {"I", ""} or not row.get("uuid_sat"):
+                for target in targets:
+                    target["otros_documentos"] += 1
+            else:
+                discount = _money(_conciliacion_discount_info(row, md, info)["total"])
+                for target in targets:
+                    target["facturas"] += 1
+                    target["total_facturado"] += amount
+                    target["litros_facturados"] += liters
+                    target["descuentos_periodo"] += discount
+                    if info["metodo_pago"] == "PPD":
+                        target["ppd_facturado_periodo"] += amount
+                        target["ppd_litros_periodo"] += liters
+                        target["ppd_facturas_periodo"] += 1
+        if cancelled or transfer or kind not in {"I", ""} or not row.get("uuid_sat") or info["metodo_pago"] != "PPD":
+            continue
+        comps = complements.get(rid, [])
+        latest = comps[0] if comps else {}
+        saldo = _money(latest["saldo_insoluto"] if latest.get("saldo_insoluto") not in (None, "") else info["saldo_insoluto"])
+        if saldo <= 0:
+            continue
+        client = clients_by_id.get(_safe_int_id(row.get("cliente_id") or md.get("cliente_id"))) or clients_by_rfc.get(str(row.get("rfc_receptor") or "").upper()) or {}
+        try:
+            days = int(float(client.get("dias_credito") or 0))
+            due = (datetime.strptime(_gas_lp_factura_date_key(row), "%Y-%m-%d") + timedelta(days=days)).strftime("%Y-%m-%d") if days > 0 else ""
+        except (ValueError, TypeError):
+            due = ""
+        for target in targets:
+            target["credito_estimado"] += saldo
+            if in_period:
+                target["ppd_pendiente_periodo_actual"] += saldo
+            target["complementos_pendientes"] += 1
+            target["facturas_vencidas" if due and due < today_key else "facturas_vigentes"] += 1
+    def serialize(kpis):
+        return {k: float(v.quantize(Decimal("0.01"))) if isinstance(v, Decimal) else v for k, v in kpis.items()}
+    return {"scopes": {k: serialize(v) for k, v in groups.items()},
+            "facilities": [{**item, "kpis": serialize(item["kpis"])} for item in sorted(detail.values(), key=lambda v: (v["grupo"], v["nombre"]))]}
+
+
+def _conciliacion_dashboard_load(token, periodo, perfil_id, fecha_base):
+    ctx = _gas_lp_conciliacion_context(token, perfil_id=perfil_id)
+    user = ctx["user"]
+    profile = _gas_lp_profile(user, require_module_marker=True)
+    month = (periodo or datetime.now().strftime("%Y-%m"))[:7]
+    if not re.fullmatch(r"\d{4}-(?:0[1-9]|1[0-2])", month):
+        raise HTTPException(400, "Periodo inválido.")
+    if fecha_base not in {"timbrado", "emision"}:
+        raise HTTPException(400, "Fecha base inválida.")
+    sb = get_supabase_admin()
+    # The dashboard needs amounts and statuses, not PDFs, XML, bank links or full documents.
+    projection = ("id,tenant_id,perfil_id,facility_id,origen_facility_id,rfc_receptor,uuid_sat,"
+                  "fecha_timbrado,fecha_emision,created_at,status,tipo_comprobante,volumen_litros,"
+                  "importe,total,subtotal,iva,descuento_total,descuento_confirmado,descuento_por_litro,"
+                  "tipo_descuento,litros_confirmados,metodo_pago,forma_pago,saldo_insoluto,"
+                  "payment_status,tipo_operacion,is_transfer,cliente_id,metadata,rfc_emisor,empresa_rfc")
+    common = dict(limit=GAS_LP_LIST_LIMIT_MAX, include_carta_porte=False, select=projection,
+                  company_fallback=False, visibility_log=False)
+    rows = _gas_lp_company_facturas_rows(sb, user, profile, month=month, month_by_stamped=fecha_base == "timbrado", fetch_all=True, **common)
+    pending = _gas_lp_company_facturas_rows(sb, user, profile, ppd_pending=True, ppd_prefilter=True, **common)
+    rows = [r for r in rows if _gas_lp_factura_matches_company(r, user, profile)]
+    pending = [r for r in pending if _gas_lp_factura_matches_company(r, user, profile)]
+    comp_ids = list({_safe_int_id(r.get("id")) for r in pending + rows if _gas_lp_factura_metodo_pago(r) == "PPD"} - {None, 0})
+    complements = _gas_lp_complementos_por_factura(sb, comp_ids, chunk_size=200)
+    query = sb.table("gas_lp_clientes_facturacion").select(GAS_LP_CLIENTES_LIST_SELECT).eq("user_id", user.get("owner_user_id")).eq("perfil_id", user.get("perfil_id")).eq("activo", True)
+    query = query.eq("tenant_id", user["tenant_id"]) if user.get("tenant_id") else query.is_("tenant_id", "null")
+    clients = [_normalize_gas_lp_cliente_credit(c) for c in (query.execute().data or [])]
+    result = _conciliacion_dashboard_breakdown(rows, pending, _gas_lp_admin_facilities(user), complements, clients, datetime.now().strftime("%Y-%m-%d"))
+    return {"ok": True, "periodo": month, "fecha_base": fecha_base, **result}
+
+
+@router.get("/internal-auth/gas-lp/conciliacion/dashboard")
+async def gas_lp_conciliacion_dashboard(token: str, periodo: str | None = None, perfil_id: int | None = None, fecha_base: str = "timbrado"):
+    return await run_in_threadpool(_conciliacion_dashboard_load, token, periodo, perfil_id, fecha_base)
 
 
 @router.get("/internal-auth/gas-lp/conciliacion/summary")
