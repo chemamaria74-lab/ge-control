@@ -101,3 +101,10 @@
     grid-row: 2;
   }
 }
+
+@media (max-width: 800px) {
+  .expense-shell :is(.panel, .subpanel, .card, .review-navigation, .tabs) { min-width: 0; }
+  .expense-shell .tabs { flex-wrap: wrap; }
+  .expense-shell .tabs button { white-space: normal; min-height: 44px; }
+  .expense-shell .capture-mode { width: auto; flex-wrap: wrap; }
+}
