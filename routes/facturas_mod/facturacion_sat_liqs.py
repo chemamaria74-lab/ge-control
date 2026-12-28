@@ -1358,6 +1358,21 @@ async def crear_factura_servicio(payload: FacturaServicioCreate, authorization: 
         except ValueError as exc:
             raise HTTPException(400, f"Faltan datos obligatorios Carta Porte 3.1 para Carta Ingreso: {exc}") from exc
         tipo_registro = "carta_ingreso"
+    viaje_ids = sorted(set(payload.viaje_ids))
+    idempotency_key = f"{'-'.join(str(vid) for vid in viaje_ids)}:{tipo_registro}"
+    cancelada_anterior = 0
+    for viaje_id in viaje_ids:
+        historial = sb.table(_TBL_FACT_SERV).select(_FACT_SERV_DUPLICATE_SELECT).eq("user_id", uid)
+        if perfil_factura:
+            historial = historial.eq("perfil_id", perfil_factura)
+        for anterior in historial.contains("viaje_ids", [viaje_id]).execute().data or []:
+            if not _fact_serv_invoice_cancelada(anterior):
+                raise HTTPException(409, f"El viaje {viaje_id} ya tiene una Carta Ingreso activa. Revisa Facturadas.")
+            if sorted(set(anterior.get("viaje_ids") or [])) == viaje_ids:
+                cancelada_anterior = max(cancelada_anterior, int(anterior["id"]))
+    if cancelada_anterior:
+        idempotency_key = f"{idempotency_key}:reemplazo:{cancelada_anterior}"
+
     carta_ingreso_permit = _fact_serv_canonical_permit(
         viaje_obj.num_permiso_cne if tipo_registro == "carta_ingreso" else "",
     )
@@ -1441,7 +1456,7 @@ async def crear_factura_servicio(payload: FacturaServicioCreate, authorization: 
         "uuid_carta_ingreso": sw_data.get("uuid", "") if tipo_registro == "carta_ingreso" else "",
         "uuid_carta_porte_base": ",".join(base_cartas[int(v["id"])].get("uuid_sat", "") for v in viajes),
         "status_timbrado": "timbrada",
-        "idempotency_key": f"{'-'.join(str(v) for v in sorted(payload.viaje_ids))}:{tipo_registro}",
+        "idempotency_key": idempotency_key,
         "xml_path":        "",
         "pdf_path":        "",
         "metadata":        {
@@ -1627,8 +1642,13 @@ async def crear_factura_servicio(payload: FacturaServicioCreate, authorization: 
             "email_delivery": email_delivery,
             "trip_relation": relation_status,
         })
-    except Exception as e:
-        raise HTTPException(500, f"Error al crear Carta Ingreso: {e}")
+    except Exception as exc:
+        logger.exception("Carta Ingreso timbrada sin persistencia completa: UUID=%s", sw_data.get("uuid"))
+        raise HTTPException(
+            500,
+            "El PAC confirmó el timbrado, pero GE Control no pudo completar el guardado. "
+            "Revisa Facturadas o solicita recuperar el comprobante antes de volver a timbrar.",
+        ) from exc
 
 
 @router.post("/tr/sat-sync/manual-xml")
