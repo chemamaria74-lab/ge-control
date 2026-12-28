@@ -22,6 +22,7 @@ async def listar_facturas_servicio(
     perfil_id:     Optional[int] = Query(None),
     authorization: str           = Header(default=""),
     x_perfil_id:   str           = Header(default=""),
+    resumen: bool = False,
 ):
     """Lista Cartas Ingreso emitidas o preparadas."""
     uid, token = _auth(authorization)
@@ -38,6 +39,10 @@ async def listar_facturas_servicio(
         res = q.execute()
         sb = _sb(token)
         rows = _enrich_facturas_servicio_with_trip_data(sb=sb, uid=uid, perfil_id=pid, rows=res.data or [])
+        if resumen:
+            # El folio de registros históricos aún puede salir del XML durante
+            # el enriquecimiento. Los documentos se abren por su ruta propia.
+            rows = [{key: value for key, value in row.items() if key != "xml_content"} for row in rows]
         return JSONResponse({
             "ok": True,
             "facturas_servicio": rows,
@@ -57,10 +62,24 @@ async def listar_facturas_servicio(
 
 def _active_service_invoice_trip_ids(*, sb, uid: str, perfil_id) -> list[int]:
     """Viajes cubiertos por cualquier Carta Ingreso activa, sin corte mensual."""
-    invoice_q = sb.table(_TBL_FACT_SERV).select("*").eq("user_id", uid)
+    fields = "id,status,metadata,viaje_ids,cfdi_relacionados"
+    invoice_q = sb.table(_TBL_FACT_SERV).select(
+        fields + ",cancelacion_status,cancelacion_resultado"
+    ).eq("user_id", uid)
     if perfil_id:
         invoice_q = invoice_q.eq("perfil_id", perfil_id)
-    invoices = invoice_q.execute().data or []
+    try:
+        invoices = invoice_q.execute().data or []
+    except Exception as exc:
+        error = str(exc).lower()
+        if not ("42703" in error and any(
+            column in error for column in ("cancelacion_status", "cancelacion_resultado")
+        )):
+            raise
+        legacy = sb.table(_TBL_FACT_SERV).select(fields).eq("user_id", uid)
+        if perfil_id:
+            legacy = legacy.eq("perfil_id", perfil_id)
+        invoices = legacy.execute().data or []
 
     active_invoice_ids: set[int] = set()
     billed_trip_ids: set[int] = set()
