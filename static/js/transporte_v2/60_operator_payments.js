@@ -616,11 +616,16 @@ async function trv2LoadOperatorPaymentHistory() {
   body.innerHTML = items.length ? items.map(item => `<tr><td><strong>${trv2Esc(trv2DisplayDate(item.fecha_desde, {fallback:'—'}))} → ${trv2Esc(trv2DisplayDate(item.fecha_hasta, {fallback:'—'}))}</strong><small class="trv2-service-sub">Pago #${Number(item.id)}</small></td><td><strong>${trv2Esc(item.operador)}</strong></td><td class="trv2-num">${Number(item.viajes || 0)}</td><td class="trv2-num">${trv2ServiceMoney(item.comisiones)}</td><td class="trv2-num">${trv2ServiceMoney(item.pago_banco)}</td><td class="trv2-num">${trv2ServiceMoney(item.infonavit)}</td><td class="trv2-num">${trv2ServiceMoney(item.gastos)}</td><td class="trv2-num"><strong>${trv2ServiceMoney(item.pago_efectivo)}</strong></td><td><strong>${trv2Esc(trv2DisplayDate(item.pagado_en, {withTime:true, fallback:'—'}))}</strong><small class="trv2-service-sub"><i class="fa-solid fa-check"></i> Pagado</small></td><td><button class="trv2-mini-btn" type="button" onclick="trv2ExportHistoricalOperatorPayment(${Number(item.id)}, '${trv2Esc(item.fecha_desde)}', '${trv2Esc(item.fecha_hasta)}')"><i class="fa-solid fa-file-excel"></i> Excel</button></td></tr>`).join('') : '<tr><td colspan="10"><div class="trv2-empty">No hay pagos realizados para estos filtros.</div></td></tr>';
 }
 
+function trv2OperatorPaymentDownloadName(response, fallback) {
+  const disposition = response.headers.get('Content-Disposition') || '';
+  return disposition.match(/filename="([^"]+)"/i)?.[1] || fallback;
+}
+
 async function trv2ExportHistoricalOperatorPayment(liquidationId, from, to) {
   const query = new URLSearchParams({perfil_id:String(TRV2_PERFIL?.id || ''), fecha_desde:from, fecha_hasta:to, liquidacion_id:String(liquidationId)});
   const response = await fetch(`/api/tr-v2/operator-payments/export.xlsx?${query}`, {headers:trv2Headers()});
   if (!response.ok) return trv2Toast('No se pudo descargar este pago.', 'error');
-  const blob = await response.blob(); const url = URL.createObjectURL(blob); const anchor = document.createElement('a'); anchor.href = url; anchor.download = `pago_operador_${liquidationId}_${from}_${to}.xlsx`; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1500);
+  const blob = await response.blob(); const url = URL.createObjectURL(blob); const anchor = document.createElement('a'); anchor.href = url; anchor.download = trv2OperatorPaymentDownloadName(response, `pago_operador_${liquidationId}_${from}_${to}.xlsx`); anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
 function trv2ShowOperatorPaymentDetail(operatorId) {
@@ -797,7 +802,7 @@ async function trv2ExportOperatorPayments(includeSelected = false, consolidated 
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = `pago_operadores_${from}_${to}.xlsx`;
+  anchor.download = trv2OperatorPaymentDownloadName(response, `pago_operadores_${from}_${to}.xlsx`);
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }

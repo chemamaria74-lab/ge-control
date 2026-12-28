@@ -11451,6 +11451,8 @@ def transporte_v2_operator_payments_export(
         if not liquidation_rows:
             raise HTTPException(404, "Pago de operador no encontrado.")
         historical_liquidation = liquidation_rows[0]
+        fecha_desde = _first_text(historical_liquidation.get("periodo_inicio"), fecha_desde)[:10]
+        fecha_hasta = _first_text(historical_liquidation.get("periodo_fin"), fecha_hasta)[:10]
         operator_id = int(historical_liquidation.get("chofer_id") or 0)
         stored_items = (
             sb.table("tr_liquidacion_items").select("*").eq("liquidacion_id", liquidacion_id)
@@ -11575,8 +11577,11 @@ def transporte_v2_operator_payments_export(
             last_trip_row = first_trip_row + len(items) - 1
             summary_start = last_trip_row + 2
             configured_base = export_bases.get(int(items[0].get("operador_id") or 0), {}) if items else {}
-            bank = round(pago_banco, 2) if operador_id else _num(configured_base.get("banco"))
-            discount = round(descuento_infonavit, 2) if operador_id else _num(configured_base.get("infonavit"))
+            # Historical exports are requested by liquidation ID, not operator ID.
+            # Use the frozen amounts loaded from the liquidation, never today's bases.
+            use_payment_amounts = bool(liquidacion_id or operador_id)
+            bank = round(pago_banco, 2) if use_payment_amounts else _num(configured_base.get("banco"))
+            discount = round(descuento_infonavit, 2) if use_payment_amounts else _num(configured_base.get("infonavit"))
             summary_rows = [
                 ("TOTAL COMISIONES", f"=SUM(J{first_trip_row}:J{last_trip_row})"),
                 ("PAGO POR BANCO", bank),
@@ -11611,6 +11616,13 @@ def transporte_v2_operator_payments_export(
     except Exception as exc:
         raise HTTPException(500, f"No se pudo generar el Excel de pago a operadores: {exc}") from exc
     filename = f"pago_operadores_{fecha_desde}_{fecha_hasta}.xlsx"
+    if liquidacion_id or operador_id:
+        export_name = operator_name if liquidacion_id else next(iter(groups.values()), {}).get("name")
+        export_name = export_name or f"Operador_{operador_id}"
+        normalized_name = unicodedata.normalize("NFKD", export_name).encode("ascii", "ignore").decode("ascii")
+        safe_name = re.sub(r"[^A-Za-z0-9]+", "_", normalized_name).strip("_")[:120] or "Operador"
+        filename = f"{safe_name}_{fecha_desde}_al_{fecha_hasta}.xlsx"
+    filename = re.sub(r"[^A-Za-z0-9._-]+", "_", filename)
     return Response(
         content=output.getvalue(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
