@@ -4163,16 +4163,18 @@ def _operator_payment_preview(
     liquidated_ids: set[int] = set()
     liquidation_by_trip: dict[int, dict[str, Any]] = {}
     if trip_ids:
-        existing = (
-            sb.table("tr_liquidacion_items")
-            .select("viaje_id,subtotal,gastos,metadata")
-            .eq("user_id", uid)
-            .eq("perfil_id", pid)
-            .in_("viaje_id", trip_ids)
-            .execute()
-            .data
-            or []
-        )
+        existing = []
+        for offset in range(0, len(trip_ids), 200):
+            existing.extend(
+                sb.table("tr_liquidacion_items")
+                .select("liquidacion_id,viaje_id,subtotal,gastos,metadata")
+                .eq("user_id", uid)
+                .eq("perfil_id", pid)
+                .in_("viaje_id", trip_ids[offset:offset + 200])
+                .execute()
+                .data
+                or []
+            )
         liquidated_ids = {int(item["viaje_id"]) for item in existing if item.get("viaje_id")}
         liquidation_by_trip = {int(item["viaje_id"]): item for item in existing if item.get("viaje_id")}
 
@@ -4236,6 +4238,7 @@ def _operator_payment_preview(
             "total": amount,
             "sin_tarifa": tariff is None or quantity <= 0,
             "ya_liquidado": trip_id in liquidated_ids,
+            "liquidacion_id": liquidation_item.get("liquidacion_id"),
             "litros": _num(quantity_summary.get("litros")),
             "kilos": _num(quantity_summary.get("kilos")),
             "kilometros": _num(row.get("distancia_km") or trip_meta.get("distancia_km") or route.get("distancia_km")),
@@ -11422,6 +11425,81 @@ def transporte_v2_operator_payment_generate(
     return {"ok": True, "liquidacion_id": liquidation_id, "viajes": len(items), "total": liquidation["total"], "pago_efectivo": cash_payment}
 
 
+def _operator_payment_consolidated_items(
+    token: str, uid: str, pid: int, items: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], dict[int, dict[str, Any]]]:
+    """Replace paid trips with complete frozen operator payments.
+
+    A payment can contain trips on either side of the selected date range.
+    Include the complete payment when at least one of its trips matches so the
+    frozen deductions and cash reconcile, rather than splitting the deductions.
+    """
+    payment_ids = sorted({
+        int(item["liquidacion_id"]) for item in items
+        if item.get("ya_liquidado") and item.get("liquidacion_id")
+    })
+    if not payment_ids:
+        return items, {}
+    sb = _sb(token)
+    payments: dict[int, dict[str, Any]] = {}
+    for offset in range(0, len(payment_ids), 200):
+        rows = (
+            sb.table("tr_liquidaciones").select("*")
+            .eq("user_id", uid).eq("perfil_id", pid)
+            .in_("id", payment_ids[offset:offset + 200]).execute().data or []
+        )
+        for row in rows:
+            meta = _parse_json_value(row.get("metadata"), {})
+            if _first_text(meta.get("tipo")).lower() == "pago_operador":
+                payments[int(row["id"])] = row
+
+    if not payments:
+        return items, {}
+    selected_items = {int(item["viaje_id"]): item for item in items}
+    names = {int(item["operador_id"]): item["operador"] for item in items}
+    result = [item for item in items if int(item.get("liquidacion_id") or 0) not in payments]
+    payment_keys = sorted(payments)
+    stored_items = []
+    for offset in range(0, len(payment_keys), 200):
+        batch = payment_keys[offset:offset + 200]
+        page_start = 0
+        while True:
+            page = (
+                sb.table("tr_liquidacion_items").select("*")
+                .eq("user_id", uid).eq("perfil_id", pid)
+                .in_("liquidacion_id", batch).order("id")
+                .range(page_start, page_start + 999).execute().data or []
+            )
+            stored_items.extend(page)
+            if len(page) < 1000:
+                break
+            page_start += len(page)
+
+    for stored in stored_items:
+        payment_id = int(stored["liquidacion_id"])
+        payment = payments[payment_id]
+        operator_id = int(payment.get("chofer_id") or 0)
+        trip_id = int(stored.get("viaje_id") or 0)
+        meta = _parse_json_value(stored.get("metadata"), {})
+        result.append({
+            **selected_items.get(trip_id, {}),
+            **meta,
+            "viaje_id": trip_id,
+            "operador_id": operator_id,
+            "operador": names.get(operator_id, f"Operador #{operator_id}"),
+            "fecha": _first_text(meta.get("fecha"), selected_items.get(trip_id, {}).get("fecha"), payment.get("periodo_inicio"))[:10],
+            "liquidacion_id": payment_id,
+            "ya_liquidado": True,
+            "total": _num(stored.get("subtotal")),
+            "litros": _num(stored.get("litros")),
+            "kilos": _num(stored.get("kilos")),
+            "gasto": _num(stored.get("gastos")),
+            "gasto_descripcion": _first_text(meta.get("gasto_descripcion")),
+        })
+    result.sort(key=lambda item: (_first_text(item.get("fecha")), int(item.get("viaje_id") or 0)))
+    return result, payments
+
+
 @router.get("/tr-v2/operator-payments/export.xlsx")
 def transporte_v2_operator_payments_export(
     fecha_desde: str = Query(...),
@@ -11481,6 +11559,9 @@ def transporte_v2_operator_payments_export(
         descuento_infonavit = _num(liquidation_meta.get("descuento_infonavit") or historical_liquidation.get("descuentos"))
     else:
         preview = _operator_payment_preview(token, uid, pid, fecha_desde, fecha_hasta, operador_id)
+    consolidated_payments: dict[int, dict[str, Any]] = {}
+    if incluir_pagados and not liquidacion_id:
+        preview["items"], consolidated_payments = _operator_payment_consolidated_items(token, uid, pid, preview["items"])
     export_expenses: dict[int, dict[str, Any]] = {}
     export_bases: dict[int, dict[str, float]] = {}
     try:
@@ -11557,11 +11638,13 @@ def transporte_v2_operator_payments_export(
             first_trip_row = header_row + 1
             for trip_number, item in enumerate(items, start=1):
                 row_number = first_trip_row + trip_number - 1
-                expense = export_expenses.get(int(item.get("viaje_id") or 0), {"monto": item.get("gasto", 0), "descripcion": item.get("gasto_descripcion", "")})
+                frozen_expense = {"monto": item.get("gasto", 0), "descripcion": item.get("gasto_descripcion", "")}
+                expense = frozen_expense if liquidacion_id or item.get("ya_liquidado") else export_expenses.get(int(item.get("viaje_id") or 0), frozen_expense)
                 trip_expense = expense.get("monto") or None
                 values = [
                     item["fecha"], trip_number, item.get("folio"), item.get("origen"), item.get("destino"), item.get("producto"),
-                    item.get("litros"), item.get("kilos"), item.get("kilometros"), item.get("total"),
+                    item.get("litros"), item.get("kilos"), item.get("kilometros"),
+                    item.get("pagado_total", item.get("total")) if item.get("ya_liquidado") and int(item.get("liquidacion_id") or 0) not in consolidated_payments else item.get("total"),
                     expense.get("descripcion", "") if trip_expense or expense.get("descripcion") else "", trip_expense,
                 ]
                 for column, value in enumerate(values, start=1):
@@ -11582,6 +11665,23 @@ def transporte_v2_operator_payments_export(
             use_payment_amounts = bool(liquidacion_id or operador_id)
             bank = round(pago_banco, 2) if use_payment_amounts else _num(configured_base.get("banco"))
             discount = round(descuento_infonavit, 2) if use_payment_amounts else _num(configured_base.get("infonavit"))
+            if incluir_pagados and not liquidacion_id:
+                group_payment_ids = {
+                    int(item.get("liquidacion_id") or 0) for item in items if item.get("ya_liquidado")
+                }
+                registered_bank = registered_discount = 0.0
+                for payment_id in group_payment_ids:
+                    payment = consolidated_payments.get(payment_id)
+                    if payment is None:
+                        continue
+                    meta = _parse_json_value(payment.get("metadata"), {})
+                    registered_bank += _num(meta.get("pago_banco"))
+                    registered_discount += _num(meta.get("descuento_infonavit", payment.get("descuentos")))
+                has_pending = any(not item.get("ya_liquidado") for item in items)
+                estimated_bank = bank if has_pending else 0
+                estimated_discount = discount if has_pending else 0
+                bank = round(registered_bank + estimated_bank, 2)
+                discount = round(registered_discount + estimated_discount, 2)
             summary_rows = [
                 ("TOTAL COMISIONES", f"=SUM(J{first_trip_row}:J{last_trip_row})"),
                 ("PAGO POR BANCO", bank),
@@ -11603,6 +11703,28 @@ def transporte_v2_operator_payments_export(
                 if label == "PAGO EN EFECTIVO":
                     label_cell.fill = value_cell.fill = PatternFill("solid", fgColor=gold)
             row_cursor = summary_start + len(summary_rows) + 3
+            if incluir_pagados and not liquidacion_id:
+                # Keep the operator summary intact and distinguish actual from estimated amounts.
+                detail_rows = [
+                    ("BANCO REGISTRADO", round(registered_bank, 2)),
+                    ("INFONAVIT REGISTRADO", round(registered_discount, 2)),
+                    ("BANCO EST. PENDIENTE", round(estimated_bank, 2)),
+                    ("INFONAVIT EST. PENDIENTE", round(estimated_discount, 2)),
+                ]
+                for offset, (label, value) in enumerate(detail_rows):
+                    number = summary_start + len(summary_rows) + 1 + offset
+                    sheet.cell(number, 9, label).alignment = Alignment(horizontal="right")
+                    sheet.cell(number, 10, value).number_format = '$#,##0.00'
+                note_row = summary_start + len(summary_rows) + len(detail_rows) + 1
+                notes = ["Banco e INFONAVIT: registrados + estimados de viajes pendientes."]
+                if any(item.get("ya_liquidado") and not fecha_desde <= _first_text(item.get("fecha"))[:10] <= fecha_hasta for item in items):
+                    notes.append("Incluye pagos completos con viajes fuera del rango para conservar sus importes.")
+                if group_payment_ids - consolidated_payments.keys():
+                    notes.append("Hay liquidaciones sin datos de nómina registrados.")
+                sheet.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=12)
+                sheet.cell(note_row, 1, " ".join(notes)).alignment = Alignment(wrap_text=True, vertical="center")
+                sheet.row_dimensions[note_row].height = 32
+                row_cursor = note_row + 3
         widths = [13, 9, 21, 19, 22, 15, 14, 13, 24, 19, 42, 14]
         for index, width in enumerate(widths, start=1):
             sheet.column_dimensions[get_column_letter(index)].width = width

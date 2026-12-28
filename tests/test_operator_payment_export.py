@@ -31,6 +31,14 @@ class FakeQuery:
     def order(self, *_args):
         return self
 
+    def in_(self, key, values):
+        self.rows = [row for row in self.rows if row.get(key) in values]
+        return self
+
+    def range(self, start, end):
+        self.rows = self.rows[start:end + 1]
+        return self
+
     def execute(self):
         return SimpleNamespace(data=self.rows)
 
@@ -112,3 +120,74 @@ class OperatorPaymentExportTests(unittest.TestCase):
             self.assertEqual(self.disposition, 'attachment; filename="pago_operadores_2026-01-01_2026-01-07.xlsx"')
             self.assertEqual(sheet["J7"].value, 2100)
             self.assertEqual(sheet["J8"].value, 120)
+
+
+    def consolidated(self, items, payments, stored, **kwargs):
+        tables = {"tr_liquidaciones": payments, "tr_liquidacion_items": stored}
+        sb = SimpleNamespace(table=lambda name: FakeQuery(tables[name]))
+        with patch.object(transporte_v2, "_sb", return_value=sb), \
+             patch.object(transporte_v2, "_operator_payment_preview",
+                          return_value={"items": items}):
+            return self.export(incluir_pagados=True, **kwargs)
+
+    def test_consolidated_counts_frozen_payments_once_and_separates_pending(self):
+        def item(trip, payment=None, operator=7):
+            return {
+                "viaje_id": trip, "operador_id": operator, "operador": f"Operador {operator}",
+                "fecha": "2026-01-05", "ya_liquidado": payment is not None,
+                "liquidacion_id": payment, "total": 9999 if payment else 1200,
+            }
+
+        def payment(id_, bank, discount, operator=7):
+            return {
+                "id": id_, "chofer_id": operator, "descuentos": discount,
+                "metadata": {"tipo": "pago_operador", "pago_banco": bank, "descuento_infonavit": discount},
+            }
+
+        def stored(trip, payment_id, commission, expense=0, date="2026-01-05"):
+            return {
+                "viaje_id": trip, "liquidacion_id": payment_id,
+                "subtotal": commission, "gastos": expense,
+                "metadata": {"fecha": date},
+            }
+
+        sheet = self.consolidated(
+            [item(1, 10), item(2, 10), item(3, 11), item(4), item(5, 12, 8)],
+            [payment(10, 3000, 200), payment(11, 1000, 0), payment(12, 0, 0, 8)],
+            [stored(1, 10, 4000, 89), stored(2, 10, 2500),
+             stored(3, 11, 2000), stored(5, 12, 2000)],
+            bases_json=json.dumps({"7": {"banco": 500, "infonavit": 50},
+                                   "8": {"banco": 900, "infonavit": 100}}),
+            gastos_json=json.dumps([{"viaje_id": 1, "monto": 999}]),
+        )
+        rows = [tuple(cell.value for cell in row) for row in sheet.iter_rows()]
+        def values(label):
+            return [row[9] for row in rows if row[8] == label]
+
+        self.assertEqual(values("PAGO POR BANCO"), [4500, 0])
+        self.assertEqual(values("INFONAVIT"), [250, 0])
+        self.assertEqual(values("BANCO REGISTRADO"), [4000, 0])
+        self.assertEqual(values("INFONAVIT REGISTRADO"), [200, 0])
+        self.assertEqual(values("BANCO EST. PENDIENTE"), [500, 0])
+        self.assertEqual(values("INFONAVIT EST. PENDIENTE"), [50, 0])
+        self.assertEqual([sheet.cell(i, 10).value for i in range(4, 8)], [4000, 2500, 2000, 1200])
+        self.assertEqual(sheet["L4"].value, 89)
+        self.assertEqual(values("PAGO EN EFECTIVO")[0], "=J12+J13")
+
+    def test_consolidated_partial_date_range_includes_complete_payment(self):
+        sheet = self.consolidated(
+            [{"viaje_id": 1, "operador_id": 7, "operador": "Operador 7",
+              "fecha": "2026-01-01", "ya_liquidado": True, "liquidacion_id": 10, "total": 999}],
+            [{"id": 10, "chofer_id": 7, "descuentos": 75,
+              "metadata": {"tipo": "pago_operador", "pago_banco": 1000}}],
+            [{"viaje_id": 1, "liquidacion_id": 10, "subtotal": 2000, "gastos": 0,
+              "metadata": {"fecha": "2026-01-01"}},
+             {"viaje_id": 2, "liquidacion_id": 10, "subtotal": 3000, "gastos": 20,
+              "metadata": {"fecha": "2025-12-31"}}],
+        )
+        self.assertEqual(sheet["A4"].value, "2025-12-31")
+        self.assertEqual(sheet["J4"].value, 3000)
+        self.assertEqual(sheet["J5"].value, 2000)
+        self.assertEqual(sheet["J8"].value, 1000)
+        self.assertEqual(sheet["J9"].value, 75)
+        self.assertTrue(any("fuera del rango" in str(cell.value) for row in sheet for cell in row))
