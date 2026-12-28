@@ -9,6 +9,7 @@ let TRV2_SERVICE_MONTH = trv2ServiceDefaultMonth();
 let TRV2_SERVICE_MONTH_MODE = 'invoice';
 let TRV2_SERVICE_PRODUCT_FILTER = 'gas_lp';
 let TRV2_SERVICE_LOADED = false;
+let trv2ServiceLoadedScope = null;
 const TRV2_SERVICE_SEARCH = {pendientes: '', facturadas: '', pago: ''};
 const TRV2_SERVICE_SEARCHED = {pendientes: false, facturadas: false, pago: false};
 
@@ -16,18 +17,59 @@ function trv2ServiceDefaultMonth() {
   return trv2ServiceMxDate(new Date()).slice(0, 7);
 }
 
+let trv2ServiceViewProfile = null;
+
+function trv2SaveServiceView() {
+  const profile = TRV2_PERFIL?.id;
+  if (!profile) return;
+  try {
+    sessionStorage.setItem(`trv2_service_view:${profile}`, JSON.stringify({
+      period: TRV2_SERVICE_MONTH,
+      mode: TRV2_SERVICE_MONTH_MODE,
+      tab: TRV2_SERVICE_TAB,
+      product: TRV2_SERVICE_PRODUCT_FILTER,
+      search: TRV2_SERVICE_SEARCH,
+      searched: Object.values(TRV2_SERVICE_SEARCHED).some(Boolean),
+    }));
+  } catch (_error) {
+    // La búsqueda también funciona si el navegador bloquea el almacenamiento.
+  }
+}
+
 function trv2PrepareServiceInvoiceTab() {
-  if (!TRV2_SERVICE_MONTH) TRV2_SERVICE_MONTH = trv2ServiceDefaultMonth();
+  const profile = TRV2_PERFIL?.id;
+  if (!profile) return;
+  let resumeSearch = false;
+  if (trv2ServiceViewProfile !== profile) {
+    trv2ServiceViewProfile = profile;
+    let saved;
+    try {
+      saved = JSON.parse(sessionStorage.getItem(`trv2_service_view:${profile}`));
+    } catch (_error) {}
+    TRV2_SERVICE_MONTH = saved?.period === '' || /^\d{4}-\d{2}$/.test(saved?.period)
+      ? saved.period : trv2ServiceDefaultMonth();
+    TRV2_SERVICE_MONTH_MODE = saved?.mode === 'carta_porte' ? 'carta_porte' : 'invoice';
+    TRV2_SERVICE_TAB = ['pendientes', 'facturadas', 'pago'].includes(saved?.tab) ? saved.tab : 'pendientes';
+    TRV2_SERVICE_PRODUCT_FILTER = saved?.product === 'petroliferos' ? 'petroliferos' : 'gas_lp';
+    for (const key of Object.keys(TRV2_SERVICE_SEARCH)) {
+      TRV2_SERVICE_SEARCH[key] = typeof saved?.search?.[key] === 'string' ? saved.search[key] : '';
+      TRV2_SERVICE_SEARCHED[key] = false;
+      const input = document.getElementById(`trv2-service-search-${key}`);
+      if (input) input.value = TRV2_SERVICE_SEARCH[key];
+    }
+    trv2SetServiceInvoiceTab(TRV2_SERVICE_TAB, {save: false});
+    resumeSearch = saved?.searched === true;
+  }
   const monthInput = document.getElementById('trv2-service-month');
   const monthMode = document.getElementById('trv2-service-month-mode');
-  if (monthMode) monthMode.value = TRV2_SERVICE_MONTH_MODE;
+  if (monthMode) monthMode.value = TRV2_SERVICE_MONTH ? TRV2_SERVICE_MONTH_MODE : '';
   if (monthInput) {
-    monthInput.hidden = false;
-    monthInput.value = TRV2_SERVICE_MONTH;
+    monthInput.hidden = !TRV2_SERVICE_MONTH;
+    monthInput.value = TRV2_SERVICE_MONTH || trv2ServiceDefaultMonth();
   }
-  if (!Object.values(TRV2_SERVICE_SEARCHED).some(Boolean)) {
+  if (resumeSearch) {
     trv2RenderServiceUnsearched();
-    return;
+    return trv2SearchServiceInvoices(undefined, {restore: true});
   }
   trv2RenderServiceInvoices();
 }
@@ -115,6 +157,7 @@ function trv2ServiceSetMonth(value = '') {
   if (mode) mode.value = TRV2_SERVICE_MONTH ? TRV2_SERVICE_MONTH_MODE : '';
   Object.keys(TRV2_SERVICE_SEARCHED).forEach(key => { TRV2_SERVICE_SEARCHED[key] = false; });
   trv2RenderServiceUnsearched();
+  trv2SaveServiceView();
 }
 
 function trv2ServiceSetMonthMode(value = '') {
@@ -127,19 +170,53 @@ function trv2ServiceSetMonthMode(value = '') {
   if (input && value) input.value = TRV2_SERVICE_MONTH;
   Object.keys(TRV2_SERVICE_SEARCHED).forEach(key => { TRV2_SERVICE_SEARCHED[key] = false; });
   trv2RenderServiceUnsearched();
+  trv2SaveServiceView();
 }
 
-async function trv2SearchServiceInvoices(tab = TRV2_SERVICE_TAB) {
-  const targetTab = ['pendientes', 'facturadas', 'pago'].includes(tab) ? tab : TRV2_SERVICE_TAB;
-  await trv2LoadServiceInvoices({force: true});
-  ['pendientes', 'facturadas', 'pago'].forEach(key => {
-    TRV2_SERVICE_SEARCHED[key] = true;
-    const table = document.getElementById(`trv2-service-table-${key}`);
-    if (table) table.hidden = false;
-  });
-  document.getElementById('trv2-service-results')?.classList.remove('trv2-awaiting-search');
-  trv2SetServiceInvoiceTab(targetTab);
-  trv2RenderServiceInvoices();
+let trv2ServiceSearchInFlight = false;
+
+async function trv2SearchServiceInvoices(tab, {restore = false} = {}) {
+  const targetTab = tab || TRV2_SERVICE_TAB;
+  if (tab && TRV2_SERVICE_SEARCHED[targetTab]
+      && trv2ServiceLoadedScope?.profile === TRV2_PERFIL?.id
+      && trv2ServiceLoadedScope?.period === TRV2_SERVICE_MONTH) {
+    trv2SetServiceInvoiceTab(targetTab);
+    trv2RenderServiceGeneratedTables();
+    return;
+  }
+  if (trv2ServiceSearchInFlight) return;
+  const profile = TRV2_PERFIL?.id;
+  const period = TRV2_SERVICE_MONTH;
+  const mode = TRV2_SERVICE_MONTH_MODE;
+  const button = document.getElementById('trv2-service-period-search');
+  const originalLabel = button?.innerHTML;
+  trv2ServiceSearchInFlight = true;
+  if (button) {
+    button.disabled = true;
+    button.textContent = 'Buscando…';
+  }
+  try {
+    const loaded = await trv2LoadServiceInvoices({force: !restore, reuseCatalogs: true});
+    if (!loaded || profile !== TRV2_PERFIL?.id || period !== TRV2_SERVICE_MONTH || mode !== TRV2_SERVICE_MONTH_MODE) return;
+    for (const key of ['pendientes', 'facturadas', 'pago']) {
+      TRV2_SERVICE_SEARCHED[key] = true;
+      const table = document.getElementById(`trv2-service-table-${key}`);
+      if (table) table.hidden = false;
+    }
+    document.getElementById('trv2-service-results')?.classList.remove('trv2-awaiting-search');
+    TRV2_SERVICE_TAB = targetTab;
+    trv2RenderServiceInvoices();
+  } catch (error) {
+    if (profile === TRV2_PERFIL?.id && period === TRV2_SERVICE_MONTH) {
+      trv2Toast(trv2MessageText(error?.message || 'No se pudo consultar Cartas Ingreso.'), 'error');
+    }
+  } finally {
+    trv2ServiceSearchInFlight = false;
+    if (button) {
+      button.disabled = false;
+      button.innerHTML = originalLabel;
+    }
+  }
 }
 
 function trv2ServiceRowMonth(row = {}) {
@@ -369,6 +446,7 @@ function trv2ServiceFilterInvoicesByProduct(invoices = []) {
 
 function trv2SetServiceProductFilter(value = 'gas_lp') {
   TRV2_SERVICE_PRODUCT_FILTER = value || 'gas_lp';
+  trv2SaveServiceView();
   trv2RenderServicePendingTable();
   trv2RenderServiceGeneratedTables();
   trv2RenderServiceFamilyDashboard();
@@ -377,9 +455,9 @@ function trv2SetServiceProductFilter(value = 'gas_lp') {
 function trv2SetServiceSearch(tab = TRV2_SERVICE_TAB, value = '') {
   const key = ['pendientes', 'facturadas', 'pago'].includes(tab) ? tab : TRV2_SERVICE_TAB;
   TRV2_SERVICE_SEARCH[key] = String(value || '');
-  trv2RenderServicePendingTable();
-  trv2RenderServiceGeneratedTables();
-  trv2RenderServiceKpis();
+  trv2SaveServiceView();
+  if (key === 'pendientes') trv2RenderServicePendingTable();
+  else trv2RenderServiceGeneratedTables();
 }
 
 function trv2ServiceActiveSearch(tab = TRV2_SERVICE_TAB) {
@@ -1042,8 +1120,9 @@ async function trv2LoadServiceTariffs(options = {}) {
   return [];
 }
 
-function trv2SetServiceInvoiceTab(tab) {
+function trv2SetServiceInvoiceTab(tab, {save = true} = {}) {
   TRV2_SERVICE_TAB = tab;
+  if (save) trv2SaveServiceView();
   document.querySelectorAll('[data-service-tab]').forEach(btn => btn.classList.toggle('active', btn.dataset.serviceTab === tab));
   document.querySelectorAll('[data-service-panel]').forEach(panel => { panel.hidden = panel.dataset.servicePanel !== tab; });
   if (TRV2_SERVICE_SEARCHED[tab]) {
@@ -1511,27 +1590,40 @@ async function trv2LoadServiceInvoices(options = {}) {
     monthInput.value = TRV2_SERVICE_MONTH || trv2ServiceDefaultMonth();
   }
   if (monthMode) monthMode.value = TRV2_SERVICE_MONTH ? TRV2_SERVICE_MONTH_MODE : '';
-  if (TRV2_SERVICE_LOADED && !options.force) {
+  if (TRV2_SERVICE_LOADED && !options.force && !options.reuseCatalogs) {
     trv2RenderServiceInvoices();
     return;
   }
+  const profile = TRV2_PERFIL?.id;
+  const period = TRV2_SERVICE_MONTH;
   const loads = [];
-  if (!options.invoiceOnly && typeof trv2LoadTrips === 'function' && (options.force || !Array.isArray(TRV2_TRIPS) || !TRV2_TRIPS.length)) loads.push(trv2LoadTrips(TRV2_SERVICE_MONTH));
+  if (!options.invoiceOnly && typeof trv2LoadTrips === 'function' && (options.force || options.reuseCatalogs || !Array.isArray(TRV2_TRIPS) || !TRV2_TRIPS.length)) loads.push(trv2LoadTrips(period));
   const catalogsReady = ['clientes', 'productos', 'rutas', 'vehiculos', 'origenes', 'destinos']
     .every(name => Array.isArray(TRV2_CATALOGS?.[name]) && TRV2_CATALOGS[name].length);
-  if (!options.invoiceOnly && (options.force || !catalogsReady) && typeof trv2LoadCatalogs === 'function') {
-    loads.push(trv2LoadCatalogs({silent: true, force: Boolean(options.force)}));
+  const refreshCatalogs = options.force && !options.reuseCatalogs;
+  if (!options.invoiceOnly && (refreshCatalogs || !catalogsReady) && typeof trv2LoadCatalogs === 'function') {
+    // El cargador de catálogos ya solicita las tarifas.
+    loads.push(trv2LoadCatalogs({silent: true, force: Boolean(refreshCatalogs)}));
+  } else if (!options.invoiceOnly) {
+    loads.push(trv2LoadServiceTariffs({force: Boolean(options.force)}));
   }
-  if (!options.invoiceOnly) loads.push(trv2LoadServiceTariffs({force: Boolean(options.force)}));
-  const invoicePath = TRV2_SERVICE_MONTH
-    ? `/api/tr-v2/facturas-servicio?periodo=${encodeURIComponent(TRV2_SERVICE_MONTH)}`
-    : '/api/tr-v2/facturas-servicio';
-  const invoiceRequest = trv2Api('GET', invoicePath, undefined, {silent: true, allowError: true, force: Boolean(options.force)});
+  const invoiceQuery = new URLSearchParams({resumen: 'true'});
+  if (period) invoiceQuery.set('periodo', period);
+  const invoiceRequest = trv2Api('GET', `/api/tr-v2/facturas-servicio?${invoiceQuery}`, undefined, {silent: true, allowError: true, force: Boolean(options.force)});
   const [invoices] = await Promise.all([invoiceRequest, ...loads]);
-  trv2WriteServiceInvoices(invoices?.facturas_servicio || []);
-  trv2WriteServiceBilledTripIds(invoices?.viaje_ids_facturados || []);
+  if (profile !== TRV2_PERFIL?.id || period !== TRV2_SERVICE_MONTH) return false;
+  if (!invoices?.ok) {
+    if (options.reuseCatalogs) {
+      trv2Toast(trv2MessageText(invoices?.detail || 'No se pudo consultar Cartas Ingreso. Intenta de nuevo.'), 'error');
+    }
+    return false;
+  }
+  trv2WriteServiceInvoices(invoices.facturas_servicio || []);
+  trv2WriteServiceBilledTripIds(invoices.viaje_ids_facturados || []);
   TRV2_SERVICE_LOADED = true;
-  trv2RenderServiceInvoices();
+  trv2ServiceLoadedScope = {profile, period};
+  if (!options.reuseCatalogs) trv2RenderServiceInvoices();
+  return true;
 }
 
 function trv2RenderServiceInvoices() {
