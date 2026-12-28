@@ -281,8 +281,6 @@ def _tariff_match(viaje: dict, tarifa: dict) -> bool:
     tarifa_meta = _fact_serv_trip_meta(tarifa)
     cliente_tarifa = tarifa.get("cliente_id") or tarifa_meta.get("cliente_id")
     cliente_viaje = viaje.get("cliente_id") or viaje_meta.get("cliente_id")
-    if cliente_tarifa and str(cliente_tarifa) != str(cliente_viaje or ""):
-        return False
     productos = viaje.get("productos_json")
     if isinstance(productos, str):
         try:
@@ -316,18 +314,29 @@ def _tariff_match(viaje: dict, tarifa: dict) -> bool:
     )
     if producto_tarifa and not (mismo_producto_id or familia_compatible or producto_compatible):
         return False
+    ruta_tarifa = tarifa.get("ruta_id") or tarifa_meta.get("ruta_id")
+    ruta_viaje = viaje.get("ruta_id") or viaje_meta.get("ruta_id")
+    misma_ruta = bool(ruta_tarifa and str(ruta_tarifa) == str(ruta_viaje))
+    ubicaciones_exactas = 0
+    has_route_text = False
     for field in ("origen", "destino"):
         expected = _tariff_route_text(tarifa.get(field) or tarifa_meta.get(field))
+        if not expected:
+            continue
+        has_route_text = True
         actual = _tariff_route_text(
             viaje.get(f"nombre_{field}") or viaje.get(field)
             or viaje_meta.get(f"nombre_{field}") or viaje_meta.get(field)
         )
-        if expected and (not actual or (expected not in actual and actual not in expected)):
+        if not actual or (expected not in actual and actual not in expected):
             return False
-    ruta_tarifa = tarifa.get("ruta_id") or tarifa_meta.get("ruta_id")
-    ruta_viaje = viaje.get("ruta_id") or viaje_meta.get("ruta_id")
-    has_route_text = any(tarifa.get(field) or tarifa_meta.get(field) for field in ("origen", "destino"))
-    return not ruta_tarifa or str(ruta_tarifa) == str(ruta_viaje or "") or has_route_text
+        if expected == actual:
+            ubicaciones_exactas += 1
+    # La tarifa de la ruta puede llevar el cliente asociado al destino.
+    # Si el receptor difiere, exigir el ID de ruta y ambos nombres exactos.
+    if cliente_tarifa and str(cliente_tarifa) != str(cliente_viaje or ""):
+        return misma_ruta and ubicaciones_exactas == 2
+    return not ruta_tarifa or misma_ruta or has_route_text
 
 
 def _tariff_specificity(viaje: dict, tarifa: dict) -> int | None:
