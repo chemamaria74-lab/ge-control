@@ -1,11 +1,17 @@
 import os
 
+import httpx
+import pytest
+from fastapi import HTTPException
+from postgrest import SyncPostgrestClient
+
 os.environ.setdefault("SUPABASE_URL", "https://example.supabase.co")
 os.environ.setdefault("SUPABASE_KEY", "dummy")
 
 from routes.facturas_mod.facturacion_sat_liqs import (
     _base_cartas_porte_timbradas,
     _calcular_tarifa_operativa,
+    _fact_serv_issuance_key,
     _tariff_match,
 )
 
@@ -220,8 +226,6 @@ def test_carta_ingreso_uses_exact_route_rate_when_destination_client_differs():
 def test_carta_ingreso_rejects_receptor_that_differs_from_destination(monkeypatch):
     import asyncio
     from types import SimpleNamespace
-    import pytest
-    from fastapi import HTTPException
     from routes.facturas_mod import facturacion_sat_liqs as module
 
     viaje = {"id": 529, "perfil_id": 410, "ruta_id": 13, "cliente_id": 9}
@@ -259,3 +263,30 @@ def test_carta_ingreso_rejects_receptor_that_differs_from_destination(monkeypatc
     with pytest.raises(HTTPException, match="Distribuidora de Gas del Cañón") as exc:
         asyncio.run(module.crear_factura_servicio(payload, "Bearer test"))
     assert exc.value.status_code == 400
+
+
+@pytest.mark.parametrize(
+    ("status", "viaje_id", "expected_key"),
+    [
+        (None, 544, "544:carta_ingreso"),
+        ("cancelada", 529, "529:carta_ingreso:reemplazo:453"),
+        ("timbrada", 529, None),
+    ],
+)
+def test_carta_ingreso_issuance_check_uses_jsonb_filter(status, viaje_id, expected_key):
+    def respond(request):
+        assert request.url.path.endswith("/tr_facturas_servicio")
+        assert request.url.params["viaje_ids"] == f"cs.[{viaje_id}]"
+        assert request.url.params["user_id"] == "eq.user"
+        assert request.url.params["perfil_id"] == "eq.410"
+        rows = [{"id": 453, "status": status, "viaje_ids": [viaje_id]}] if status else []
+        return httpx.Response(200, json=rows)
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as http:
+        with SyncPostgrestClient("https://example.test/rest/v1", http_client=http) as sb:
+            if expected_key is None:
+                with pytest.raises(HTTPException, match="ya tiene una Carta Ingreso activa") as exc:
+                    _fact_serv_issuance_key(sb, "user", 410, [viaje_id], "carta_ingreso")
+                assert exc.value.status_code == 409
+            else:
+                assert _fact_serv_issuance_key(sb, "user", 410, [viaje_id], "carta_ingreso") == expected_key

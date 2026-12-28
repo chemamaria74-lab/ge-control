@@ -374,7 +374,8 @@ def test_carta_ingreso_hot_path_avoids_redundant_database_roundtrips():
 
     assert '.limit(50)' in folio
     assert '.limit(1000)' not in folio
-    assert '"idempotency_key": f' in create
+    assert '"idempotency_key": idempotency_key' in create
+    assert create.index("_fact_serv_issuance_key(") < create.index("timbrar_cfdi(")
     assert 'if merged_metadata == initial_metadata and not email_receptor:' in create
     assert '"event_type": tipo' in event
     assert '"actor_type": actor_tipo' in event
