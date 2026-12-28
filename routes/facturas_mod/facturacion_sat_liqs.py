@@ -3,6 +3,7 @@ from __future__ import annotations
 from .core import *
 import os
 import re
+import unicodedata
 
 from fastapi import File, Form, UploadFile
 from models.transport_schemas import FacturaServicioCreate, GenerarCovolRequest, ViajeCreate
@@ -203,10 +204,12 @@ def _tariff_product_text(viaje: dict) -> str:
     return " ".join(str(v or "") for v in [
         viaje.get("producto"),
         viaje.get("tipo_producto"),
+        viaje.get("producto_descripcion"),
         first.get("descripcion"),
         first.get("clave_prodserv_cfdi"),
         first.get("clave_producto"),
         meta.get("producto"),
+        meta.get("producto_descripcion"),
     ]).strip().upper()
 
 
@@ -266,8 +269,19 @@ def _fact_serv_product_metadata(viaje: dict, *, base_carta: dict | None = None) 
     }
 
 
+def _tariff_route_text(value) -> str:
+    text = unicodedata.normalize("NFKD", str(value or "").upper())
+    return " ".join(re.sub(r"[^A-Z0-9]+", " ", "".join(
+        ch for ch in text if not unicodedata.combining(ch)
+    )).split())
+
+
 def _tariff_match(viaje: dict, tarifa: dict) -> bool:
-    if tarifa.get("cliente_id") and str(tarifa.get("cliente_id")) != str(viaje.get("cliente_id") or ""):
+    viaje_meta = _fact_serv_trip_meta(viaje)
+    tarifa_meta = _fact_serv_trip_meta(tarifa)
+    cliente_tarifa = tarifa.get("cliente_id") or tarifa_meta.get("cliente_id")
+    cliente_viaje = viaje.get("cliente_id") or viaje_meta.get("cliente_id")
+    if cliente_tarifa and str(cliente_tarifa) != str(cliente_viaje or ""):
         return False
     productos = viaje.get("productos_json")
     if isinstance(productos, str):
@@ -276,12 +290,13 @@ def _tariff_match(viaje: dict, tarifa: dict) -> bool:
         except Exception:
             productos = []
     first = (productos or [{}])[0] if isinstance(productos, list) and productos else {}
-    tarifa_producto_id = tarifa.get("producto_id")
+    tarifa_producto_id = tarifa.get("producto_id") or tarifa_meta.get("producto_id")
     viaje_producto_id = (
         viaje.get("producto_id")
         or viaje.get("producto_operacion_id")
         or first.get("producto_id")
         or first.get("id")
+        or viaje_meta.get("producto_id")
     )
     mismo_producto_id = bool(
         tarifa_producto_id
@@ -289,37 +304,35 @@ def _tariff_match(viaje: dict, tarifa: dict) -> bool:
         and str(tarifa_producto_id) == str(viaje_producto_id)
     )
     producto_tarifa = str(tarifa.get("producto") or "").strip().upper()
-    tarifa_meta = _fact_serv_trip_meta(tarifa)
     familia_tarifa = str(tarifa_meta.get("familia_producto") or "").strip().lower()
-    texto_viaje = _tariff_product_text(viaje)
+    texto_viaje = re.sub(r"\bGAS L\.P\.?", "GAS LP", _tariff_product_text(viaje))
     es_petrolifero = any(value in texto_viaje for value in ("MAGNA", "PREMIUM", "DIESEL", "DIÉSEL", "GASOLINA"))
     familia_compatible = (
         (familia_tarifa == "petroliferos" and es_petrolifero)
         or (familia_tarifa == "gas_lp" and any(value in texto_viaje for value in ("GAS L.P", "GAS LP", "15111510")))
     )
-    if producto_tarifa and not mismo_producto_id and not familia_compatible and producto_tarifa not in texto_viaje:
+    producto_compatible = (
+        producto_tarifa and _tariff_route_text(producto_tarifa) in _tariff_route_text(texto_viaje)
+    )
+    if producto_tarifa and not (mismo_producto_id or familia_compatible or producto_compatible):
         return False
-    def route_text(value):
-        return " ".join("".join(ch if ch.isalnum() else " " for ch in str(value or "").upper()).split())
+    for field in ("origen", "destino"):
+        expected = _tariff_route_text(tarifa.get(field) or tarifa_meta.get(field))
+        actual = _tariff_route_text(
+            viaje.get(f"nombre_{field}") or viaje.get(field)
+            or viaje_meta.get(f"nombre_{field}") or viaje_meta.get(field)
+        )
+        if expected and (not actual or (expected not in actual and actual not in expected)):
+            return False
+    ruta_tarifa = tarifa.get("ruta_id") or tarifa_meta.get("ruta_id")
+    ruta_viaje = viaje.get("ruta_id") or viaje_meta.get("ruta_id")
+    has_route_text = any(tarifa.get(field) or tarifa_meta.get(field) for field in ("origen", "destino"))
+    return not ruta_tarifa or str(ruta_tarifa) == str(ruta_viaje or "") or has_route_text
 
-    origen = route_text(tarifa.get("origen"))
-    viaje_origen = route_text(viaje.get("nombre_origen") or viaje.get("origen"))
-    if origen and not (origen == viaje_origen or origen in viaje_origen or viaje_origen in origen):
-        return False
-    destino = route_text(tarifa.get("destino"))
-    viaje_destino = route_text(viaje.get("nombre_destino") or viaje.get("destino"))
-    if destino and not (destino == viaje_destino or destino in viaje_destino or viaje_destino in destino):
-        return False
-    has_route_text = bool(origen or destino)
-    same_route_id = bool(tarifa.get("ruta_id") and str(tarifa.get("ruta_id")) == str(viaje.get("ruta_id") or ""))
-    if tarifa.get("ruta_id") and not same_route_id and not has_route_text:
-        return False
-    return True
 
-
-def _tariff_specificity(viaje: dict, tarifa: dict) -> int:
+def _tariff_specificity(viaje: dict, tarifa: dict) -> int | None:
     if not _tariff_match(viaje, tarifa):
-        return -1
+        return None
     productos = viaje.get("productos_json")
     if isinstance(productos, str):
         try:
@@ -359,7 +372,7 @@ def _tariff_specificity(viaje: dict, tarifa: dict) -> int:
 
 def _calcular_tarifa_operativa(viaje: dict, tarifas: list[dict]) -> dict:
     matches = [(t, _tariff_specificity(viaje, t)) for t in (tarifas or [])]
-    valid_matches = sorted((item for item in matches if item[1] >= 0), key=lambda item: item[1], reverse=True)
+    valid_matches = sorted((item for item in matches if item[1] is not None), key=lambda item: item[1], reverse=True)
     tarifa = valid_matches[0][0] if valid_matches else None
     tarifa_error = ""
     if valid_matches:
@@ -1179,10 +1192,27 @@ async def crear_factura_servicio(payload: FacturaServicioCreate, authorization: 
     if perfil_factura:
         tq = tq.eq("perfil_id", perfil_factura)
     tarifas = tq.execute().data or []
-    if payload.cliente_id:
-        viajes_calc = [{**v, "cliente_id": v.get("cliente_id") or payload.cliente_id} for v in viajes]
-    else:
-        viajes_calc = viajes
+    rutas = {}
+    viajes_calc = []
+    for viaje in viajes:
+        meta = _fact_serv_trip_meta(viaje)
+        cliente_id = viaje.get("cliente_id") or meta.get("cliente_id") or payload.cliente_id
+        ruta_id = viaje.get("ruta_id") or meta.get("ruta_id")
+        viaje_calc = {**viaje, "cliente_id": cliente_id, "ruta_id": ruta_id}
+        falta_ubicacion = any(
+            not (viaje.get(f"nombre_{campo}") or viaje.get(campo)
+                 or meta.get(f"nombre_{campo}") or meta.get(campo))
+            for campo in ("origen", "destino")
+        )
+        if ruta_id and falta_ubicacion:
+            if ruta_id not in rutas:
+                rutas[ruta_id] = _get_row(sb, "tr_rutas", uid, perfil_factura, ruta_id)
+            ruta = rutas[ruta_id]
+            for campo in ("origen", "destino"):
+                if not (viaje.get(f"nombre_{campo}") or viaje.get(campo)
+                        or meta.get(f"nombre_{campo}") or meta.get(campo)):
+                    viaje_calc[campo] = ruta.get(campo) or ruta.get(f"nombre_{campo}")
+        viajes_calc.append(viaje_calc)
     calculo_servicio = _sumar_calculos_servicio(viajes_calc, tarifas)
     calculo_servicio = _fact_serv_apply_tariff_override(calculo_servicio, payload)
     calculo_servicio = _fact_serv_apply_required_retencion(
