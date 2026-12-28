@@ -870,6 +870,26 @@ _FACT_SERV_DUPLICATE_SELECT = (
 )
 
 
+def _fact_serv_issuance_key(sb, uid, perfil_factura, viaje_ids, tipo_registro):
+    viaje_ids = sorted(set(viaje_ids))
+    idempotency_key = f"{'-'.join(str(vid) for vid in viaje_ids)}:{tipo_registro}"
+    cancelada_anterior = 0
+    for viaje_id in viaje_ids:
+        historial = sb.table(_TBL_FACT_SERV).select(_FACT_SERV_DUPLICATE_SELECT).eq("user_id", uid)
+        if perfil_factura:
+            historial = historial.eq("perfil_id", perfil_factura)
+        # viaje_ids es JSONB. La lista de Python se interpreta como array SQL
+        # en PostgREST, así que se envía el valor como JSON explícito.
+        for anterior in historial.contains("viaje_ids", json.dumps([viaje_id])).execute().data or []:
+            if not _fact_serv_invoice_cancelada(anterior):
+                raise HTTPException(409, f"El viaje {viaje_id} ya tiene una Carta Ingreso activa. Revisa Facturadas.")
+            if sorted(set(anterior.get("viaje_ids") or [])) == viaje_ids:
+                cancelada_anterior = max(cancelada_anterior, int(anterior["id"]))
+    if cancelada_anterior:
+        return f"{idempotency_key}:reemplazo:{cancelada_anterior}"
+    return idempotency_key
+
+
 def _fact_serv_relation_schema_missing(exc: Exception) -> bool:
     """Only legacy missing-table errors may use the invoice fallback.
 
@@ -1219,6 +1239,8 @@ async def crear_factura_servicio(payload: FacturaServicioCreate, authorization: 
         if repetidos:
             raise HTTPException(400, f"Estas Cartas Porte ya tienen Carta Ingreso: {repetidos}")
 
+    tipo_registro = "factura_servicio" if _ENABLE_SIMPLE_SERVICE_INVOICE else "carta_ingreso"
+    idempotency_key = _fact_serv_issuance_key(sb, uid, perfil_factura, payload.viaje_ids, tipo_registro)
     settings = _settings_transporte(uid, token, perfil_factura)
     emisor = {
         "rfc": settings.get("RfcContribuyente", ""),
@@ -1309,7 +1331,7 @@ async def crear_factura_servicio(payload: FacturaServicioCreate, authorization: 
     ).strip() or CLAVE_SERVICIO_TRANSPORTE
     descripcion_carta_ingreso = (payload.concepto or DESCRIPCION_CARTA_INGRESO).strip() or DESCRIPCION_CARTA_INGRESO
     id_ccp_carta_ingreso = ""
-    if _ENABLE_SIMPLE_SERVICE_INVOICE:
+    if tipo_registro == "factura_servicio":
         cfdi_dict = build_cfdi_servicio_transporte(
             emisor=emisor,
             receptor=receptor,
@@ -1327,7 +1349,6 @@ async def crear_factura_servicio(payload: FacturaServicioCreate, authorization: 
             clave_prod_serv=clave_carta_ingreso,
             descripcion=descripcion_carta_ingreso,
         )
-        tipo_registro = "factura_servicio"
     else:
         if len(viajes) != 1:
             raise HTTPException(400, "Por ahora timbra una Carta Ingreso por viaje/Carta Porte base para conservar el complemento Carta Porte 3.1 completo.")
@@ -1357,22 +1378,6 @@ async def crear_factura_servicio(payload: FacturaServicioCreate, authorization: 
             )
         except ValueError as exc:
             raise HTTPException(400, f"Faltan datos obligatorios Carta Porte 3.1 para Carta Ingreso: {exc}") from exc
-        tipo_registro = "carta_ingreso"
-    viaje_ids = sorted(set(payload.viaje_ids))
-    idempotency_key = f"{'-'.join(str(vid) for vid in viaje_ids)}:{tipo_registro}"
-    cancelada_anterior = 0
-    for viaje_id in viaje_ids:
-        historial = sb.table(_TBL_FACT_SERV).select(_FACT_SERV_DUPLICATE_SELECT).eq("user_id", uid)
-        if perfil_factura:
-            historial = historial.eq("perfil_id", perfil_factura)
-        for anterior in historial.contains("viaje_ids", [viaje_id]).execute().data or []:
-            if not _fact_serv_invoice_cancelada(anterior):
-                raise HTTPException(409, f"El viaje {viaje_id} ya tiene una Carta Ingreso activa. Revisa Facturadas.")
-            if sorted(set(anterior.get("viaje_ids") or [])) == viaje_ids:
-                cancelada_anterior = max(cancelada_anterior, int(anterior["id"]))
-    if cancelada_anterior:
-        idempotency_key = f"{idempotency_key}:reemplazo:{cancelada_anterior}"
-
     carta_ingreso_permit = _fact_serv_canonical_permit(
         viaje_obj.num_permiso_cne if tipo_registro == "carta_ingreso" else "",
     )
