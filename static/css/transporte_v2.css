@@ -586,15 +586,19 @@ tbody tr:last-child td{border-bottom:0}
 @media (max-width: 720px) {
   .trv2-service-tabs-row .trv2-subtabs { flex-wrap: wrap; overflow: visible; }
   .trv2-service-tabs-row .trv2-subtab { white-space: normal; min-height: 44px; }
-  #trv2-service-table-facturadas { max-height: none; min-height: 0; overflow: visible; }
-  .trv2-service-invoiced-grid, .trv2-service-invoiced-grid tbody { display: block; min-width: 0; }
-  .trv2-service-invoiced-grid :is(thead, colgroup) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .trv2-service-invoiced-grid tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; padding: .75rem; border-bottom: 1px solid var(--trv2-line); }
-  .trv2-service-invoiced-grid td { display: block; min-width: 0; padding: 0; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
-  .trv2-service-invoiced-grid td[data-label]::before { content: attr(data-label); display: block; margin-bottom: .2rem; color: var(--trv2-muted); font-size: .72rem; }
-  .trv2-service-invoiced-grid :is(td[colspan], .trv2-service-action-cell) { grid-column: 1 / -1; }
-  .trv2-service-invoiced-grid .trv2-service-actions { justify-content: flex-start; }
-  .trv2-service-invoiced-grid .trv2-service-actions button { min-height: 44px; }
+  #trv2-service-table-facturadas, #trv2-service-table-pendientes { max-height: none; min-height: 0; overflow: visible; }
+  :is(.trv2-service-invoiced-grid, .trv2-service-pending-table), :is(.trv2-service-invoiced-grid, .trv2-service-pending-table) tbody { display: block; min-width: 0; }
+  :is(.trv2-service-invoiced-grid, .trv2-service-pending-table) :is(thead, colgroup) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  :is(.trv2-service-invoiced-grid, .trv2-service-pending-table) tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; padding: .75rem; border-bottom: 1px solid var(--trv2-line); }
+  :is(.trv2-service-invoiced-grid, .trv2-service-pending-table) td { display: block; min-width: 0; padding: 0; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  :is(.trv2-service-invoiced-grid, .trv2-service-pending-table) td[data-label]::before { content: attr(data-label); display: block; margin-bottom: .2rem; color: var(--trv2-muted); font-size: .72rem; }
+  :is(.trv2-service-invoiced-grid, .trv2-service-pending-table) :is(td[colspan], .trv2-service-action-cell) { grid-column: 1 / -1; }
+  :is(.trv2-service-invoiced-grid, .trv2-service-pending-table) .trv2-service-actions { justify-content: flex-start; }
+  :is(.trv2-service-invoiced-grid, .trv2-service-pending-table) .trv2-service-actions button { min-height: 44px; }
+  .trv2-service-pending-table { width: 100%; }
+  .trv2-service-pending-table td.trv2-service-action-cell { position: static; box-shadow: none; background: transparent; }
+  .trv2-service-pending-table .trv2-service-actions { width: auto; flex-wrap: wrap; }
+  .trv2-service-pending-table .trv2-service-actions .trv2-mini-btn-primary { min-width: 0; white-space: normal; }
   .trv2-cp-share-latest .trv2-form-actions { flex-wrap: wrap; justify-content: flex-start; }
   .trv2-cp-share-latest button { min-height: 44px; }
 }
