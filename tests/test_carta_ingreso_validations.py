@@ -215,3 +215,47 @@ def test_carta_ingreso_uses_exact_route_rate_when_destination_client_differs():
     assert not _tariff_match(viaje, {**tarifa, "destino": "Planta Jerez"})
     assert not _tariff_match(viaje, {**tarifa, "ruta_id": 31})
     assert not _tariff_match(viaje, {**tarifa, "origen": ""})
+
+
+def test_carta_ingreso_rejects_receptor_that_differs_from_destination(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    import pytest
+    from fastapi import HTTPException
+    from routes.facturas_mod import facturacion_sat_liqs as module
+
+    viaje = {"id": 529, "perfil_id": 410, "ruta_id": 13, "cliente_id": 9}
+    catalog = {
+        ("tr_rutas", 13): {"destino_id": 6},
+        ("tr_destinos", 6): {"cliente_id": 11},
+        ("tr_clientes", 11): {"id": 11, "nombre": "Distribuidora de Gas del Cañón", "rfc": "DGC881020LC4"},
+    }
+
+    class TripQuery:
+        def table(self, table):
+            assert table == "tr_viajes"
+            return self
+
+        def select(self, *_):
+            return self
+
+        def eq(self, *_):
+            return self
+
+        def in_(self, *_):
+            return self
+
+        def execute(self):
+            return SimpleNamespace(data=[viaje])
+
+    monkeypatch.setattr(module, "_auth", lambda _: ("user", "token"))
+    monkeypatch.setattr(module, "_sb", lambda _: TripQuery())
+    monkeypatch.setattr(module, "_get_row", lambda sb, table, uid, perfil, row_id: catalog[(table, row_id)])
+    payload = SimpleNamespace(
+        viaje_ids=[529], perfil_id=410, cliente_id=9, rfc_receptor="GLU760309457",
+        regimen_fiscal="601", cp_receptor="99300", uso_cfdi="G03",
+    )
+
+    with pytest.raises(HTTPException, match="Distribuidora de Gas del Cañón") as exc:
+        asyncio.run(module.crear_factura_servicio(payload, "Bearer test"))
+    assert exc.value.status_code == 400
