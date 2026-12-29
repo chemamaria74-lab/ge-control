@@ -7494,6 +7494,8 @@ def transporte_v2_generar_control_volumetrico(
         "RfcProveedor": RFC_PROVEEDOR_DEFAULT,
         "NumeroAutotanques": equipment["numero_autotanques"],
         "NumeroDuctosEntradaSalida": equipment["numero_ductos_entrada_salida"],
+        "ComposDePropanoEnGasLP": payload.compos_propano,
+        "ComposDeButanoEnGasLP": payload.compos_butano,
         "NumPermiso": selected_permiso,
         "ClaveInstalacion": clave_instalacion_default,
         "DescripcionInstalacion": payload.descripcion_instalacion or (cierre.get("metadata") or {}).get("descripcion_instalacion") or fiscal.get("descripcion_instalacion") or descripcion_instalacion_default,
@@ -7510,6 +7512,8 @@ def transporte_v2_generar_control_volumetrico(
         )
         with TemporaryDirectory(prefix="transporte-covol-") as output_dir:
             archivos = save_transport_covol(sat_dict, meta, covol_settings, output_dir)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     except Exception as exc:
         raise HTTPException(500, f"Error al generar JSON SAT Transporte: {exc}") from exc
 
