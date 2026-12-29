@@ -70,14 +70,21 @@ function usePublicoGeneral(){
   const cpMsg = issuerCp() ? ` CP ${issuerCp()}.` : '.';
   setStatus('facturaMsg',`Público en general seleccionado. Se usará el CP del emisor${cpMsg}`);
 }
-async function loadClientes(){
+async function loadClientes(opts={}){
   const data = await api('/api/internal-auth/gas-lp/clientes');
   const selectedId = clienteSelect.value;
   CLIENTES = data.clientes || [];
   clienteSelect.innerHTML = '<option value="">Público en general</option>' + CLIENTES.filter(clienteFacturable).map(c=>`<option value="${esc(c.id)}">${esc(c.nombre)} · ${esc(c.rfc)}</option>`).join('');
   if(selectedId) clienteSelect.value = selectedId;
   syncClienteComboboxSelection();
-  selectCliente();
+  if(opts.preserveInvoice && selectedId && clienteSelect.value===selectedId){
+    // Refresh only customer identity; do not reset liters, price, payment or notes.
+    updateClientePreview(CLIENTES.find(c=>String(c.id)===selectedId));
+    INVOICE_FINAL_PAYLOAD=null;
+    syncInvoiceDateAccess();
+    stampFormSignature();
+    updateTotals();
+  }else selectCliente();
   renderClientesList();
   if(DESCUENTOS_SEARCHED) renderDescuentosList();
 }

@@ -1,3 +1,7 @@
+// A confirmed or uncertain stamp must never be submitted again from the same draft.
+let invoiceStampOutcome = '';
+let policyEditClientId = '';
+let invoiceStampRequestId = '';
 function updateOperacionUI(){
   if(!['venta','traspaso'].includes(tipoOperacion.value || '')) tipoOperacion.value = 'venta';
   const previousOperation = ACTIVE_OPERATION;
@@ -54,6 +58,7 @@ function updateOperacionUI(){
     updateDiscountMode();
   }
   refreshTransferInventoryHint();
+  if(isStamping || invoiceStampOutcome)btnTimbrar.disabled=true;
 }
 function selectCliente(){
   markInvoiceInteraction();
@@ -209,6 +214,12 @@ async function saveClienteFromTab(){
     };
     const url = EDIT_CLIENT_ID ? `/api/internal-auth/gas-lp/clientes/${encodeURIComponent(EDIT_CLIENT_ID)}` : '/api/internal-auth/gas-lp/clientes';
     const wasEdit = !!EDIT_CLIENT_ID;
+    const resumeInvoice = wasEdit && String(EDIT_CLIENT_ID)===policyEditClientId
+      && String(clienteSelect.value)===policyEditClientId;
+    if(resumeInvoice && !payload.requiere_factura){
+      setClientesFeedback('La factura está en captura. Conserva los datos fiscales o cancela la factura antes de desactivarlos.',false);
+      return;
+    }
     if(btnGuardarCliente){
       btnGuardarCliente.disabled = true;
       btnGuardarCliente.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Guardando...';
@@ -217,17 +228,21 @@ async function saveClienteFromTab(){
     const data = await api(url,{method: EDIT_CLIENT_ID ? 'PUT' : 'POST',body:JSON.stringify(payload)});
     const savedId = data.cliente?.id || EDIT_CLIENT_ID || '';
     EDIT_CLIENT_ID = null;
-    await loadClientes();
+    await loadClientes({preserveInvoice:resumeInvoice});
     renderDashboard();
     renderDescuentosList();
-    if(payload.requiere_factura){clienteSelect.value = String(savedId);selectCliente();}
+    if(payload.requiere_factura&&!resumeInvoice){clienteSelect.value = String(savedId);selectCliente();}
     const saved = CLIENTES.find(c => String(c.id) === String(savedId)) || data.cliente || payload;
     const savedName = saved?.nombre || payload.nombre || 'cliente';
     const savedRfc = saved?.rfc || payload.rfc || '';
     clienteFormClientes.classList.add('hide');
     const actionLabel = data.message || (data.reused ? 'Cliente existente reutilizado' : (wasEdit ? 'Cliente actualizado' : 'Cliente guardado'));
     setClientesFeedback(`${actionLabel}: ${savedName}${savedRfc ? ` · ${savedRfc}` : ''}.`);
-    if(payload.requiere_factura)setStatus('facturaMsg',`Cliente listo para facturar: ${savedName}.`);
+    if(resumeInvoice){
+      policyEditClientId='';
+      setClientesFeedback('Cliente actualizado. Regresa a Facturación: tu captura sigue guardada.');
+      setStatus('facturaMsg','Cliente actualizado. Se conservó la factura en captura. Revisa el total y vuelve a pulsar Timbrar.');
+    }else if(payload.requiere_factura)setStatus('facturaMsg',`Cliente listo para facturar: ${savedName}.`);
   }catch(e){ setClientesFeedback(e.message,false); }
   finally{
     if(btnGuardarCliente){
@@ -265,7 +280,7 @@ function updateTotals(){
 }
 function setStampingButton(loading=false){
   if(!btnTimbrar) return;
-  btnTimbrar.disabled = !!loading;
+  btnTimbrar.disabled = !!loading || !!invoiceStampOutcome;
   if(loading){
     btnTimbrar.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Timbrando...';
     return;
@@ -274,11 +289,11 @@ function setStampingButton(loading=false){
   // escribe "Traspaso listo". Conservamos el resultado del PAC para que un
   // rechazo o un UUID exitoso nunca desaparezcan al terminar el timbrado.
   const status = document.getElementById('facturaMsg');
-  const statusText = status?.textContent || '';
+  const statusNodes = status ? [...status.childNodes] : [];
   const statusClass = status?.className || '';
   updateOperacionUI();
-  if(status && statusText){
-    status.textContent = statusText;
+  if(status && statusNodes.length){
+    status.replaceChildren(...statusNodes);
     status.className = statusClass;
   }
 }
@@ -351,6 +366,10 @@ function confirmInvoiceStamp(summary){
   return new Promise(resolve => { invoiceConfirmResolver = resolve; });
 }
 function resetFacturaFormAfterSuccess(opts={}){
+  if(isStamping)return;
+  invoiceStampOutcome='';
+  invoiceStampRequestId='';
+  policyEditClientId='';
   INVOICE_FINAL_PAYLOAD = null;
   clienteSelect.value = '';
   litros.value = '0';
@@ -397,6 +416,8 @@ function resetFacturaFormAfterSuccess(opts={}){
   stampFormSignature();
 }
 function clearFacturaForm(){
+  if(isStamping)return;
+  if(invoiceStampOutcome==='uncertain'&&!confirm('El resultado del timbrado anterior no está confirmado. Revisa Facturas y el PAC con oficina central antes de capturar otra factura. ¿Ya lo verificaste?'))return;
   resetFacturaFormAfterSuccess();
   setStatus('facturaMsg','Formulario limpio. Captura una nueva factura.');
 }
@@ -446,7 +467,7 @@ function showCustomerPolicyBlock(message,client,field){
   if(!client?.id)return;
   const button=document.createElement('button');
   button.type='button';button.className='btn ghost sm';button.textContent=field==='cliCreditoHabilitado'?'Configurar crédito':field==='cliDescuentoActivo'?'Configurar descuento':'Editar cliente';
-  button.onclick=()=>{switchPortalTab('clientes','clientes');editCliente(Number(client.id));document.getElementById(field)?.focus()};
+  button.onclick=()=>{policyEditClientId=String(client.id);switchPortalTab('clientes','clientes');editCliente(Number(client.id));document.getElementById(field)?.focus()};
   facturaMsg.append(' ',button);
 }
 function validateInvoiceCustomerPolicy(){
@@ -466,7 +487,11 @@ function validateInvoiceCustomerPolicy(){
   return true;
 }
 async function crearFactura(){
-  if(isStamping){
+  if(invoiceStampOutcome){
+    if(invoiceStampOutcome==='uncertain')setStatus('facturaMsg','Resultado no confirmado. Revisa Facturas y el PAC con oficina central antes de iniciar otra captura.',false);
+    return;
+  }
+  if(isStamping||invoiceConfirmResolver||transferConfirmResolver){
     setStatus('facturaMsg','Ya se está timbrando esta factura. Espera a que termine el proceso.',false);
     return;
   }
@@ -606,6 +631,8 @@ async function crearFactura(){
       precioSimbolicoLitro: transferSymbolicUnitPrice(),
     });
     if(!confirmed) return;
+    isStamping=true;
+    setStampingButton(true);
     setStatus('facturaMsg','Confirmación aceptada. Preparando el timbrado del traspaso...');
     // La confirmación ya fue aceptada: a partir de aquí cualquier error debe
     // mostrarse en la tarjeta de facturación, nunca quedar sólo en consola.
@@ -688,7 +715,8 @@ async function crearFactura(){
         setStatus('facturaMsg','Los datos del formulario no coinciden con la instalación u operación actual. Limpia y vuelve a capturar.',false);
         return;
       }
-      payload = {...INVOICE_FINAL_PAYLOAD.payload};
+      if(!invoiceStampRequestId)invoiceStampRequestId=crypto.randomUUID();
+      payload = {...INVOICE_FINAL_PAYLOAD.payload,solicitud_timbrado_id:invoiceStampRequestId};
     }
     const endpoint = '/api/internal-auth/gas-lp/facturas';
     console.info('[GasLP factura pre-timbrado]', {
@@ -715,12 +743,19 @@ async function crearFactura(){
     let emailMsg = data.email?.ok ? ' · correo enviado' : (data.email?.error ? ` · correo pendiente: ${data.email.error}` : '');
     if(isTraspaso && transferPreStampWarning) emailMsg += ` · ${transferPreStampWarning}`;
     if(Array.isArray(data.warnings) && data.warnings.length) emailMsg += ` · ${data.warnings.join(' ')}`;
+    if(!data.factura?.uuid_sat){
+      invoiceStampOutcome='uncertain';
+      setStatus('facturaMsg','El timbrado no devolvió UUID. Revisa Facturas o consulta a oficina central antes de volver a emitir.',false);
+      return;
+    }
+    invoiceStampOutcome='stamped';
     mergeFacturaFromResponse(data.factura);
     renderFacturaSuccess(data, emailMsg);
   }catch(e){
     if(isTraspaso) transferDebug('timbrar error', {status:e.status, message:e.message, response:e.response, responseText:e.responseText});
     const backendDetail = e.response?.detail || e.response?.message;
     if(e.status === 409 && backendDetail?.code === 'gas_lp_invoice_duplicate'){
+      invoiceStampOutcome='stamped';
       const uuid = backendDetail.uuid_sat || '';
       const id = backendDetail.factura_id || '';
       setStatus('facturaMsg',`${backendDetail.message || 'Esta factura ya existe.'}${uuid ? ` UUID: ${uuid}` : ''}${id ? ` Factura ID: ${id}` : ''}`, false);
@@ -728,6 +763,9 @@ async function crearFactura(){
     }
     if(!isTraspaso&&['gas_lp_cliente_credito_requerido','gas_lp_cliente_descuento_requerido'].includes(backendDetail?.code)){
       showCustomerPolicyBlock(backendDetail.message,CLIENTES.find(c=>String(c.id)===String(clienteSelect.value)),backendDetail.code==='gas_lp_cliente_credito_requerido'?'cliCreditoHabilitado':'cliDescuentoActivo');
+    }else if(!e.status||e.status>=500||['gas_lp_invoice_attempt_exists','gas_lp_invoice_pac_review','gas_lp_invoice_insert_failed_after_stamp','gas_lp_transfer_insert_failed_after_stamp','gas_lp_transfer_request_timeout'].includes(backendDetail?.code)){
+      invoiceStampOutcome='uncertain';
+      setStatus('facturaMsg','No se confirmó el resultado del timbrado. No vuelvas a timbrar. Revisa Facturas o consulta a oficina central/PAC. '+detailText(backendDetail,e.message),false);
     }else setStatus('facturaMsg', isTraspaso ? transferErrorText(backendDetail, e.message) : detailText(backendDetail, e.message), false);
   }
   finally{
