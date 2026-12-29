@@ -1,0 +1,33 @@
+<section id="panel-ventas-dia" class="tab-panel">
+  <div class="work-grid daily-sale-grid">
+    <form class="card daily-sale-form" id="dailySaleForm">
+      <div class="section-title"><h2>Venta del día</h2><span class="pill" id="dailySaleDate"></span></div>
+      <p class="daily-pilot-note">Modo prueba · No modifica inventario fiscal ni timbra facturas.</p>
+      <div class="form-grid">
+        <div><label>Almacén / tipo</label><select id="dailySourceType"><option value="vehiculo">Vehículo / pipa / cilindrera</option><option value="instalacion">Estación / planta / bodega</option></select></div>
+        <div><label>Unidad o instalación</label><select id="dailySource" required></select></div>
+        <div><label>Producto</label><select id="dailyProduct"><option value="litros">Gas LP (litros)</option><option value="c10">Cilindro 10 kg</option><option value="c20">Cilindro 20 kg</option><option value="c30">Cilindro 30 kg</option><option value="c45">Cilindro 45 kg</option></select></div>
+        <div><label>Precio registrado</label><input id="dailyPrice" readonly></div>
+        <div><label>Vendedor</label><select id="dailySeller"></select></div>
+        <div><label>Ayudante</label><select id="dailyHelper"></select></div>
+        <div><label id="dailyStartLabel">Lectura inicial</label><input id="dailyStart" type="number" min="0" step=".0001" required></div>
+        <div><label id="dailyEndLabel">Lectura final</label><input id="dailyEnd" type="number" min="0" step=".0001" required></div>
+        <div id="dailyPercentStartWrap"><label>% inicial</label><input id="dailyPercentStart" type="number" min="0" max="100" step=".01"></div>
+        <div id="dailyPercentEndWrap"><label>% final</label><input id="dailyPercentEnd" type="number" min="0" max="100" step=".01"></div>
+        <div id="dailyEntriesWrap" class="hide"><label>Entradas de piezas</label><input id="dailyEntries" type="number" min="0" step="1" value="0"></div>
+      </div>
+      <div id="dailyOpeningHint" class="status"></div>
+      <div class="daily-summary"><div><small>Cantidad calculada</small><strong id="dailyQuantity">—</strong></div><div><small>Venta calculada</small><strong id="dailyTotal">—</strong></div></div>
+      <h3>Rubros de venta</h3>
+      <div id="dailySectors" class="daily-categories"></div>
+      <div id="dailySectorCheck" class="muted"></div>
+      <h3>Liquidación</h3>
+      <div id="dailyMethods" class="form-grid"></div>
+      <div class="daily-settlement-line"><span>Efectivo esperado: <b id="dailyExpectedCash">$0.00</b></span><span>Venta a crédito: <b id="dailyCreditTotal">$0.00</b></span></div>
+      <div class="daily-summary"><div><small>Importe capturado</small><strong id="dailyCaptured">$0.00</strong></div><div><small>Diferencia por conciliar</small><strong id="dailyDifference">$0.00</strong></div></div>
+      <label class="checkline"><input type="checkbox" id="dailyConfirmed" required> Confirmo el desglose y la venta calculada.</label>
+      <div class="toolbar"><button class="btn" id="dailySave" type="submit" disabled>Guardar cierre de prueba</button><span id="dailySaleMsg" class="status"></span></div>
+    </form>
+    <aside class="card"><div class="section-title"><h2>Ventas de hoy</h2><button class="btn ghost sm" type="button" onclick="loadDailySales()">Actualizar</button></div><div id="dailySalesRows" class="list"><div class="empty">Sin consulta.</div></div></aside>
+  </div>
+</section>
