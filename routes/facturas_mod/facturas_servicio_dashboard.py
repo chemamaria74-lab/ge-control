@@ -174,8 +174,17 @@ def _enrich_facturas_servicio_with_trip_data(*, sb, uid: str, perfil_id, rows: l
         if serie_folio:
             merged_meta["serie_folio"] = serie_folio
             merged_meta["folio_cfdi"] = serie_folio
+        driver_names = []
+        if row.get("xml_content"):
+            try:
+                from xml.etree import ElementTree as ET
+                root = ET.fromstring(row["xml_content"])
+                driver_names = list(dict.fromkeys(n.get("NombreFigura", "").strip() for n in root.iter("{http://www.sat.gob.mx/CartaPorte31}TiposFigura") if n.get("TipoFigura") == "01" and n.get("NombreFigura", "").strip()))
+            except (ET.ParseError, TypeError, ValueError):
+                pass
         enriched.append({
             **row,
+            "chofer_xml": ", ".join(driver_names),
             "viaje_ids": vids,
             "metadata": merged_meta,
             "producto_id": row.get("producto_id") or merged_meta.get("producto_id"),
