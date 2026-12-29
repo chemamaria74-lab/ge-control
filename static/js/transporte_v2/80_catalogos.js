@@ -210,11 +210,13 @@ const TRV2_CATALOG_FORMS = {
     ['aseguradora_medio_ambiente', 'Aseg. medio ambiente'],
     ['poliza_medio_ambiente', 'Póliza medio ambiente'],
     ['peso_bruto_vehicular', 'Peso bruto vehicular', 'number'],
+    ['capacidad_litros', 'Capacidad de carga registrada (litros)', 'number'],
     ['remolque_id', 'Remolque habitual', 'remolque-select'],
     ['remolque2_id', 'Segundo remolque', 'remolque-select'],
     ['covol_tipo', 'Tipo de equipo (controles volumétricos)', 'covol-equipment'],
     ['covol_permiso', 'Permiso CNE de controles volumétricos', 'covol-permit'],
     ['covol_clave', 'Clave individual SAT de controles volumétricos', 'covol-key'],
+    ['covol_capacidad_total_litros', 'Capacidad total de diseño del tanque (litros)', 'number'],
     ['covol_ductos', 'Ductos físicos de carga/descarga', 'covol-ducts'],
     ['activo', 'Activo', 'checkbox'],
   ],
@@ -235,6 +237,7 @@ const TRV2_CATALOG_FORMS = {
     ['covol_tipo', 'Tipo de equipo (controles volumétricos)', 'covol-equipment'],
     ['covol_permiso', 'Permiso CNE de controles volumétricos', 'covol-permit'],
     ['covol_clave', 'Clave individual SAT de controles volumétricos', 'covol-key'],
+    ['covol_capacidad_total_litros', 'Capacidad total de diseño del tanque (litros)', 'number'],
     ['covol_ductos', 'Ductos físicos de carga/descarga', 'covol-ducts'],
     ['activo', 'Activo', 'checkbox'],
   ],
@@ -1179,7 +1182,7 @@ function trv2RenderCatalogFields(name) {
       return `<label>${trv2Esc(labelText)}<input data-field="${field}" placeholder="${prefix}-TRA-0001"><small class="trv2-field-help">Consecutivo único asignado por el contribuyente; no es el ID CRE.</small></label>`;
     }
     if (type === 'covol-ducts') {
-      return `<label>${trv2Esc(labelText)}<input data-field="${field}" inputmode="numeric" placeholder="Cantidad confirmada"></label>`;
+      return `<label>${trv2Esc(labelText)}<input data-field="${field}" inputmode="numeric" placeholder="Cantidad confirmada"><small class="trv2-field-help">Conductos físicos usados para cargar o descargar producto; confirma según la instalación de cada tanque, no por número de viajes o compartimentos.</small></label>`;
     }
     if (type === 'origen-select' || type === 'destino-select') {
       const catalog = type === 'origen-select' ? 'origenes' : 'destinos';
@@ -1639,7 +1642,7 @@ function trv2OpenCatalogModal(name = TRV2_ACTIVE_CATALOG, itemId = 0) {
 function trv2FillCatalogModalForm(form, item) {
   form.querySelectorAll('[data-field]').forEach(input => {
     const key = input.dataset.field;
-    const value = item[key];
+    const value = key === "covol_capacidad_total_litros" ? (item.metadata?.[key] ?? item[key]) : item[key];
     if (input.type === 'checkbox') input.checked = Boolean(value);
     else if (input.multiple) {
       const selected = new Set(Array.isArray(value) ? value.map(String) : []);
@@ -1831,14 +1834,21 @@ async function trv2CreateCatalogItem(event, explicitName = '') {
     const permit = String(data.covol_permiso || '').trim().toUpperCase();
     const ducts = String(data.covol_ductos || '').trim();
     const expected = name === 'vehiculos' ? 'ATQ' : 'SMR';
+    const totalCapacity = Number(data.covol_capacidad_total_litros || 0);
+    const operatingCapacity = Number(data.capacidad_litros || 0);
+    if (![totalCapacity, operatingCapacity].every(value => Number.isFinite(value) && value >= 0) || (totalCapacity > 0 && operatingCapacity > totalCapacity)) {
+      trv2Toast('La capacidad de carga no puede superar la capacidad total de diseño.', 'error');
+      return;
+    }
     if (kind && kind !== 'NO_APLICA' && (kind !== expected || !permit || !new RegExp('^' + expected + '-TRA-[0-9]{4}$').test(code) || (ducts !== '' && !/^[0-9]+$/.test(ducts)))) {
       trv2Toast('Confirma permiso y clave individual; si capturas ductos, usa una cantidad entera.', 'error');
       return;
     }
     data.metadata = {...(existing?.metadata || {}), ...(data.metadata || {}),
       covol_tipo: kind, covol_permiso: kind === expected ? permit : '',
-      covol_clave: kind === expected ? code : '', covol_ductos: kind === expected ? ducts : ''};
-    for (const key of ['covol_tipo', 'covol_permiso', 'covol_clave', 'covol_ductos']) delete data[key];
+      covol_clave: kind === expected ? code : '', covol_ductos: kind === expected ? ducts : '',
+      covol_capacidad_total_litros: kind === expected && totalCapacity > 0 ? totalCapacity : null};
+    for (const key of ['covol_tipo', 'covol_permiso', 'covol_clave', 'covol_ductos', 'covol_capacidad_total_litros']) delete data[key];
   }
   if (name === 'rutas') {
     const current = itemId ? trv2FindCatalog('rutas', itemId) : null;
