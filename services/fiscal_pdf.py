@@ -992,7 +992,7 @@ def _seals_block(root, timbre, qr, Table, TableStyle, Paragraph, styles, colors,
     ]))
     qr_block = Table([
         [qr or Paragraph("QR fiscal no disponible", styles["Tiny"])],
-        [Paragraph(f"<b>Verificación SAT</b><br/>RFC PAC: {_text(_attr(timbre, 'RfcProvCertif'))}<br/>UUID: {_text(_short(_attr(timbre, 'UUID'), 48))}", styles["Tiny"])],
+        [Paragraph(f"<b>Verificación fiscal CFDI (SAT)</b><br/>RFC PAC: {_text(_attr(timbre, 'RfcProvCertif'))}<br/>UUID: {_text(_short(_attr(timbre, 'UUID'), 48))}", styles["Tiny"])],
     ], colWidths=[1.92 * 72])
     qr_block.setStyle(TableStyle([
         ("BOX", (0, 0), (-1, -1), 0.3, line),
@@ -1260,7 +1260,7 @@ def _url_qr_fiscal(comp, emisor, receptor, timbre) -> str:
     re = _attr(emisor, "Rfc", "")
     rr = _attr(receptor, "Rfc", "")
     total = _attr(comp, "Total", "0")
-    sello = _attr(comp, "Sello", "")
+    sello = _attr(comp, "Sello", "") or _attr(timbre, "SelloCFD", "")
     fe = sello[-8:] if sello and sello != "—" else ""
     return f"https://verificacfdi.facturaelectronica.sat.gob.mx/default.aspx?id={quote_plus(uuid)}&re={quote_plus(re)}&rr={quote_plus(rr)}&tt={quote_plus(total)}&fe={quote_plus(fe)}"
 

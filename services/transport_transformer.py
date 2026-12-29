@@ -87,7 +87,9 @@ def transport_covol_equipment_summary(vehicles: list[dict], trailers: list[dict]
             if kind == "NO_APLICA":
                 continue
             if kind != expected or not assigned:
-                pending.append(item)
+                # Un equipo asignado a otro permiso no impide emitir este reporte.
+                if not assigned or assigned == permit:
+                    pending.append({**item, "motivo": "tipo o permiso CV pendiente"})
                 continue
             if assigned != permit:
                 continue
@@ -95,12 +97,12 @@ def transport_covol_equipment_summary(vehicles: list[dict], trailers: list[dict]
             if (not re.fullmatch(rf"{expected}-TRA-[0-9]{{4}}", code)
                     or not plate_key
                     or code in seen_keys or plate_key in seen_plates):
-                pending.append(item)
+                pending.append({**item, "motivo": "clave CV SAT o placas inválidas/duplicadas"})
                 continue
             seen_keys.add(code)
             seen_plates.add(plate_key)
             if not re.fullmatch(r"[0-9]+", ducts):
-                pending.append(item)
+                pending.append({**item, "motivo": "ductos de carga/descarga sin confirmar"})
                 equipment.append({**item, "ductos": None})
             else:
                 equipment.append({**item, "ductos": int(ducts)})

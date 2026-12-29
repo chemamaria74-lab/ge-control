@@ -297,29 +297,6 @@ def generar_pdf_carta_porte_desde_xml(
         _attr(comp, "TipoDeComprobante"),
         operations,
     ))
-    if carta is not None:
-        permit = _operation_value(operations, "num_permiso_cne")
-        vehicle = _operation_dict(operations, "vehicle")
-        details = [
-            Paragraph("<b>Verificación del complemento Carta Porte (SAT)</b>", styles["SmallBold"]),
-            Paragraph("Escanea el QR específico del complemento. Si el portal del complemento no responde, consulta también el QR fiscal del CFDI.", styles["Tiny"]),
-        ]
-        if permit:
-            details.append(Paragraph("<b>Permiso CNE de transporte:</b> " + _text(permit), styles["Small"]))
-        vehicle_id_cne = _operation_value(vehicle, "id_cre", "id_cne", "identificador_cre")
-        if vehicle_id_cne:
-            details.append(Paragraph("<b>ID CRE de unidad:</b> " + _text(vehicle_id_cne), styles["Small"]))
-        if permit or vehicle_id_cne:
-            details.append(Paragraph("Permiso e ID: información del catálogo; no forman parte de los campos del XML timbrado.", styles["Tiny"]))
-        verification = Table([[details, qr_carta or Paragraph("QR Carta Porte no disponible: revisa el XML timbrado.", styles["Warn"])]], colWidths=[6.05 * inch, 1.55 * inch])
-        verification.setStyle(TableStyle([
-            ("BOX", (0, 0), (-1, -1), 0.4, line),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("ALIGN", (1, 0), (1, 0), "CENTER"),
-            ("TOPPADDING", (0, 0), (-1, -1), 2),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
-        ]))
-        story.append(KeepTogether([verification, Spacer(1, 3)]))
     story.append(_section("C. Datos del comprobante", Paragraph, styles, wine_dark))
     story.append(_three_info_cards(
         [
@@ -352,6 +329,10 @@ def generar_pdf_carta_porte_desde_xml(
         _section("D. Origen y destino", Paragraph, styles, wine_dark),
         _route_timeline(ubicaciones, Table, TableStyle, Paragraph, styles, colors, cream, line, wine_dark, operations),
     ]))
+    story.append(_section("Conceptos CFDI", Paragraph, styles, wine_dark))
+    story.append(_conceptos_table(conceptos, Table, TableStyle, Paragraph, styles, colors, wine_dark, line))
+    story.append(_totals_block(comp, impuestos, Table, TableStyle, Paragraph, styles, colors, cream, line, wine_dark))
+
     story.append(PageBreak())
     story += [
         _modern_header(doc_title, issuer_logo, comp, emisor, timbre, Table, TableStyle, Paragraph, styles, colors, wine, line),
@@ -383,12 +364,8 @@ def generar_pdf_carta_porte_desde_xml(
     ]))
     story.append(_declaration_box(theme.get("declaration_contact_phones"), Table, TableStyle, Paragraph, styles, colors, cream, line, wine_dark))
 
-    story.append(_section("Conceptos CFDI", Paragraph, styles, wine_dark))
-    story.append(_conceptos_table(conceptos, Table, TableStyle, Paragraph, styles, colors, wine_dark, line))
-    story.append(_totals_block(comp, impuestos, Table, TableStyle, Paragraph, styles, colors, cream, line, wine_dark))
-
     story.append(_section("I. Validación SAT", Paragraph, styles, wine_dark))
-    story.append(_seals_block(comp, timbre, qr, Table, TableStyle, Paragraph, styles, colors, cream, line))
+    story.append(_seals_block(comp, timbre, qr, Table, TableStyle, Paragraph, styles, colors, cream, line, qr_carta=qr_carta, has_carta=carta is not None))
 
     # El pie se dibuja fuera del flujo. Si se agrega como Paragraph, un documento
     # largo puede empujarlo solo a una tercera hoja vacía.
@@ -1245,7 +1222,7 @@ def _simple_table(rows: list[list[object]], widths: list[float], Table, TableSty
     return table
 
 
-def _seals_block(comp, timbre, qr, Table, TableStyle, Paragraph, styles, colors, cream, line):
+def _seals_block(comp, timbre, qr, Table, TableStyle, Paragraph, styles, colors, cream, line, *, qr_carta=None, has_carta=True):
     seal_rows = [
         [Paragraph("<b>Sello digital CFDI</b>", styles["TinyBold"])],
         [Paragraph(_text(_short(_attr(comp, "Sello") or _attr(timbre, "SelloCFD"), 620)), styles["Seal"])],
@@ -1254,7 +1231,7 @@ def _seals_block(comp, timbre, qr, Table, TableStyle, Paragraph, styles, colors,
         [Paragraph("<b>Cadena original</b>", styles["TinyBold"])],
         [Paragraph(_text(_short(_cadena_original_tfd(timbre), 620)), styles["Seal"])],
     ]
-    seal_table = Table(seal_rows, colWidths=[5.32 * inch()])
+    seal_table = Table(seal_rows, colWidths=[4.55 * inch()])
     seal_table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), cream),
         ("BACKGROUND", (0, 2), (-1, 2), cream),
@@ -1267,28 +1244,24 @@ def _seals_block(comp, timbre, qr, Table, TableStyle, Paragraph, styles, colors,
         ("TOPPADDING", (0, 0), (-1, -1), 1.7),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 1.7),
     ]))
-    qr_block = Table([
-        [qr or Paragraph("QR fiscal no disponible", styles["Tiny"])],
-        [Paragraph(
-            f"<b>Verificación fiscal CFDI (SAT)</b><br/>"
-            f"UUID: {_text(_short(_attr(timbre, 'UUID'), 48))}<br/>"
-            f"RFC PAC: {_text(_attr(timbre, 'RfcProvCertif'))}<br/>"
-            f"Cert. SAT: {_text(_attr(timbre, 'NoCertificadoSAT'))}<br/>"
-            f"Cert. emisor: {_text(_attr(comp, 'NoCertificado'))}",
-            styles["Tiny"],
-        )],
-    ], colWidths=[2.16 * inch()])
+    labels = [Paragraph("<b>CFDI (SAT)</b>", styles["TinyBold"])]
+    codes = [qr or Paragraph("QR fiscal no disponible", styles["Tiny"])]
+    if has_carta:
+        labels.append(Paragraph("<b>Carta Porte (SAT)</b>", styles["TinyBold"]))
+        codes.append(qr_carta or Paragraph("QR Carta Porte no disponible", styles["Warn"]))
+    qr_block = Table([codes, labels], colWidths=[3.05 * inch() / len(codes)] * len(codes))
     qr_block.setStyle(TableStyle([
         ("BOX", (0, 0), (-1, -1), 0.3, line),
+        ("INNERGRID", (0, 0), (-1, -1), 0.16, line),
         ("BACKGROUND", (0, 0), (-1, -1), colors.white),
-        ("ALIGN", (0, 0), (-1, 0), "CENTER"),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 4),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 2),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 2),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
     ]))
-    table = Table([[seal_table, qr_block]], colWidths=[5.38 * inch(), 2.22 * inch()])
+    table = Table([[seal_table, qr_block]], colWidths=[4.55 * inch(), 3.05 * inch()])
     table.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), 0),
@@ -1463,7 +1436,7 @@ def _url_qr_carta_porte(carta, ubicaciones, timbre) -> str:
             f"?IdCCP={idccp}&FechaOrig={fecha_origen}&FechaTimb={fecha_timbrado}")
 
 
-def _qr_flowable(url: str, Image, size_in: float = 1.08):
+def _qr_flowable(url: str, Image, size_in: float = 1.25):
     if not url or "id=&" in url:
         return None
     try:
