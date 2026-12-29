@@ -30,6 +30,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
 from routes.auth import require_profile_access, verify_token
+from services.transport_lpg_composition import KEY as LPG_COMPOSITION_KEY, save_composition, composition_for_month
 from supabase_config import get_supabase_admin, get_supabase_for_user
 from models.transport_schemas import GenerarCovolCatalogoRequest, ProductoTransporte, ViajeCreate
 from services.carta_porte_validation import validar_xml_carta_porte_transporte
@@ -4535,6 +4536,9 @@ def _permiso_payload(data: dict[str, Any], settings: Optional[dict[str, Any]] = 
     if not nombre or not tipo or not producto or not permiso_cre:
         raise HTTPException(400, "Faltan campos requeridos: producto, permiso CRE o nombre fiscal en Configuración.")
     metadata = _parse_json_value(data.get("metadata"), {})
+    if not isinstance(metadata, dict):
+        metadata = {}
+    metadata.pop(LPG_COMPOSITION_KEY, None)  # Only the dedicated audited endpoint may set composition.
     metadata.update({
         "tipo": tipo,
         "producto": producto,
@@ -7488,14 +7492,22 @@ def transporte_v2_generar_control_volumetrico(
         detalle = f" Permisos detectados: {', '.join(sorted(permisos_detectados))}." if permisos_detectados else ""
         raise HTTPException(404, f"No hay Cartas Ingreso timbradas para el permiso {selected_permiso} en {periodo}.{detalle}")
 
+    composition = {}
+    if modalidad_permiso in {"PER48", "PER51"}:
+        try:
+            composition = composition_for_month(selected_permiso_row.get("metadata"), periodo)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
     covol_settings = {
         "RfcContribuyente": rfc_contribuyente,
         "NombreContribuyente": _first_text(fiscal.get("nombre_fiscal")),
         "RfcProveedor": RFC_PROVEEDOR_DEFAULT,
         "NumeroAutotanques": equipment["numero_autotanques"],
         "NumeroDuctosEntradaSalida": equipment["numero_ductos_entrada_salida"],
-        "ComposDePropanoEnGasLP": payload.compos_propano,
-        "ComposDeButanoEnGasLP": payload.compos_butano,
+        "ComposDePropanoEnGasLP": composition.get("propano"),
+        "ComposDeButanoEnGasLP": composition.get("butano"),
+        "DictamenComposicionGasLP": composition,
         "NumPermiso": selected_permiso,
         "ClaveInstalacion": clave_instalacion_default,
         "DescripcionInstalacion": payload.descripcion_instalacion or (cierre.get("metadata") or {}).get("descripcion_instalacion") or fiscal.get("descripcion_instalacion") or descripcion_instalacion_default,
@@ -7542,7 +7554,8 @@ def transporte_v2_generar_control_volumetrico(
         "zip_b64": archivos["zip_b64"],
         "num_permiso_cne": selected_permiso,
         "permisos_detectados": sorted(permisos_detectados),
-        "meta": {**meta, "num_permiso_cne": selected_permiso, "permisos_detectados": sorted(permisos_detectados)},
+        "meta": {**meta, "num_permiso_cne": selected_permiso, "permisos_detectados": sorted(permisos_detectados),
+                 "dictamen_composicion_gas_lp": composition or None},
     }
 
 
@@ -11803,6 +11816,43 @@ async def transporte_v2_permisos_rfc_create(
         raise HTTPException(500, f"No se pudo guardar permiso/RFC Transporte: {exc}")
 
 
+@router.put("/tr-v2/admin/permisos-rfc/{item_id}/composicion-gas-lp")
+async def transporte_v2_guardar_composicion_gas_lp(
+    item_id: int,
+    payload: TransporteV2PermisoPayload,
+    authorization: str = Header(default=""),
+    x_perfil_id: str = Header(default=""),
+):
+    uid, token = _auth(authorization)
+    pid = _profile_id(payload.perfil_id, x_perfil_id)
+    _require_profile_if_present(uid, token, pid)
+    sb = _sb(token)
+    rows = (sb.table(TBL_PROVEEDORES).select("*").eq("id", item_id)
+            .eq("user_id", uid).eq("perfil_id", pid).eq("activo", True).limit(1).execute().data or [])
+    if not rows:
+        raise HTTPException(404, "Permiso activo no encontrado en esta empresa.")
+    item = _normalize_permiso_row(rows[0])
+    modalidad, _, _ = _covol_permit_identity(item["permiso_cre"])
+    if modalidad not in {"PER48", "PER51"} or _producto_permiso_family(item["producto"]) != "gas_lp":
+        raise HTTPException(400, "La composición corresponde exclusivamente a permisos de Gas LP.")
+    try:
+        metadata = save_composition(item["metadata"], payload.data)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    query = (sb.table(TBL_PROVEEDORES).update({"metadata": metadata, "updated_at": _now_iso()})
+             .eq("id", item_id).eq("user_id", uid).eq("perfil_id", pid).eq("activo", True))
+    if rows[0].get("updated_at"):
+        query = query.eq("updated_at", rows[0]["updated_at"])
+    updated = query.execute().data or []
+    if not updated:
+        raise HTTPException(409, "El permiso cambió. Recarga y vuelve a guardar.")
+    _audit(uid, token, pid, TBL_PROVEEDORES, item_id, "composicion_gas_lp",
+           {"desde": payload.data.get("desde"), "hasta": payload.data.get("hasta"),
+            "dictamen": payload.data.get("dictamen"), "anterior": item["metadata"].get(LPG_COMPOSITION_KEY),
+            "nueva": metadata.get(LPG_COMPOSITION_KEY)})
+    return {"ok": True, "item": _normalize_permiso_row(updated[0])}
+
+
 @router.patch("/tr-v2/admin/permisos-rfc/{item_id}")
 async def transporte_v2_permisos_rfc_update(
     item_id: int,
@@ -11819,6 +11869,16 @@ async def transporte_v2_permisos_rfc_update(
     row = _permiso_payload(payload.data, settings)
     row["updated_at"] = _now_iso()
     try:
+        existing = (_sb(token).table(TBL_PROVEEDORES).select("*").eq("id", item_id)
+                    .eq("user_id", uid).eq("perfil_id", pid).limit(1).execute().data or [])
+        if not existing:
+            raise HTTPException(404, "Permiso/RFC no encontrado para este perfil.")
+        previous = _normalize_permiso_row(existing[0])
+        old_meta = dict(previous["metadata"] or {})
+        if (_normalize_permiso_value(previous["permiso_cre"]) != _normalize_permiso_value(row["permiso_cre"])
+                or previous["rfc"] != row["rfc"] or _producto_permiso_family(row["producto"]) != "gas_lp"):
+            old_meta.pop(LPG_COMPOSITION_KEY, None)
+        row["metadata"] = {**old_meta, **row["metadata"]}
         updated = (
             _sb(token)
             .table(TBL_PROVEEDORES)

@@ -735,6 +735,74 @@ function trv2PermisoUniqueItems(items = []) {
   });
 }
 
+function trv2OpenLpgComposition(itemId) {
+  const item = (window.TRV2_PERMISOS_RFC || []).find(row => Number(row.id) === Number(itemId));
+  if (!item || item.activo === false || trv2AdminNormalizeProduct(item.producto) !== 'gas_lp') return;
+  const form = document.getElementById('trv2-lpg-composition-form');
+  form.reset();
+  form.dataset.profile = String(TRV2_PERFIL?.id || '');
+  document.getElementById('trv2-lpg-permit-id').value = item.id;
+  document.getElementById('trv2-lpg-permit-label').textContent = item.permiso_cre;
+  const now = new Date();
+  const period = now.getFullYear() + '-' + String(now.getMonth()+1).padStart(2,'0');
+  const months = Object.keys(item.metadata?.covol_composiciones_gas_lp || {}).sort();
+  const month = months.includes(period) ? period : (months[months.length-1] || period);
+  const select = document.getElementById('trv2-lpg-saved-month');
+  select.replaceChildren(new Option('Elegir otro periodo', ''));
+  for (const saved of months) select.add(new Option(saved, saved));
+  select.value = months.includes(month) ? month : '';
+  document.getElementById('trv2-lpg-desde').value = month;
+  document.getElementById('trv2-lpg-hasta').value = month;
+  trv2FillLpgComposition(month);
+  form.hidden = false;
+  form.scrollIntoView({behavior:'smooth', block:'start'});
+}
+
+function trv2FillLpgComposition(month) {
+  const itemId = document.getElementById('trv2-lpg-permit-id').value;
+  const item = (window.TRV2_PERMISOS_RFC || []).find(row => Number(row.id) === Number(itemId));
+  const entry = item?.metadata?.covol_composiciones_gas_lp?.[month] || {propano:'73.7', butano:'26.3'};
+  for (const key of ['propano','butano','dictamen','rfc_dictamen','fecha_emision']) {
+    document.getElementById('trv2-lpg-' + key).value = entry[key] ?? '';
+  }
+  document.getElementById('trv2-lpg-confirmado').checked = false;
+}
+
+function trv2ChooseLpgSavedMonth(month) {
+  if (!month) return;
+  document.getElementById('trv2-lpg-desde').value = month;
+  document.getElementById('trv2-lpg-hasta').value = month;
+  trv2FillLpgComposition(month);
+}
+
+async function trv2SaveLpgComposition(event) {
+  event.preventDefault();
+  const form = document.getElementById('trv2-lpg-composition-form');
+  const activeProfile = String(TRV2_PERFIL?.id || '');
+  const itemId = Number(document.getElementById('trv2-lpg-permit-id').value);
+  if (!itemId || !activeProfile || form.dataset.profile !== activeProfile) return;
+  const data = {};
+  for (const key of ['desde','hasta','propano','butano','dictamen','rfc_dictamen','fecha_emision']) {
+    data[key] = document.getElementById('trv2-lpg-' + key).value.trim();
+  }
+  data.confirmado = document.getElementById('trv2-lpg-confirmado').checked;
+  const button = form.querySelector('button[type="submit"]');
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    const response = await trv2Api('PUT', '/api/tr-v2/admin/permisos-rfc/' + itemId + '/composicion-gas-lp',
+      {perfil_id: Number(activeProfile), data}, {allowError:true});
+    if (String(TRV2_PERFIL?.id || '') !== activeProfile) return;
+    if (!response?.ok) {
+      trv2Toast(trv2MessageText(response?.detail || response?.message || 'No se pudo guardar composición.'), 'error');
+      return;
+    }
+    form.hidden = true;
+    trv2Toast('Composición guardada para los meses seleccionados.', 'success');
+    await trv2LoadPermisosRfc({force:true});
+  } finally { button.disabled = false; }
+}
+
 function trv2RenderPermisoCards(items = [], emptyText = '') {
   if (!items.length) {
     return `
@@ -744,16 +812,20 @@ function trv2RenderPermisoCards(items = [], emptyText = '') {
   return items.map(item => {
     const isTransportista = trv2IsTransportistaPermiso(item);
     const permisoLabel = isTransportista ? 'Permiso CRE transportista' : 'Permiso proveedor';
+    const canComposition = isTransportista && item.activo !== false && trv2AdminNormalizeProduct(item.producto) === 'gas_lp';
+    const compositionMonths = Object.keys(item.metadata?.covol_composiciones_gas_lp || {}).length;
     return `
       <article class="trv2-access-card">
         <div>
           <strong>${trv2Esc(item.nombre || 'Sin nombre')}</strong>
           <span>${trv2Esc(item.rfc || 'RFC pendiente')} · ${trv2Esc(item.tipo || 'Proveedor')}</span>
           <span>${trv2Esc(item.producto || 'Producto pendiente')} · ${permisoLabel}: ${trv2Esc(item.permiso_cre || item.permiso || 'Pendiente')}</span>
+          ${canComposition ? `<span>Composición Gas LP: ${compositionMonths ? compositionMonths + ' mes(es) configurados' : 'pendiente de dictamen'}</span>` : ''}
           ${item.permiso_almacenamiento_terminal ? `<span>Terminal/almacenamiento: ${trv2Esc(item.permiso_almacenamiento_terminal)}</span>` : ''}
         </div>
         <em class="${item.activo === false ? '' : 'active'}">${item.activo === false ? 'Inactivo' : 'Activo'}</em>
         <button class="trv2-mini-btn" type="button" onclick="trv2EditPermisoRfc(${Number(item.id || 0)})">Editar</button>
+        ${canComposition ? `<button class="trv2-mini-btn" type="button" onclick="trv2OpenLpgComposition(${Number(item.id || 0)})">Composición Gas LP</button>` : ''}
         ${item.activo === false
           ? '<button class="trv2-mini-btn" type="button" disabled>Ya desactivado</button>'
           : `<button class="trv2-mini-btn" type="button" onclick="trv2DeactivatePermisoRfc(${Number(item.id || 0)})">Desactivar</button>`}
@@ -782,7 +854,11 @@ function trv2RenderPermisosRfc(items = []) {
 
 async function trv2LoadPermisosRfc(options = {}) {
   trv2PopulatePermisoSelects();
-  if (!options.keepFormOpen) trv2ClearPermisoForm();
+  if (!options.keepFormOpen) {
+    trv2ClearPermisoForm();
+    const compositionForm = document.getElementById("trv2-lpg-composition-form");
+    if (compositionForm) compositionForm.hidden = true;
+  }
   const data = await trv2Api('GET', '/api/tr-v2/admin/permisos-rfc', undefined, {allowError: true, silent: true, force: Boolean(options.force)});
   window.TRV2_PERMISOS_RFC = data?.items || [];
   if (options.renderAdmin !== false) trv2RenderPermisosRfc(window.TRV2_PERMISOS_RFC);

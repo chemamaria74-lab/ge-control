@@ -588,7 +588,7 @@
     <div class="trv2-section-head">
       <div>
         <h1>Reportes</h1>
-        <p>Genera el JSON mensual del SAT y los informes trimestrales por permiso de transporte.</p>
+        <p>Revisa los controles volumétricos diarios, genera el reporte mensual del SAT y los informes trimestrales por permiso de transporte.</p>
       </div>
     </div>
     <section class="trv2-panel trv2-report-permit-panel">
@@ -598,9 +598,27 @@
       </div>
     </section>
     <nav class="trv2-subtabs" aria-label="Tipos de reporte">
+      <button class="trv2-subtab" type="button" data-report-tab="diarios" onclick="trv2SetReportSubtab('diarios');trv2DailyInit()"><i class="fa-solid fa-calendar-days"></i> JSON diarios</button>
       <button class="trv2-subtab active" type="button" data-report-tab="mensual" onclick="trv2SetReportSubtab('mensual')"><i class="fa-solid fa-code"></i> JSON mensual</button>
       <button class="trv2-subtab" type="button" data-report-tab="trimestrales" onclick="trv2SetReportSubtab('trimestrales')"><i class="fa-solid fa-file-excel"></i> Trimestrales</button>
     </nav>
+    <div class="trv2-report-panel" data-report-panel="diarios" hidden>
+      <section class="trv2-panel">
+        <div class="trv2-table-head"><div><h2>Reportes diarios · revisión documental</h2><p class="trv2-muted">Consulta las fechas y volúmenes de las Cartas Ingreso antes de conciliar las mediciones reales.</p></div></div>
+        <div class="trv2-form trv2-form-cv">
+          <label>Periodo <input type="month" id="trv2-daily-period" onchange="trv2DailyInvalidate()"></label>
+          <div class="trv2-form-actions"><button class="trv2-btn trv2-btn-primary" id="trv2-daily-review" type="button" onclick="trv2ReviewDaily()">Revisar días</button></div>
+        </div>
+        <div id="trv2-daily-status" role="status"></div>
+        <div id="trv2-daily-results" hidden>
+          <p id="trv2-daily-equipment"></p><ul id="trv2-daily-equipment-list"></ul>
+          <p class="trv2-muted">Formato de nombre del futuro ZIP fiscal: <code id="trv2-daily-name" style="overflow-wrap:anywhere"></code></p>
+          <div class="trv2-alert trv2-alert-warn" id="trv2-daily-blocks"></div>
+          <div class="trv2-alert trv2-alert-warn" id="trv2-daily-issues" hidden></div>
+          <div class="trv2-table-wrap"><table><thead><tr><th>Día</th><th>Cargas</th><th>Litros documentados de carga</th><th>Entregas</th><th>Litros documentados de entrega</th><th>Estado</th><th>Productos</th><th>Descarga no fiscal</th></tr></thead><tbody id="trv2-daily-rows"></tbody></table></div>
+        </div>
+      </section>
+    </div>
     <div class="trv2-report-panel active" data-report-panel="mensual">
     <div class="trv2-cv-action-grid">
       <article class="trv2-cv-action-card trv2-cv-action-upload">
@@ -804,7 +822,7 @@
         <div class="trv2-table-head">
           <div>
             <h2>Permisos CRE del transportista</h2>
-            <p class="trv2-muted">Estos permisos alimentan Reportes: JSON mensual y Trimestrales. Los proveedores se administran en Catálogos.</p>
+            <p class="trv2-muted">Estos permisos alimentan Reportes diarios, mensuales y trimestrales. Los proveedores se administran en Catálogos.</p>
           </div>
           <button class="trv2-btn trv2-btn-primary" type="button" onclick="trv2NewPermisoRfc()">+ Nuevo permiso</button>
         </div>
@@ -829,6 +847,21 @@
           </div>
         </form>
         <div id="trv2-permisos-list" class="trv2-access-list"></div>
+        <form class="trv2-form trv2-form-admin trv2-permiso-editor" id="trv2-lpg-composition-form" onsubmit="trv2SaveLpgComposition(event)" hidden>
+          <input type="hidden" id="trv2-lpg-permit-id">
+          <div class="trv2-form-title"><strong>Composición Gas LP · PR12</strong><span id="trv2-lpg-permit-label"></span></div>
+          <label>Periodos guardados <select id="trv2-lpg-saved-month" onchange="trv2ChooseLpgSavedMonth(this.value)"></select></label>
+          <label>Mes inicial * <input type="month" id="trv2-lpg-desde" required></label>
+          <label>Mes final * <input type="month" id="trv2-lpg-hasta" required></label>
+          <label>Propano (%) * <input type="number" min="0.01" max="99.99" step="0.01" id="trv2-lpg-propano" required></label>
+          <label>Butano (%) * <input type="number" min="0.01" max="99.99" step="0.01" id="trv2-lpg-butano" required></label>
+          <label>Identificador completo del dictamen * <input id="trv2-lpg-dictamen" maxlength="160" required></label>
+          <label>RFC del cliente del dictamen * <input id="trv2-lpg-rfc_dictamen" maxlength="13" required></label>
+          <label>Fecha de emisión * <input type="date" id="trv2-lpg-fecha_emision" required></label>
+          <label><input type="checkbox" id="trv2-lpg-confirmado" required> Confirmo que el dictamen respalda esta composición para el permiso y todos los meses seleccionados.</label>
+          <p class="trv2-muted">Valores iniciales sugeridos: 73.7% y 26.3%; confirma o corrige con el dictamen aplicable antes de guardar. Los porcentajes deben sumar 100%. Al guardar se actualizan únicamente los meses seleccionados. No uses valores aproximados ni dictámenes de otra operación sin respaldo.</p>
+          <div class="trv2-form-actions"><button type="submit" class="trv2-btn trv2-btn-primary">Guardar composición</button><button type="button" class="trv2-btn trv2-btn-ghost" onclick="document.getElementById('trv2-lpg-composition-form').hidden=true">Cancelar</button></div>
+        </form>
       </section>
     </div>
   </section>
