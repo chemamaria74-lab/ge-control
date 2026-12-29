@@ -128,14 +128,14 @@ def _pilot_calculate(payload, previous, price):
 
 
 @router.get("/internal-auth/gas-lp/ventas-diarias-piloto")
-async def gas_lp_daily_sales_pilot(token: str):
+def gas_lp_daily_sales_pilot(token: str):
     user = _gas_lp_internal_context(token, write=True)["user"]
     rows = _pilot_query(user).eq("fecha", _pilot_day()).order("created_at", desc=True).limit(500).execute().data or []
     return {"ventas": rows}
 
 
 @router.get("/internal-auth/gas-lp/ventas-diarias-piloto/zonas")
-async def gas_lp_daily_sales_zones(token: str):
+def gas_lp_daily_sales_zones(token: str):
     user = _gas_lp_internal_context(token, write=True)["user"]
     sb = get_supabase_admin()
     owner, profile = user["owner_user_id"], user["perfil_id"]
@@ -145,7 +145,7 @@ async def gas_lp_daily_sales_zones(token: str):
 
 
 @router.get("/internal-auth/gas-lp/ventas-diarias-piloto/origen")
-async def gas_lp_daily_sales_origin(token: str, origen_tipo: Literal["vehiculo","instalacion"],
+def gas_lp_daily_sales_origin(token: str, origen_tipo: Literal["vehiculo","instalacion"],
                                    origen_id: int, producto: Literal["litros","c10","c20","c30","c45"]="litros"):
     user = _gas_lp_internal_context(token, write=True)["user"]
     origin = _pilot_origin(user, origen_tipo, origen_id)
@@ -160,7 +160,7 @@ async def gas_lp_daily_sales_origin(token: str, origen_tipo: Literal["vehiculo",
 
 
 @router.post("/internal-auth/gas-lp/ventas-diarias-piloto")
-async def gas_lp_daily_sales_save(payload: DailySalePilot, token: str):
+def gas_lp_daily_sales_save(payload: DailySalePilot, token: str):
     user = _gas_lp_internal_context(token, write=True)["user"]
     day = _pilot_day()
     origin = _pilot_origin(user, payload.origen_tipo, payload.origen_id)

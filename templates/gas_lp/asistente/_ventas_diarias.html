@@ -6,7 +6,7 @@
       <div class="form-grid">
         <div><label>Almacén / tipo</label><select id="dailySourceType"><option value="vehiculo">Vehículo / pipa / cilindrera</option><option value="instalacion">Estación / planta / bodega</option></select></div>
         <div><label>Unidad o instalación</label><select id="dailySource" required></select></div>
-        <div><label>Municipio / zona</label><select id="dailyZone" required><option value="">Cargando zonas…</option></select></div><div><label>Producto</label><select id="dailyProduct"><option value="litros">Gas LP (litros)</option><option value="c10">Cilindro 10 kg</option><option value="c20">Cilindro 20 kg</option><option value="c30">Cilindro 30 kg</option><option value="c45">Cilindro 45 kg</option></select></div>
+        <div><label>Municipio / zona</label><select id="dailyZone" required><option value="">Cargando municipios…</option></select><small id="dailyZoneHint" role="status"></small></div><div><label>Producto</label><select id="dailyProduct"><option value="litros">Gas LP (litros)</option><option value="c10">Cilindro 10 kg</option><option value="c20">Cilindro 20 kg</option><option value="c30">Cilindro 30 kg</option><option value="c45">Cilindro 45 kg</option></select></div>
         <div><label>Precio vigente (IVA incluido)</label><input id="dailyPrice" readonly><small id="dailyPriceValidity" class="muted"></small> <button type="button" class="daily-link" id="dailyPriceReload">Actualizar precio</button></div><div id="dailyCatalogStatus" class="status" aria-live="polite"></div>
         <div><label>Vendedor</label><select id="dailySeller"></select></div>
         <div><label>Ayudante</label><select id="dailyHelper"></select></div>

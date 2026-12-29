@@ -400,7 +400,19 @@ def read_sales_zones(authorization: str = Header(default=""), x_perfil_id: str =
     _deny_assistant_config(uid, token)
     perfil = _require_perfil_id(x_perfil_id)
     _require_active_profile(uid, perfil)
-    return {"catalogo": sales_zone_catalog(), "municipios": sales_zones(get_supabase_admin(), uid, perfil)}
+    sb = get_supabase_admin()
+    config = (sb.table("gas_lp_zonas_venta").select("municipios,auto_publicar,auto_ultima_consulta,auto_semana,auto_estado,auto_detalle")
+              .eq("user_id",uid).eq("perfil_id",perfil).limit(1).execute().data or [{}])[0]
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    today = datetime.now(ZoneInfo("America/Mexico_City")).date()
+    start = today - timedelta(days=(today.weekday()+1)%7)
+    weeks = (sb.table("gas_lp_precios_venta_semana").select("inicio,fin,modo_publicacion,published_at,fuente_url")
+             .eq("user_id",uid).eq("perfil_id",perfil).gte("inicio",str(start)).lte("inicio",str(start+timedelta(days=7)))
+             .order("inicio").execute().data or [])
+    return {"catalogo": sales_zone_catalog(), "municipios": config.get("municipios", []),
+            "auto": {k:v for k,v in config.items() if k.startswith("auto_")}, "publicaciones":weeks,
+            "semana_actual":str(start)}
 
 
 @router.put("/settings/precios-gas-lp/zonas")
@@ -416,8 +428,33 @@ def save_sales_zones(payload: SalesZonesPayload, authorization: str = Header(def
     if not set(zones) <= allowed:
         raise HTTPException(400, "Selecciona municipios del catálogo disponible.")
     saved = get_supabase_admin().table("gas_lp_zonas_venta").upsert(
-        {"user_id": uid, "perfil_id": perfil, "municipios": zones},
+        {"user_id": uid, "perfil_id": perfil, "municipios": zones, **({"auto_publicar":False} if not zones else {})},
         on_conflict="user_id,perfil_id").execute().data or []
     if not saved:
         raise HTTPException(500, "No se pudieron guardar las zonas.")
     return {"municipios": zones}
+
+    
+
+class WeeklyAutoPayload(BaseModel):
+    activo: bool
+
+
+@router.put("/settings/precios-gas-lp/automatizacion")
+def set_weekly_auto(payload: WeeklyAutoPayload, authorization: str=Header(default=""), x_perfil_id: str=Header(default="")):
+    from supabase_config import get_supabase_admin
+    from services.gas_lp_weekly_prices import sales_zones
+    uid, token = _auth(authorization)
+    _deny_assistant_config(uid, token)
+    perfil = _require_perfil_id(x_perfil_id)
+    _require_active_profile(uid, perfil)
+    sb = get_supabase_admin()
+    if payload.activo and not sales_zones(sb,uid,perfil):
+        raise HTTPException(400,"Guarda al menos un municipio antes de activar la consulta.")
+    row = {"user_id":uid,"perfil_id":perfil,"auto_publicar":payload.activo}
+    if payload.activo:
+        row.update({"auto_ultima_consulta":None,"auto_estado":None,"auto_detalle":None})
+    saved = sb.table("gas_lp_zonas_venta").upsert(row,on_conflict="user_id,perfil_id").execute().data or []
+    if not saved:
+        raise HTTPException(500,"No se pudo guardar la automatización.")
+    return {"activo":payload.activo}

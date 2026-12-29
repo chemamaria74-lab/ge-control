@@ -1323,38 +1323,44 @@
      ══════════════════════════════════════════════════════════════ -->
 <div class="main-panel" id="mpanel-precios">
 <section class="card weekly-price-panel" id="weeklyPricePanel" aria-labelledby="weeklyPriceTitle">
-  <h2 id="weeklyPriceTitle">Precios semanales de Gas LP</h2>
-  <details id="weeklyZones" class="weekly-price-help"><summary>Municipios atendidos por la empresa</summary>
-    <div id="weeklyZonesList" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:5px;margin:10px 0"></div>
+  <div class="weekly-head"><h2 id="weeklyPriceTitle">Precios semanales de Gas LP</h2>
+    <label class="weekly-switch"><input id="weeklyAutoSwitch" type="checkbox" disabled> Publicación automática</label></div>
+  <div class="weekly-overview">
+    <div><span>Semana vigente</span><strong id="weeklyCurrentStatus">Consultando…</strong><small id="weeklyCurrentDates"></small></div>
+    <div><span>Próxima semana</span><strong id="weeklyNextStatus">Consultando…</strong><small id="weeklyNextDates"></small></div>
+    <div><span>Consulta automática</span><strong id="weeklyAutoStatus">Consultando…</strong><small id="weeklyAutoDetail">Sábados desde las 10:00 h · reintentos cada hora</small></div>
+  </div>
+  <details id="weeklyZones" class="weekly-section"><summary>Municipios atendidos <span id="weeklyZonesCount" class="weekly-count"></span></summary>
+    <div id="weeklyZonesList" class="weekly-zone-groups"></div>
     <div class="weekly-price-form-actions"><button type="button" class="btn-save" id="weeklyZonesSave" disabled>Guardar municipios</button><button type="button" class="btn-save weekly-price-clear" id="weeklyZonesLoad">Actualizar</button></div>
     <p id="weeklyZonesStatus" role="status"></p>
   </details>
-  <div class="weekly-price-search">
-    <label for="weeklyPriceDate">¿Qué semana quieres consultar?</label>
+  <div class="weekly-section weekly-price-search">
+    <label for="weeklyPriceDate">Consultar y publicar precios</label>
     <div class="weekly-price-form-actions">
       <input id="weeklyPriceDate" type="date" aria-describedby="weeklyPriceRange">
       <button type="button" class="btn-save" id="weeklyPriceSearch">Buscar en la CNE</button>
+      <button type="button" class="btn-save weekly-price-clear" id="weeklyThisWeek">Actual</button>
+      <button type="button" class="btn-save weekly-price-clear" id="weeklyFollowingWeek">Próxima</button>
     </div>
     <p id="weeklyPriceRange" aria-live="polite"></p>
   </div>
-  <details class="weekly-price-help">
-    <summary>¿Cuándo se baja un precio?</summary>
-    <p>Si el municipio de referencia tiene un precio menor, se usa ese precio. Se compara por kilo y por litro.</p>
-    <ul>
-      <li>Colotlán se compara con Tlaltenango.</li>
-      <li>Huejúcar se compara con Monte Escobedo.</li>
-      <li>Villanueva se compara con Jerez.</li>
-      <li>Zacatecas y Villa de Cos se comparan con Guadalupe.</li>
-    </ul>
+  <details class="weekly-section weekly-price-help">
+    <summary>Cargar PDF manualmente</summary>
+    <form id="weeklyPriceForm">
+      <label for="weeklyPricePdf">PDF de precios de la CNE</label>
+      <input id="weeklyPricePdf" name="archivo" type="file" accept=".pdf,application/pdf" required>
+      <div class="weekly-price-form-actions">
+        <button type="submit" class="btn-save">Generar tabla</button>
+        <button type="button" class="btn-save weekly-price-clear" id="weeklyPriceClear">Borrar carga</button>
+      </div>
+    </form>
   </details>
-  <form id="weeklyPriceForm">
-    <label for="weeklyPricePdf">Cargar PDF manualmente</label>
-    <input id="weeklyPricePdf" name="archivo" type="file" accept=".pdf,application/pdf" required>
-    <div class="weekly-price-form-actions">
-      <button type="submit" class="btn-save">Generar tabla</button>
-      <button type="button" class="btn-save weekly-price-clear" id="weeklyPriceClear"><i class="fa-solid fa-eraser" aria-hidden="true"></i> Borrar carga</button>
-    </div>
-  </form>
+  <details class="weekly-section weekly-price-help">
+    <summary>Reglas de precios por municipio</summary>
+    <p>Se utiliza el menor precio entre el municipio y su referencia, por kilo y litro.</p>
+    <ul><li>Colotlán: Tlaltenango.</li><li>Huejúcar: Monte Escobedo.</li><li>Villanueva: Jerez.</li><li>Zacatecas y Villa de Cos: Guadalupe.</li></ul>
+  </details>
   <p id="weeklyPriceStatus" role="status"></p>
   <div class="weekly-price-result" id="weeklyPriceResult" hidden>
     <div class="weekly-price-result-actions">

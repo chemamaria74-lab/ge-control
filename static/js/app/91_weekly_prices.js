@@ -12,36 +12,82 @@
 
   let ready = null;
   let revision = 0;
-  let zonesProfile=null,zonesRevision=0;
-  const zonesList=node('weeklyZonesList'),zonesStatus=node('weeklyZonesStatus'),zonesSave=node('weeklyZonesSave');
+  let zonesProfile=null,zonesRevision=0,attemptedProfile=null;
+  const zonesList=node('weeklyZonesList'),zonesStatus=node('weeklyZonesStatus'),zonesSave=node('weeklyZonesSave'),autoSwitch=node('weeklyAutoSwitch');
+  const apiError=(data,fallback)=>typeof data.detail==='string'?data.detail:fallback;
+  function showOverview(data){
+    const auto=data.auto||{},current=data.semana_actual;
+    const next=new Date(current+'T00:00:00Z');next.setUTCDate(next.getUTCDate()+7);
+    for(const [key,start] of [['Current',current],['Next',next.toISOString().slice(0,10)]]){
+      const end=new Date(start+'T00:00:00Z');end.setUTCDate(end.getUTCDate()+6);
+      const published=data.publicaciones.find(x=>x.inicio===start);
+      const field=node('weekly'+key+'Status');
+      field.textContent=published?(published.modo_publicacion==='automatico'?'Publicado · automático':'Publicado · manual'):'Pendiente de publicar';
+      field.dataset.state=published?'ok':'warn';
+      const short=x=>x.split('-').reverse().join('/');
+      node('weekly'+key+'Dates').textContent=short(start)+' – '+short(end.toISOString().slice(0,10));
+    }
+    autoSwitch.checked=!!auto.auto_publicar;
+    const states={consultando:'Consultando CNE',pendiente_cne:'Esperando PDF oficial',error_conexion:'Error de conexión',error_validacion:'PDF por verificar',error_guardado:'Error al guardar',publicado:'Última consulta exitosa'};
+    const state=node('weeklyAutoStatus');state.textContent=auto.auto_publicar?(states[auto.auto_estado]||'Activada'):'Desactivada';
+    state.dataset.state=auto.auto_publicar?(auto.auto_estado?.startsWith('error')||auto.auto_estado==='pendiente_cne'?'warn':'ok'):'';
+    const last=auto.auto_ultima_consulta?new Date(auto.auto_ultima_consulta).toLocaleString('es-MX',{timeZone:'America/Mexico_City'}):'';
+    node('weeklyAutoDetail').textContent=(last?'Última: '+last+' · ':'')+(auto.auto_detalle||'Sábados desde las 10:00 h · reintentos cada hora');
+  }
   async function loadZones(){
     const profile=perfilId(),version=++zonesRevision;
-    zonesProfile=null;zonesSave.disabled=true;zonesList.replaceChildren();zonesStatus.textContent='Cargando municipios…';
+    attemptedProfile=profile;zonesProfile=null;zonesSave.disabled=autoSwitch.disabled=true;zonesList.replaceChildren();zonesStatus.textContent='Cargando municipios…';
+    for(const id of ['weeklyCurrentStatus','weeklyNextStatus','weeklyAutoStatus']){node(id).textContent='Consultando…';node(id).dataset.state='';}
+    for(const id of ['weeklyCurrentDates','weeklyNextDates','weeklyZonesCount','weeklyAutoDetail'])node(id).textContent='';
     try{
-      const response=await fetch('/api/settings/precios-gas-lp/zonas',{headers:authHeader()});
+      const response=await fetch('/api/settings/precios-gas-lp/zonas',{headers:authHeader(),signal:AbortSignal.timeout(20000)});
       const data=await response.json();
       if(version!==zonesRevision||profile!==perfilId())return;
-      if(!response.ok)throw new Error(typeof data.detail==='string'?data.detail:'No se pudieron cargar los municipios.');
+      if(!response.ok)throw new Error(apiError(data,'No se pudieron cargar los municipios.'));
+      const groups=new Map();
       for(const zone of data.catalogo){
+        if(!groups.has(zone.estado)){
+          const group=document.createElement('div'),heading=document.createElement('h3');
+          group.className='weekly-zone-group';heading.textContent=zone.estado;group.append(heading);zonesList.append(group);groups.set(zone.estado,group);
+        }
         const label=document.createElement('label'),input=document.createElement('input');
         input.type='checkbox';input.value=zone.municipio;input.checked=data.municipios.includes(zone.municipio);
-        label.style.cssText='display:flex;align-items:center;gap:6px;cursor:pointer';
-        input.style.cssText='width:auto;margin:0';label.append(input,document.createTextNode(zone.nombre+' · '+zone.estado));zonesList.append(label);
+        label.append(input,document.createTextNode(zone.nombre));groups.get(zone.estado).append(label);
       }
-      zonesProfile=profile;zonesSave.disabled=false;zonesStatus.textContent='';
-    }catch(e){if(version===zonesRevision)zonesStatus.textContent=e.message;}
+      node('weeklyZonesCount').textContent=data.municipios.length+' seleccionados';
+      showOverview(data);zonesProfile=profile;zonesSave.disabled=autoSwitch.disabled=false;zonesStatus.textContent='';
+    }catch(e){if(version===zonesRevision&&profile===perfilId()){
+      zonesStatus.textContent='No se pudo cargar la configuración. Pulsa Actualizar.';
+      node('weeklyAutoStatus').textContent='Sin conexión';node('weeklyCurrentStatus').textContent='Sin datos';node('weeklyNextStatus').textContent='Sin datos';
+      node('weeklyZones').open=true;
+    }}
   }
-  node('weeklyZones').addEventListener('toggle',()=>{if(node('weeklyZones').open)loadZones()});
   node('weeklyZonesLoad').onclick=loadZones;
+  const panel=node('mpanel-precios');
+  let wasActive=false;
+  const loadIfActive=()=>{const active=!!panel.getClientRects().length; if(active&&perfilId()&&(!wasActive||attemptedProfile!==perfilId())){clearResult();loadZones();}wasActive=active;};
+  new MutationObserver(loadIfActive).observe(panel,{attributes:true,attributeFilter:['class','style','hidden']});
+  setInterval(loadIfActive,1000);
   zonesSave.onclick=async()=>{
     if(zonesProfile!==perfilId()){await loadZones();return;}
-    const profile=perfilId();zonesSave.disabled=true;
+    const profile=perfilId();zonesSave.disabled=autoSwitch.disabled=true;
     try{
       const response=await fetch('/api/settings/precios-gas-lp/zonas',{method:'PUT',headers:{...authHeader(),'Content-Type':'application/json'},body:JSON.stringify({municipios:[...zonesList.querySelectorAll('input:checked')].map(x=>x.value)})});
       const data=await response.json();if(profile!==perfilId())return;
-      if(!response.ok)throw new Error(typeof data.detail==='string'?data.detail:'No se pudieron guardar los municipios.');
-      zonesStatus.textContent='Municipios guardados para esta empresa.';
-    }catch(e){if(profile===perfilId())zonesStatus.textContent=e.message;}finally{if(profile===perfilId())zonesSave.disabled=false;}
+      if(!response.ok)throw new Error(apiError(data,'No se pudieron guardar los municipios.'));
+      await loadZones();if(profile===perfilId())zonesStatus.textContent='Municipios guardados.';
+    }catch(e){if(profile===perfilId()){zonesStatus.textContent=e.message;zonesSave.disabled=autoSwitch.disabled=false;}}
+  };
+  autoSwitch.onchange=async()=>{
+    if(zonesProfile!==perfilId()){await loadZones();return;}
+    const profile=perfilId(),enabled=autoSwitch.checked;
+    autoSwitch.disabled=zonesSave.disabled=true;
+    try{
+      const response=await fetch('/api/settings/precios-gas-lp/automatizacion',{method:'PUT',headers:{...authHeader(),'Content-Type':'application/json'},body:JSON.stringify({activo:enabled})});
+      const data=await response.json();if(profile!==perfilId())return;
+      if(!response.ok)throw new Error(apiError(data,'No se pudo cambiar la automatización.'));
+      await loadZones();
+    }catch(e){if(profile===perfilId()){autoSwitch.checked=!enabled;autoSwitch.disabled=zonesSave.disabled=false;node('weeklyAutoDetail').textContent=e.message;}}
   };
   node('weeklyPricePublish').onclick=()=>{
     const preview=currentPreview();if(!preview)return;
@@ -89,7 +135,9 @@
   }
 
   const today = new Intl.DateTimeFormat('sv-SE', {timeZone: 'America/Mexico_City'}).format(new Date());
-  selectWeek(today, true);
+  selectWeek(today);
+  node('weeklyThisWeek').onclick=()=>{selectWeek(today);clearResult();};
+  node('weeklyFollowingWeek').onclick=()=>{selectWeek(today,true);clearResult();};
   dateInput.addEventListener('change', () => {
     selectWeek(dateInput.value);
     clearResult();
@@ -157,6 +205,7 @@
         });
       }
       result.hidden = false;
+      if(output.publicado)loadZones();
       status.textContent = output.publicado ? `Precios publicados: ${output.publicado.inicio} al ${output.publicado.fin}.` : `Tabla lista con ${output.filas.length} municipios.`;
     } catch (error) {
       if (current()) status.textContent = error.message;

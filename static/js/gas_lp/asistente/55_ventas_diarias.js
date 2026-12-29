@@ -34,22 +34,26 @@ function dailyDiscountAmount(){return dailyCents(dailyNum('dailyDis_contado_mont
 function dailyUpdatePrice(){
   const zone=dailyZones.find(z=>z.municipio===dailyField('dailyZone').value);
   dailyPrice=Number(zone?.precios?.[dailyField('dailyProduct').value]||0);
-  dailyField('dailyPrice').value=dailyPrice>0?money(dailyPrice):zone?'Sin precio vigente · Administración':'Selecciona municipio';
+  dailyField('dailyPrice').value=dailyPrice>0?money(dailyPrice):zone?'Sin precio publicado para esta semana':dailyField('dailyZone').disabled?'Cargando…':'Selecciona municipio';
   dailyField('dailyPriceValidity').textContent=dailyPrice>0&&dailyWeek?.inicio?dailyWeek.inicio+' al '+dailyWeek.fin:'';
   dailyRenderTotals();
 }
 async function dailyLoadZones(){
   const version=++dailyZonesVersion;
   const field=dailyField('dailyZone'),old=field.value;
+  field.disabled=true;dailyZones=[];dailyWeek=null;dailyField('dailyZoneHint').textContent='Cargando municipios…';
+  field.innerHTML='<option value="">Cargando municipios…</option>';
+  dailyUpdatePrice();
   try{
-    const data=await api('/api/internal-auth/gas-lp/ventas-diarias-piloto/zonas');
+    const data=await api('/api/internal-auth/gas-lp/ventas-diarias-piloto/zonas',{timeoutMs:20000});
     if(version!==dailyZonesVersion)return;
-    dailyZones=data.zonas||[];dailyWeek=data;
+    dailyZones=data.zonas||[];dailyWeek=data;field.disabled=false;
     field.innerHTML='<option value="">'+(dailyZones.length?'Selecciona municipio':'Sin municipios · Administración')+'</option>'+dailyZones.map(z=>`<option value="${esc(z.municipio)}">${esc(z.nombre)} · ${esc(z.estado)}</option>`).join('');
     field.value=old;
     if(!field.value&&dailyZones.length===1)field.value=dailyZones[0].municipio;
+    dailyField('dailyZoneHint').textContent=dailyZones.length?'': 'Configura municipios en Administración → Precios semanales.';
     dailyUpdatePrice();
-  }catch(e){if(version===dailyZonesVersion){dailyZones=[];field.innerHTML='<option value="">No se pudieron cargar zonas</option>';dailyUpdatePrice();setStatus('dailySaleMsg',e.message,false);}}
+  }catch(e){if(version===dailyZonesVersion){dailyZones=[];field.disabled=false;field.innerHTML='<option value="">No se pudieron cargar municipios</option>';dailyUpdatePrice();dailyField('dailyZoneHint').textContent='No se pudieron cargar. Pulsa Actualizar precio para reintentar.';}}
 }
 function dailyBreakdown(group,keys){
   return Object.fromEntries(Object.keys(keys).map(k=>[k,dailyNum(group+k)]));
@@ -148,7 +152,7 @@ function openDailySales(){
     dailyField('dailySaleForm').addEventListener('change',dailyRenderTotals);
     dailyField('dailyClear').onclick=()=>{
       if(dailySaving||!confirm('¿Limpiar toda la captura? No se eliminarán ventas guardadas.'))return;
-      dailyField('dailySaleForm').reset();dailyField('dailySource').value='';dailyField('dailyZone').value='';dailyRefreshCatalogs();dailyLoadOrigin();setStatus('dailySaleMsg','Captura limpia.');
+      dailyField('dailySaleForm').reset();dailyField('dailySource').value='';dailyField('dailyZone').value=dailyZones.length===1?dailyZones[0].municipio:'';dailyRefreshCatalogs();dailyLoadOrigin();setStatus('dailySaleMsg','Captura limpia.');
     };
     dailyField('dailyConfirmDialog').addEventListener('cancel',()=>{dailyPending=null});
     dailyField('dailyConfirmCancel').onclick=()=>{dailyPending=null;dailyField('dailyConfirmDialog').close()};

@@ -222,11 +222,26 @@ async def lifespan(app: FastAPI):
             # las 06:30 se quede esperando hasta cinco minutos para timbrarse.
             await asyncio.sleep(60)
 
+    async def weekly_price_loop() -> None:
+        from services.gas_lp_weekly_price_worker import run_weekly_price_sync
+        while True:
+            try:
+                await asyncio.to_thread(run_weekly_price_sync)
+            except Exception:
+                logger.exception("Falló el ciclo de precios semanales CNE.")
+            await asyncio.sleep(300)
+
+    weekly_price_task = asyncio.create_task(weekly_price_loop())
     schedule_task = asyncio.create_task(general_schedule_loop())
     try:
         yield
     finally:
         schedule_task.cancel()
+        weekly_price_task.cancel()
+        try:
+            await weekly_price_task
+        except asyncio.CancelledError:
+            pass
         try:
             await schedule_task
         except asyncio.CancelledError:

@@ -218,7 +218,7 @@ def publish_sales_week(sb, owner_id, profile_id, result):
         raise ValueError("Primero guarda los municipios atendidos por esta empresa.")
     row = {"user_id": owner_id, "perfil_id": profile_id, "inicio": str(span[0]),
            "fin": str(span[1]), "filas": result["filas"], "fuente_url": result.get("fuente_url"),
-           "published_at": datetime.now(timezone.utc).isoformat()}
+           "published_at": datetime.now(timezone.utc).isoformat(), "modo_publicacion": "manual"}
     saved = sb.table("gas_lp_precios_venta_semana").upsert(row, on_conflict="user_id,perfil_id,inicio").execute().data or []
     if not saved:
         raise RuntimeError("No se pudo publicar la semana.")
