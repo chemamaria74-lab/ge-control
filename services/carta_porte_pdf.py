@@ -219,7 +219,7 @@ def generar_pdf_carta_porte_desde_xml(
     styles.add(ParagraphStyle(name="Brand", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=12.0, textColor=wine_dark, leading=13.2))
     styles.add(ParagraphStyle(name="DocTitle", parent=styles["Heading1"], alignment=TA_RIGHT, fontName="Helvetica-Bold", fontSize=12.8, leading=14.0, textColor=wine_dark))
     styles.add(ParagraphStyle(name="DocMeta", parent=styles["Normal"], alignment=TA_RIGHT, fontSize=6.2, leading=7.2, textColor=muted))
-    styles.add(ParagraphStyle(name="Section", parent=styles["Heading2"], fontName="Helvetica-Bold", fontSize=9.2, leading=10.2, textColor=wine_dark, spaceBefore=5, spaceAfter=2))
+    styles.add(ParagraphStyle(name="Section", parent=styles["Heading2"], fontName="Helvetica-Bold", fontSize=9.2, leading=10.2, textColor=wine_dark, spaceBefore=3, spaceAfter=1))
     styles.add(ParagraphStyle(name="SummaryTitle", parent=styles["Heading2"], fontName="Helvetica-Bold", fontSize=9.2, leading=10.2, textColor=wine_dark, alignment=TA_LEFT))
     styles.add(ParagraphStyle(name="MetricValue", parent=styles["Normal"], fontName="Helvetica", fontSize=7.2, leading=8.2, textColor=ink))
     styles.add(ParagraphStyle(name="MetricLabel", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=6.0, leading=6.8, textColor=muted))
@@ -245,7 +245,7 @@ def generar_pdf_carta_porte_desde_xml(
     doc_title = f"CARTA PORTE - {doc_kind}"
     story += [
         _modern_header(doc_title, issuer_logo, comp, emisor, timbre, Table, TableStyle, Paragraph, styles, colors, wine, line),
-        Spacer(1, 5),
+        Spacer(1, 3),
     ]
 
     if carta is None:
@@ -279,7 +279,7 @@ def generar_pdf_carta_porte_desde_xml(
         ],
         Table, TableStyle, Paragraph, styles, colors, cream, line, wine_dark,
     ))
-    story.append(Spacer(1, 4))
+    story.append(Spacer(1, 2))
     story.append(_executive_summary_card(
         carta,
         ubicaciones,
@@ -302,8 +302,6 @@ def generar_pdf_carta_porte_desde_xml(
         [
             ("Comprobante CFDI 4.0", _compact_rows([
                 ("Tipo", f"{_tipo_cfdi(_attr(comp, 'TipoDeComprobante'))} ({_attr(comp, 'TipoDeComprobante')})"),
-                ("Tipo SAT", f"{_attr(comp, 'TipoDeComprobante')} {_tipo_cfdi(_attr(comp, 'TipoDeComprobante'))}"),
-                ("Folio", _serie_folio(comp)),
                 ("Fecha emisión", _display_datetime(_attr(comp, "Fecha"))),
                 ("Fecha timbrado", _display_datetime(_attr(timbre, "FechaTimbrado"))),
                 ("Moneda", _attr(comp, "Moneda")),
@@ -329,14 +327,16 @@ def generar_pdf_carta_porte_desde_xml(
         _section("D. Origen y destino", Paragraph, styles, wine_dark),
         _route_timeline(ubicaciones, Table, TableStyle, Paragraph, styles, colors, cream, line, wine_dark, operations),
     ]))
-    story.append(_section("Conceptos CFDI", Paragraph, styles, wine_dark))
-    story.append(_conceptos_table(conceptos, Table, TableStyle, Paragraph, styles, colors, wine_dark, line))
-    story.append(_totals_block(comp, impuestos, Table, TableStyle, Paragraph, styles, colors, cream, line, wine_dark))
+    story.append(KeepTogether([
+        _section("Conceptos CFDI", Paragraph, styles, wine_dark),
+        _conceptos_table(conceptos, Table, TableStyle, Paragraph, styles, colors, wine_dark, line),
+        _totals_block(comp, impuestos, Table, TableStyle, Paragraph, styles, colors, cream, line, wine_dark),
+    ]))
 
     story.append(PageBreak())
     story += [
         _modern_header(doc_title, issuer_logo, comp, emisor, timbre, Table, TableStyle, Paragraph, styles, colors, wine, line),
-        Spacer(1, 5),
+        Spacer(1, 3),
     ]
     story.append(KeepTogether([
         _section("E. Mercancías transportadas", Paragraph, styles, wine_dark),
@@ -493,7 +493,7 @@ def _section(title: str, Paragraph, styles, accent=None):
         ("VALIGN", (0, 0), (-1, -1), "BOTTOM"),
         ("LEFTPADDING", (0, 0), (-1, -1), 0),
         ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("TOPPADDING", (0, 0), (-1, -1), 3.5),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
     ]))
     return table
@@ -646,8 +646,8 @@ def _modern_header(title, logo, comp, emisor, timbre, Table, TableStyle, Paragra
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), 8),
         ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-        ("TOPPADDING", (0, 0), (-1, -1), 8),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+        ("TOPPADDING", (0, 0), (-1, -1), 6.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5.5),
     ]))
     return table
 
@@ -671,8 +671,8 @@ def _three_info_cards(cards, Table, TableStyle, Paragraph, styles, colors, cream
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ("LEFTPADDING", (0, 0), (-1, -1), 5),
             ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-            ("TOPPADDING", (0, 0), (-1, -1), 3.4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 3.4),
+            ("TOPPADDING", (0, 0), (-1, -1), 1.9),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 1.9),
         ]))
         return inner
 
@@ -717,8 +717,8 @@ def _compact_cp_summary(rows, Table, TableStyle, Paragraph, styles, colors, crea
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), 5),
         ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-        ("TOPPADDING", (0, 0), (-1, -1), 2.8),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 2.8),
+        ("TOPPADDING", (0, 0), (-1, -1), 1.2999999999999998),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 1.2999999999999998),
     ]))
     return table
 
@@ -753,8 +753,8 @@ def _party_rfc_cards(cards, Table, TableStyle, Paragraph, styles, colors, cream,
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ("LEFTPADDING", (0, 0), (-1, -1), 8),
             ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
         ]))
         return inner
 
@@ -818,14 +818,14 @@ def _executive_summary_card(carta, ubicaciones, mercancias, ident, figuras, Tabl
         ("ROWBACKGROUNDS", (0, 0), (-1, -1), [colors.white, colors.HexColor("#FBFAF8")]),
         ("LEFTPADDING", (0, 0), (-1, -1), 7),
         ("RIGHTPADDING", (0, 0), (-1, -1), 7),
-        ("TOPPADDING", (0, 0), (-1, -1), 5),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("TOPPADDING", (0, 0), (-1, -1), 3.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
     ]))
     title_text = "Resumen ejecutivo de la Carta Ingreso" if tipo_cfdi == "I" else "Resumen ejecutivo del traslado"
     tipo_label = f"{tipo_cfdi or '—'} {_tipo_cfdi(tipo_cfdi)}".strip()
     title = Paragraph(f"<b>{_text(title_text)}</b>", styles["CardHeader"])
     subtitle = Paragraph(
-        f"Identificador del Complemento Carta Porte: <b>{_text(_attr(carta, 'IdCCP', '—'))}</b> &nbsp;&nbsp;|&nbsp;&nbsp; Tipo SAT: {_text(tipo_label)}",
+        f"Identificador del Complemento Carta Porte: <b>{_text(_attr(carta, 'IdCCP', '—'))}</b>",
         styles["Tiny"],
     )
     table = Table([[title], [subtitle], [grid]], colWidths=[7.60 * inch()])
@@ -837,8 +837,8 @@ def _executive_summary_card(carta, ubicaciones, mercancias, ident, figuras, Tabl
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), 8),
         ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-        ("TOPPADDING", (0, 0), (-1, -1), 5),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("TOPPADDING", (0, 0), (-1, -1), 3.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
     ]))
     return table
 
@@ -857,8 +857,8 @@ def _kv_table(title, rows, Table, TableStyle, Paragraph, styles, colors, cream, 
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), 5),
         ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-        ("TOPPADDING", (0, 0), (-1, -1), 3.2),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3.2),
+        ("TOPPADDING", (0, 0), (-1, -1), 1.7000000000000002),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 1.7000000000000002),
     ]
     if title:
         style += [("SPAN", (0, 0), (-1, 0)), ("BACKGROUND", (0, 0), (-1, 0), cream)]
@@ -920,16 +920,16 @@ def _totals_block(comp, impuestos, Table, TableStyle, Paragraph, styles, colors,
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), 7),
         ("RIGHTPADDING", (0, 0), (-1, -1), 7),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
     ]))
     table = Table([["", right]], colWidths=[4.78 * inch(), 2.82 * inch()])
     table.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), 0),
         ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-        ("TOPPADDING", (0, 0), (-1, -1), 6),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("TOPPADDING", (0, 0), (-1, -1), 4.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
     ]))
     return table
 
@@ -989,8 +989,8 @@ def _route_timeline(ubicaciones, Table, TableStyle, Paragraph, styles, colors, c
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ("LEFTPADDING", (0, 0), (-1, -1), 6),
             ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
         ]))
         return table
 
@@ -1166,7 +1166,7 @@ def _operations_grid(
         ("LEFTPADDING", (0, 0), (-1, -1), 0),
         ("RIGHTPADDING", (0, 0), (-1, -1), 0),
         ("TOPPADDING", (0, 0), (-1, -1), 0),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
     ] + extra_style))
     return table
 
@@ -1289,8 +1289,8 @@ def _qr_summary_block(comp, timbre, qr, Table, TableStyle, Paragraph, styles, co
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), 6),
         ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-        ("TOPPADDING", (0, 0), (-1, -1), 6),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("TOPPADDING", (0, 0), (-1, -1), 4.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
     ]))
     table = Table([[left, right]], colWidths=[6.12 * inch(), 1.48 * inch()])
     table.setStyle(TableStyle([
@@ -1376,8 +1376,8 @@ def _warning_box(text, Table, TableStyle, Paragraph, styles, colors):
         ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FFF2F2")),
         ("LEFTPADDING", (0, 0), (-1, -1), 8),
         ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-        ("TOPPADDING", (0, 0), (-1, -1), 8),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 6.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6.5),
     ]))
     return table
 
@@ -1394,8 +1394,8 @@ def _declaration_box(contact_phones, Table, TableStyle, Paragraph, styles, color
         ("BACKGROUND", (0, 0), (-1, -1), cream),
         ("LEFTPADDING", (0, 0), (-1, -1), 8),
         ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-        ("TOPPADDING", (0, 0), (-1, -1), 7),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+        ("TOPPADDING", (0, 0), (-1, -1), 5.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5.5),
     ]))
     return table
 
