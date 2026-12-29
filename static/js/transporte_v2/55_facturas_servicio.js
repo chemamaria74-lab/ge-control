@@ -179,7 +179,8 @@ async function trv2SearchServiceInvoices(tab, {restore = false} = {}) {
   const targetTab = tab || TRV2_SERVICE_TAB;
   if (tab && TRV2_SERVICE_SEARCHED[targetTab]
       && trv2ServiceLoadedScope?.profile === TRV2_PERFIL?.id
-      && trv2ServiceLoadedScope?.period === TRV2_SERVICE_MONTH) {
+      && trv2ServiceLoadedScope?.period === TRV2_SERVICE_MONTH
+      && trv2ServiceLoadedScope?.mode === TRV2_SERVICE_MONTH_MODE) {
     trv2SetServiceInvoiceTab(targetTab);
     trv2RenderServiceGeneratedTables();
     return;
@@ -478,7 +479,7 @@ function trv2ServiceInvoiceCartaPorteDates(item = {}) {
   const meta = item.metadata || {};
   const fromTrips = trv2ServiceInvoiceTripData(item).map(service => service.fecha).filter(Boolean);
   const fallback = meta.fecha_carta_porte || meta.fecha_salida || item.fecha_carta_porte;
-  return [...new Set([...fromTrips, fallback].filter(Boolean))];
+  return [...new Set([...fromTrips, ...(item.fechas_cartas_porte || []), fallback].filter(Boolean))];
 }
 
 function trv2ServiceInvoiceCartaPorteDate(item = {}) {
@@ -1590,14 +1591,18 @@ async function trv2LoadServiceInvoices(options = {}) {
     monthInput.value = TRV2_SERVICE_MONTH || trv2ServiceDefaultMonth();
   }
   if (monthMode) monthMode.value = TRV2_SERVICE_MONTH ? TRV2_SERVICE_MONTH_MODE : '';
-  if (TRV2_SERVICE_LOADED && !options.force && !options.reuseCatalogs) {
+  if (TRV2_SERVICE_LOADED && !options.force && !options.reuseCatalogs
+      && trv2ServiceLoadedScope?.profile === TRV2_PERFIL?.id
+      && trv2ServiceLoadedScope?.period === TRV2_SERVICE_MONTH
+      && trv2ServiceLoadedScope?.mode === TRV2_SERVICE_MONTH_MODE) {
     trv2RenderServiceInvoices();
-    return;
+    return true;
   }
   const profile = TRV2_PERFIL?.id;
   const period = TRV2_SERVICE_MONTH;
+  const mode = TRV2_SERVICE_MONTH_MODE;
   const loads = [];
-  if (!options.invoiceOnly && typeof trv2LoadTrips === 'function' && (options.force || options.reuseCatalogs || !Array.isArray(TRV2_TRIPS) || !TRV2_TRIPS.length)) loads.push(trv2LoadTrips(period));
+  if (!options.invoiceOnly && typeof trv2LoadTrips === 'function' && (options.force || options.reuseCatalogs || !Array.isArray(TRV2_TRIPS) || !TRV2_TRIPS.length)) loads.push(trv2LoadTrips(period, {complete: true}));
   const catalogsReady = ['clientes', 'productos', 'rutas', 'vehiculos', 'origenes', 'destinos']
     .every(name => Array.isArray(TRV2_CATALOGS?.[name]) && TRV2_CATALOGS[name].length);
   const refreshCatalogs = options.force && !options.reuseCatalogs;
@@ -1607,11 +1612,11 @@ async function trv2LoadServiceInvoices(options = {}) {
   } else if (!options.invoiceOnly) {
     loads.push(trv2LoadServiceTariffs({force: Boolean(options.force)}));
   }
-  const invoiceQuery = new URLSearchParams({resumen: 'true'});
+  const invoiceQuery = new URLSearchParams({resumen: 'true', periodo_tipo: mode});
   if (period) invoiceQuery.set('periodo', period);
   const invoiceRequest = trv2Api('GET', `/api/tr-v2/facturas-servicio?${invoiceQuery}`, undefined, {silent: true, allowError: true, force: Boolean(options.force)});
   const [invoices] = await Promise.all([invoiceRequest, ...loads]);
-  if (profile !== TRV2_PERFIL?.id || period !== TRV2_SERVICE_MONTH) return false;
+  if (profile !== TRV2_PERFIL?.id || period !== TRV2_SERVICE_MONTH || mode !== TRV2_SERVICE_MONTH_MODE) return false;
   if (!invoices?.ok) {
     if (options.reuseCatalogs) {
       trv2Toast(trv2MessageText(invoices?.detail || 'No se pudo consultar Cartas Ingreso. Intenta de nuevo.'), 'error');
@@ -1621,7 +1626,7 @@ async function trv2LoadServiceInvoices(options = {}) {
   trv2WriteServiceInvoices(invoices.facturas_servicio || []);
   trv2WriteServiceBilledTripIds(invoices.viaje_ids_facturados || []);
   TRV2_SERVICE_LOADED = true;
-  trv2ServiceLoadedScope = {profile, period};
+  trv2ServiceLoadedScope = {profile, period, mode};
   if (!options.reuseCatalogs) trv2RenderServiceInvoices();
   return true;
 }

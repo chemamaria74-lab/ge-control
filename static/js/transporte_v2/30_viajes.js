@@ -200,11 +200,12 @@ async function trv2DeleteDraftTrip(viajeId) {
   if (typeof trv2LoadControlVolumetrico === 'function') await trv2LoadControlVolumetrico();
 }
 
-async function trv2LoadTrips(periodo = '') {
+async function trv2LoadTrips(periodo = '', {complete = false} = {}) {
   const normalizedPeriod = /^\d{4}-\d{2}$/.test(String(periodo || '')) ? String(periodo) : '';
-  const path = normalizedPeriod
-    ? `/api/tr-v2/viajes?periodo=${encodeURIComponent(normalizedPeriod)}`
-    : '/api/tr-v2/viajes';
+  const params = new URLSearchParams();
+  if (normalizedPeriod) params.set('periodo', normalizedPeriod);
+  if (complete) params.set('completo', 'true');
+  const path = params.size ? `/api/tr-v2/viajes?${params}` : '/api/tr-v2/viajes';
   const data = await trv2Api('GET', path, undefined, {silent: true});
   const msg = document.getElementById('trv2-trips-message');
   if (data?.needs_schema) {

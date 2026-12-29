@@ -757,7 +757,7 @@ function trv2RenderPermisoCards(items = [], emptyText = '') {
         ${item.activo === false
           ? '<button class="trv2-mini-btn" type="button" disabled>Ya desactivado</button>'
           : `<button class="trv2-mini-btn" type="button" onclick="trv2DeactivatePermisoRfc(${Number(item.id || 0)})">Desactivar</button>`}
-        <button class="trv2-mini-btn trv2-mini-btn-danger" type="button" onclick="trv2DeletePermisoRfc(${Number(item.id || 0)})">Eliminar seguro</button>
+        <button class="trv2-mini-btn trv2-mini-btn-danger" type="button" onclick="trv2DeletePermisoRfc(${Number(item.id || 0)})">Eliminar permiso</button>
       </article>
     `;
   }).join('');

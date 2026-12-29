@@ -8,8 +8,6 @@ let TRV2_CV_INTERNAL_INGRESOS = [];
 const TRV2_CV_EXTERNAL_DOCUMENT_TYPE = 'carta_ingreso';
 const TRV2_CV_VIEW_CACHE_MS = 5 * 60 * 1000;
 let TRV2_CV_LAST_SEARCH = null;
-let TRV2_CV_EQUIPMENT_SCOPE = null;
-let TRV2_CV_EQUIPMENT_LAST = null;
 
 function trv2IsHydrocarbonProduct(text) {
   const value = String(text || '').toLowerCase();
@@ -112,7 +110,6 @@ function trv2PopulateControlVolumetricoFilters() {
     mes.value = String(now.getMonth() + 1);
   }
   trv2PopulateCvPermisos();
-  trv2CvSyncEquipmentScope();
   trv2PopulateCvProductsForPermit();
 }
 
@@ -130,52 +127,6 @@ function trv2PopulateCvProductsForPermit() {
   )).join('');
   if ([...select.options].some(option => option.value === current)) select.value = current;
   select.disabled = !family;
-}
-
-function trv2CvSyncEquipmentScope() {
-  const scope = JSON.stringify([
-    TRV2_PERFIL?.id || null, trv2CvSelectedPermitValue(),
-    document.getElementById('trv2-cv-anio')?.value || '',
-    document.getElementById('trv2-cv-mes')?.value || '',
-  ]);
-  if (TRV2_CV_EQUIPMENT_SCOPE === scope) return;
-  TRV2_CV_EQUIPMENT_SCOPE = scope;
-  TRV2_CV_EQUIPMENT_LAST = null;
-  for (const id of ['trv2-cv-num-tanques', 'trv2-cv-num-ductos']) {
-    const input = document.getElementById(id);
-    if (input) input.value = '';
-  }
-}
-
-async function trv2CvRefreshEquipment(overwrite = false) {
-  const permit = trv2CvSelectedPermitValue();
-  const status = document.getElementById('trv2-cv-equipment-status');
-  if (!permit || !status) return;
-  const scope = TRV2_CV_EQUIPMENT_SCOPE;
-  status.textContent = 'Consultando equipos activos…';
-  const response = await trv2Api('GET', '/api/tr-v2/control-volumetrico/equipos?num_permiso_cne=' + encodeURIComponent(permit), undefined, {force: true, silent: true, allowError: true});
-  if (scope !== TRV2_CV_EQUIPMENT_SCOPE) return;
-  if (!response?.ok) {
-    status.textContent = 'No se pudo consultar el catálogo; confirma las cantidades antes de generar.';
-    return;
-  }
-  if (!response.completo) {
-    const previous = TRV2_CV_EQUIPMENT_LAST;
-    const tanks = document.getElementById('trv2-cv-num-tanques');
-    const ducts = document.getElementById('trv2-cv-num-ductos');
-    if (previous && tanks?.value === String(previous.numero_autotanques)) tanks.value = '';
-    if (previous && ducts?.value === String(previous.numero_ductos_entrada_salida)) ducts.value = '';
-    TRV2_CV_EQUIPMENT_LAST = null;
-    status.textContent = `${response.equipos?.length || 0} tanque(s) identificados; ${response.pendientes?.length || 0} registro(s) pendientes de clasificación o datos. Completa Catálogos → Vehículos / Remolques.`;
-    return;
-  }
-  const tanks = document.getElementById('trv2-cv-num-tanques');
-  const ducts = document.getElementById('trv2-cv-num-ductos');
-  const previous = TRV2_CV_EQUIPMENT_LAST;
-  if (tanks && (overwrite || !tanks.value || (previous && tanks.value === String(previous.numero_autotanques)))) tanks.value = String(response.numero_autotanques);
-  if (ducts && (overwrite || !ducts.value || (previous && ducts.value === String(previous.numero_ductos_entrada_salida)))) ducts.value = String(response.numero_ductos_entrada_salida);
-  TRV2_CV_EQUIPMENT_LAST = response;
-  status.textContent = `Catálogo actual: ${response.numero_autotanques} tanque(s), ${response.numero_ductos_entrada_salida} ducto(s). Confirma que correspondan al periodo reportado.`;
 }
 
 function trv2CvPermitChanged() {
@@ -547,9 +498,6 @@ function trv2ResetCvResults(message = 'Selecciona permiso y periodo; después pr
 }
 
 function trv2InvalidateCvSearch() {
-  const previousScope = TRV2_CV_EQUIPMENT_SCOPE;
-  trv2CvSyncEquipmentScope();
-  if (previousScope !== TRV2_CV_EQUIPMENT_SCOPE) void trv2CvRefreshEquipment(true);
   const downloadStatus = document.getElementById('trv2-cv-download-status');
   if (downloadStatus) downloadStatus.textContent = '';
   trv2ResetCvResults('Filtros modificados. Presiona “Buscar” para consultar el periodo.');
@@ -569,7 +517,6 @@ async function trv2LoadControlVolumetrico(options = {}) {
     await trv2LoadPermisosRfc({renderAdmin: false});
   }
   trv2PopulateControlVolumetricoFilters();
-  void trv2CvRefreshEquipment();
   const cachedViewIsFresh = TRV2_CV_LAST_SEARCH
     && Date.now() - TRV2_CV_LAST_SEARCH.at < TRV2_CV_VIEW_CACHE_MS
     && TRV2_CV_LAST_SEARCH.key === trv2CvFilterKey();
@@ -707,35 +654,12 @@ function trv2DownloadCvZip(filename, b64) {
 }
 
 async function trv2GenerateCvReport() {
-  trv2CvSyncEquipmentScope();
   const permiso = trv2CvSelectedPermitValue();
   const anio = Number(document.getElementById('trv2-cv-anio')?.value || 0);
   const mes = Number(document.getElementById('trv2-cv-mes')?.value || 0);
   const status = document.getElementById('trv2-cv-download-status');
   if (!permiso || !anio || !mes) {
     trv2Toast('Selecciona permiso, año y mes para generar el reporte SAT.', 'error');
-    return;
-  }
-  const lastCounts = [document.getElementById('trv2-cv-num-tanques')?.value, document.getElementById('trv2-cv-num-ductos')?.value];
-  const generationScope = TRV2_CV_EQUIPMENT_SCOPE;
-  await trv2CvRefreshEquipment();
-  if (generationScope !== TRV2_CV_EQUIPMENT_SCOPE) return;
-  if (lastCounts[0] !== document.getElementById('trv2-cv-num-tanques')?.value || lastCounts[1] !== document.getElementById('trv2-cv-num-ductos')?.value) {
-    trv2Toast('El catálogo se actualizó. Confirma las cantidades y vuelve a descargar.', 'success');
-    return;
-  }
-  const tankInput = document.getElementById('trv2-cv-num-tanques');
-  const ductInput = document.getElementById('trv2-cv-num-ductos');
-  const tanks = Number(tankInput?.value);
-  const ducts = Number(ductInput?.value);
-  if (!tankInput?.value || !Number.isSafeInteger(tanks) || tanks < 1) {
-    trv2Toast('Confirma cuántos tanques tiene el permiso (sin contar tractocamiones).', 'error');
-    tankInput?.focus();
-    return;
-  }
-  if (!ductInput?.value || !Number.isSafeInteger(ducts) || ducts < 0) {
-    trv2Toast('Confirma cuántos ductos de carga y descarga tiene el permiso.', 'error');
-    ductInput?.focus();
     return;
   }
   const button = document.querySelector('[data-cv-download]');
@@ -750,8 +674,6 @@ async function trv2GenerateCvReport() {
       anio,
       mes,
       inventario_inicial_litros: 0,
-      numero_autotanques: tanks,
-      numero_ductos_entrada_salida: ducts,
       num_permiso_cne: permiso,
       clave_instalacion: '',
       descripcion_instalacion: '',
