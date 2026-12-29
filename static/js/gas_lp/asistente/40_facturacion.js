@@ -531,7 +531,6 @@ async function crearFactura(){
   if(isTraspaso && !destinoFacilitySelect.value){ setStatus('facturaMsg','Selecciona la estación destino.',false); return; }
   const transferOperationDate = document.getElementById('transferOperationDate');
   if(isTraspaso && !transferOperationDate?.value){ setStatus('facturaMsg','Captura la fecha y hora efectiva en que se realizó la descarga.',false); transferOperationDate?.focus(); return; }
-  if(isTraspaso && Number(document.getElementById('transferDriverLiters')?.value || 0) <= 0){ setStatus('facturaMsg','Captura los litros reportados por el chofer antes de timbrar el traspaso.',false); document.getElementById('transferDriverLiters')?.focus(); return; }
   if(isTraspaso && String(facilitySelect.value) === String(destinoFacilitySelect.value)){ setStatus('facturaMsg','Origen y destino deben ser distintos.',false); return; }
   if(isTraspaso && !validEmailList(transferEmail.value)){ setStatus('facturaMsg','Captura correos de traspaso válidos, separados por coma.',false); transferEmail.focus(); return; }
   const saveTransferEmailDefaultField = document.getElementById('saveTransferEmailDefault');
