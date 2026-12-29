@@ -1101,7 +1101,7 @@ def _operations_grid(
         ("Año", _attr(ident, "AnioModeloVM")),
         ("VIN / NIV", _operation_value(vehicle_operation, "vin", "vin_niv", "niv")),
         ("Motor", _operation_value(vehicle_operation, "numero_motor", "motor")),
-        ("ID CRE", _operation_value(vehicle_operation, "id_cre", "id_cne", "identificador_cre")),
+        ("ID CNE", _operation_value(vehicle_operation, "id_cre", "id_cne", "identificador_cre")),
         ("Permiso CNE transporte", _operation_value(operational_context or {}, "num_permiso_cne")),
         ("Permiso", _join_nonempty([_attr(autotransporte, "PermSCT"), _attr(autotransporte, "NumPermisoSCT")], " / ")),
         ("Configuración", _attr(ident, "ConfigVehicular")),
@@ -1121,7 +1121,7 @@ def _operations_grid(
                 _operation_value(operation, "anio"),
             ], " / ")),
             (f"{prefix} / serie", _operation_value(operation, "numero_serie", "serie")),
-            (f"{prefix} / ID CRE", _operation_value(operation, "id_cre", "id_cne")),
+            (f"{prefix} / ID CNE", _operation_value(operation, "id_cre", "id_cne")),
             (f"{prefix} / cap. 90%", _format_capacity_liters(operation.get("capacidad_litros"))),
             (f"{prefix} / permiso", _operation_value(operation, "permiso")),
         ])
