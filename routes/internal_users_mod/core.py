@@ -2938,37 +2938,39 @@ def _gas_lp_inventory_movements(sb, user: dict, month: str, *, require_canonical
 
 
 def _gas_lp_transfer_physical_control(destino: dict, payload: GasLpInternalFacturaPayload) -> dict:
-    """Guarda mediciones operativas sin alterar el inventario fiscal."""
-    before = payload.lectura_tanque_antes_pct
-    after = payload.lectura_tanque_despues_pct
-    declared = payload.litros_descarga_declarados
+    """Guarda mediciones opcionales sin alterar ni bloquear el CFDI."""
+    import math
+    def valid(value, minimum=0, maximum=None):
+        try:
+            number = float(value)
+            return number if math.isfinite(number) and number >= minimum and (maximum is None or number <= maximum) else None
+        except (TypeError, ValueError):
+            return None
+
+    before = valid(payload.lectura_tanque_antes_pct, 0, 100)
+    after = valid(payload.lectura_tanque_despues_pct, 0, 100)
+    declared = valid(payload.litros_descarga_declarados)
+    if declared == 0:
+        declared = None
     if before is None and after is None and declared is None:
         return {}
-    if before is None or after is None:
-        raise HTTPException(400, "Captura la lectura del tanque antes y después de la descarga.")
-    if declared is None:
-        raise HTTPException(400, "Captura los litros reportados por el chofer; no se tomarán automáticamente de los litros del CFDI.")
-    if not 0 <= float(before) <= 100 or not 0 <= float(after) <= 100:
-        raise HTTPException(400, "Las lecturas del tanque deben estar entre 0% y 100%.")
-    capacity = destino.get("cap_operativa_tanque") or destino.get("cap_util_tanque") or destino.get("capacidad_tanque") or destino.get("cap_total_tanque")
-    if not capacity or float(capacity) <= 0:
-        raise HTTPException(400, "La estación destino no tiene capacidad configurada en Administración.")
-    measured = round(float(capacity) * (float(after) - float(before)) / 100, 2)
     expected = float(payload.litros or 0)
-    declared_value = float(declared)
-    if declared_value <= 0:
-        raise HTTPException(400, "Los litros reportados por el chofer deben ser mayores a cero.")
-    tolerance = max(float(capacity) * float(destino.get("incertidumbre_medidor") or 0.05), expected * 0.05)
-    difference = round(measured - expected, 2)
-    return {
-        "antes_pct": float(before), "despues_pct": float(after), "capacidad_litros": float(capacity),
-        "antes_litros": round(float(capacity) * float(before) / 100, 2),
-        "despues_litros": round(float(capacity) * float(after) / 100, 2),
-        "litros_medidos": measured, "litros_cfdi": expected, "litros_declarados": declared_value,
-        "litros_chofer_capturados": True,
-        "diferencia_litros": difference, "tolerancia_litros": round(tolerance, 2),
-        "alerta": abs(difference) > tolerance,
-    }
+    control = {"antes_pct": before, "despues_pct": after, "litros_cfdi": expected,
+               "litros_declarados": declared, "litros_chofer_capturados": declared is not None}
+    capacity = valid(destino.get("cap_operativa_tanque") or destino.get("cap_util_tanque") or destino.get("capacidad_tanque") or destino.get("cap_total_tanque"))
+    if capacity:
+        control["capacidad_litros"] = capacity
+        if before is not None:
+            control["antes_litros"] = round(capacity * before / 100, 2)
+        if after is not None:
+            control["despues_litros"] = round(capacity * after / 100, 2)
+        if before is not None and after is not None:
+            measured = round(capacity * (after - before) / 100, 2)
+            tolerance = max(capacity * (valid(destino.get("incertidumbre_medidor")) or 0.05), expected * 0.05)
+            difference = round(measured - expected, 2)
+            control.update(litros_medidos=measured, diferencia_litros=difference,
+                           tolerancia_litros=round(tolerance, 2), alerta=abs(difference) > tolerance)
+    return control
 
 
 def _gas_lp_existing_transfer_invoice(sb, user: dict, payload: GasLpInternalFacturaPayload) -> dict | None:
