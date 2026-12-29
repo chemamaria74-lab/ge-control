@@ -422,6 +422,8 @@ class GenerarCovolCatalogoRequest(BaseModel):
     num_permiso_cne:    str           # Permiso del operador
     clave_instalacion:  str   = ""
     descripcion_instalacion: str = ""
+    compos_propano: Optional[float] = Field(default=None, ge=0.01, le=99.99)
+    compos_butano: Optional[float] = Field(default=None, ge=0.01, le=99.99)
 
     @field_validator("mes")
     @classmethod

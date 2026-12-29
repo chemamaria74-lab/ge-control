@@ -1,4 +1,5 @@
 import zipfile
+import pytest
 
 from services.transport_transformer import (
     build_transport_covol,
@@ -28,15 +29,21 @@ def test_transport_covol_accepts_trip_catalog_field_names_and_balances_tank():
             {**base, "tipo_movimiento": "carga", "fecha_hora_salida": "2026-07-14T06:08:00"},
             {**base, "tipo_movimiento": "descarga", "fecha_hora_salida": "2026-07-14T09:08:00"},
         ],
-        settings={"RfcContribuyente": "OEMR710420AA1", "NumPermiso": "LP/20740/COM/2017"},
+        settings={"NumeroAutotanques": 1, "NumeroDuctosEntradaSalida": 1, "RfcContribuyente": "OEMR710420AA1", "NumPermiso": "LP/18755/TRA/2016", "ComposDePropanoEnGasLP": 60, "ComposDeButanoEnGasLP": 40},
         anio=2026,
         mes=7,
         inventario_inicial_litros=0,
     )
 
     monthly = report["Producto"][0]["ReporteDeVolumenMensual"]
-    assert report["Producto"][0]["ClaveProducto"] == "PR14"
+    assert report["Producto"][0]["ClaveProducto"] == "PR12"
     assert report["Producto"][0]["MarcaComercial"] == "GAS LICUADO DE PETROLEO"
+    assert report["Producto"][0]["ComposDePropanoEnGasLP"] == 60
+    assert report["Producto"][0]["ComposDeButanoEnGasLP"] == 40
+    xml = transport_covol_to_xml(report)
+    assert "<Covol:GasLP>" in xml
+    assert "<Covol:ComposDePropanoEnGasLP>60.0</Covol:ComposDePropanoEnGasLP>" in xml
+    assert "<Covol:ComposDeButanoEnGasLP>40.0</Covol:ComposDeButanoEnGasLP>" in xml
     assert monthly["Recepciones"]["SumaVolumenRecepcionMes"]["ValorNumerico"] == 36072.8
     assert monthly["Entregas"]["SumaVolumenEntregadoMes"]["ValorNumerico"] == 36072.8
     assert monthly["ControlDeExistencias"]["VolumenExistenciasMes"] == 0
@@ -45,7 +52,7 @@ def test_transport_covol_accepts_trip_catalog_field_names_and_balances_tank():
 
 
 def test_transport_covol_maps_cfdi_bienes_transp_to_covol_product_key():
-    assert transport_covol_product_key("15111510", "Gas LP") == "PR14"
+    assert transport_covol_product_key("15111510", "Gas LP") == "PR12"
     assert transport_covol_product_key("15101514", "MAGNA") == "PR07"
     assert transport_covol_product_key("15101515", "PREMIUM") == "PR07"
     assert transport_covol_product_key("15101505", "DIESEL") == "PR03"
@@ -70,7 +77,7 @@ def test_transport_covol_does_not_emit_empty_products_from_display_labels():
             {**base, "tipo_movimiento": "carga", "fecha_hora_salida": "2026-07-14T06:08:00"},
             {**base, "tipo_movimiento": "descarga", "fecha_hora_salida": "2026-07-14T09:08:00"},
         ],
-        settings={
+        settings={"NumeroAutotanques": 1, "NumeroDuctosEntradaSalida": 1, 
             "RfcContribuyente": "OEMR710420AA1",
             "NumPermiso": "PL/10422/TRA/OM/2015",
             "ProductosAutorizados": ["MAGNA", "PREMIUM", "DIÉSEL"],
@@ -105,7 +112,7 @@ def test_transport_covol_separates_magna_premium_and_diesel_for_sat_catalog():
         })
     report, _ = build_transport_covol(
         viajes=viajes,
-        settings={"RfcContribuyente": "OEMR710420AA1", "NumPermiso": "PL/10422/TRA/OM/2015"},
+        settings={"NumeroAutotanques": 1, "NumeroDuctosEntradaSalida": 1, "RfcContribuyente": "OEMR710420AA1", "NumPermiso": "PL/10422/TRA/OM/2015"},
         anio=2026,
         mes=7,
     )
@@ -135,7 +142,7 @@ def test_transport_covol_separates_magna_premium_and_diesel_for_sat_catalog():
 def test_petroliferos_permit_overrides_stale_per51_profile_default():
     report, _ = build_transport_covol(
         viajes=[],
-        settings={
+        settings={"NumeroAutotanques": 1, "NumeroDuctosEntradaSalida": 1, 
             "RfcContribuyente": "OEMR710420AA1",
             "NumPermiso": "PL/10422/TRA/OM/2015",
             "ModalidadPermiso": "PER51",
@@ -154,7 +161,7 @@ def test_petroliferos_permit_overrides_stale_per51_profile_default():
 def test_transport_covol_uses_own_program_provider_by_default():
     report, _ = build_transport_covol(
         viajes=[],
-        settings={
+        settings={"NumeroAutotanques": 1, "NumeroDuctosEntradaSalida": 1, 
             "RfcContribuyente": "OEMR710420FCA",
             "NumPermiso": "PL/10422/TRA/OM/2015",
         },
@@ -176,7 +183,7 @@ def test_permit_products_match_equivalent_sat_codes_and_descriptions():
 def test_transport_zip_contains_one_xml_with_same_base_name(tmp_path):
     report, meta = build_transport_covol(
         viajes=[],
-        settings={"RfcContribuyente": "OEMR710420AA1", "NumPermiso": "LP/20740/COM/2017"},
+        settings={"NumeroAutotanques": 1, "NumeroDuctosEntradaSalida": 1, "RfcContribuyente": "OEMR710420AA1", "NumPermiso": "LP/20740/COM/2017"},
         anio=2026,
         mes=7,
     )
@@ -185,3 +192,21 @@ def test_transport_zip_contains_one_xml_with_same_base_name(tmp_path):
         names = archive.namelist()
     assert files["zip_name"].endswith("_XML.zip")
     assert names == [files["zip_name"].removesuffix(".zip") + ".xml"]
+
+
+def test_lpg_legacy_key_and_pure_propane_are_distinct():
+    assert transport_covol_product_key("PR12", "Gas LP") == "PR12"
+    assert transport_covol_product_key("PR14", "Gas licuado de petróleo") == "PR12"
+    assert transport_covol_product_key("PR14", "Propano") == "PR14"
+    assert not transport_products_match_permit("PR14", [], ["Gas LP"], "Gas LP")
+
+
+@pytest.mark.parametrize("propane,butane", [(None, None), (60, 39), (0, 100), (60.001, 39.999)])
+def test_lpg_report_requires_real_valid_composition(propane, butane):
+    with pytest.raises(ValueError, match="dictamen"):
+        build_transport_covol(
+            viajes=[{"tipo_movimiento": "carga", "productos": [{"clave_producto": "15111510", "cantidad_litros": 100}]}],
+            settings={"NumPermiso": "LP/18755/TRA/2016", "NumeroAutotanques": 1, "NumeroDuctosEntradaSalida": 1,
+                      "ComposDePropanoEnGasLP": propane, "ComposDeButanoEnGasLP": butane},
+            anio=2026, mes=11,
+        )

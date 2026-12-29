@@ -42,8 +42,8 @@ RFC_PROVEEDOR_DEFAULT = "XAX010101000"
 
 _PRODUCTO_FAMILY_BY_CLAVE = {
     "PR12": "gas_lp",
-    "PR14": "gas_lp",
     "15111510": "gas_lp",
+    "15111501": "petroliferos",
     "PR03": "petroliferos",
     "PR05": "petroliferos",
     "PR06": "petroliferos",
@@ -135,7 +135,7 @@ def transport_covol_permit_identity(permit_number: str) -> tuple[str, str, str]:
     raise ValueError(f"El permiso {permit_number} no tiene una modalidad SAT de transporte configurada.")
 
 _CFDI_TO_COVOL_PRODUCT = {
-    "15111510": "PR14",
+    "15111510": "PR12",
     "15111501": "PR14",
     "15101505": "PR03",
     "15101507": "PR03",
@@ -210,6 +210,10 @@ def transport_product_family(value: Any) -> str:
 def transport_covol_product_key(value: Any, description: Any = "") -> str:
     norm = _normalize_product_text(value)
     desc = _normalize_product_text(description)
+    # PR12 is Gas LP; PR14 is pure propane. Repair legacy PR14 only for an
+    # explicitly identified LPG mixture, never for an unspecified propane record.
+    if norm in {"PR12", "15111510"} or any(term in desc for term in ("GASLP", "GASLICUADODEPETROLEO")) or any(term in norm for term in ("GASLP", "GASLICUADODEPETROLEO")):
+        return "PR12"
     if norm.startswith("PR") and norm[2:].isdigit():
         # Normaliza claves del catálogo interno anterior al catálogo COVOL
         # vigente confirmado por un acuse SAT y un XML previamente aceptado.
@@ -217,13 +221,9 @@ def transport_covol_product_key(value: Any, description: Any = "") -> str:
             return "PR07"
         if norm == "PR05":
             return "PR03"
-        if norm == "PR12" and ("GASLP" in desc or "GASLICUADODEPETROLEO" in desc):
-            return "PR14"
         return norm
     if norm in _CFDI_TO_COVOL_PRODUCT:
         return _CFDI_TO_COVOL_PRODUCT[norm]
-    if "GASLP" in desc or "GASLICUADODEPETROLEO" in desc:
-        return "PR14"
     if "PREMIUM" in desc:
         return "PR07"
     if "MAGNA" in desc or "REGULAR" in desc or "GASOLINA" in desc:
@@ -243,7 +243,7 @@ def transport_covol_subproduct_key(clave_producto: Any, clave_subproducto: Any =
     current = str(clave_subproducto or "").strip().upper()
     clave = str(clave_producto or "").strip().upper()
     desc = _normalize_product_text(description)
-    if clave == "PR14":
+    if clave in {"PR12", "PR14"}:
         return ""
     if clave == "PR07":
         if "PREMIUM" in desc or current in {"SP2", "SP17"}:
@@ -287,6 +287,23 @@ def transport_products_match_permit(product_value: Any, permit_products: list[An
     if target_family and permit_family == target_family and not allowed_products:
         return True
     return False
+
+
+def _gas_lp_composition(settings: dict) -> tuple[float, float]:
+    """Read the normalized percentages from the applicable product dictamen."""
+    from decimal import Decimal, InvalidOperation
+    try:
+        propano = Decimal(str(settings.get("ComposDePropanoEnGasLP")))
+        butano = Decimal(str(settings.get("ComposDeButanoEnGasLP")))
+        if not propano.is_finite() or not butano.is_finite():
+            raise ValueError
+        if not all(Decimal("0.01") <= value <= Decimal("99.99") and value == value.quantize(Decimal("0.01")) for value in (propano, butano)):
+            raise ValueError
+        if propano + butano != Decimal("100"):
+            raise ValueError
+    except (InvalidOperation, ValueError, TypeError):
+        raise ValueError("Gas LP PR12: registra porcentajes de propano y butano del dictamen correspondiente, entre 0.01 y 99.99, con máximo dos decimales y suma de 100%.") from None
+    return float(propano), float(butano)
 
 
 def empty_transport_product_node(clave_producto: str, clave_subproducto: str = "") -> dict:
@@ -429,6 +446,8 @@ def build_transport_covol(
         for prod in productos_viaje:
             descripcion = prod.get("descripcion") or prod.get("producto") or ""
             clave_pr = transport_covol_product_key(prod.get("clave_producto") or prod.get("clave_sat") or "", descripcion)
+            if expected_modality in {"PER48", "PER51"} and clave_pr == "PR14":
+                raise ValueError("El permiso de Gas LP contiene un registro PR14 (propano). Confirma la descripción del producto original antes de generar el reporte.")
             clave_sp = transport_covol_subproduct_key(clave_pr, prod.get("clave_subproducto") or "", descripcion)
             vol      = float(prod.get("volumen_litros") or prod.get("cantidad_litros") or prod.get("cantidad") or 0)
             imp      = float(prod.get("importe") or prod.get("valor_mercancia") or 0)
@@ -619,8 +638,13 @@ def build_transport_covol(
         elif clave_pr == "PR03":
             prod_dict["Diesel"] = {"DieselConCombustibleNoFosil": "No"}
             prod_dict["MarcaComercial"] = "DIESEL"
-        elif clave_pr == "PR14":
+        elif clave_pr == "PR12":
+            propano, butano = _gas_lp_composition(settings)
+            prod_dict["ComposDePropanoEnGasLP"] = propano
+            prod_dict["ComposDeButanoEnGasLP"] = butano
             prod_dict["MarcaComercial"] = "GAS LICUADO DE PETROLEO"
+        elif clave_pr == "PR14":
+            prod_dict["MarcaComercial"] = "PROPANO"
 
         productos_sat.append(prod_dict)
 
@@ -795,6 +819,11 @@ def transport_covol_to_xml(sat_dict: dict) -> str:
             diesel_data = producto.get("Diesel") or {}
             diesel = add(prod_node, "Diesel")
             add(diesel, "DieselConCombustibleNoFosil", diesel_data.get("DieselConCombustibleNoFosil", "No"))
+        if producto.get("ClaveProducto") == "PR12":
+            propano, butano = _gas_lp_composition(producto)
+            gas_lp = add(prod_node, "GasLP")
+            add(gas_lp, "ComposDePropanoEnGasLP", propano)
+            add(gas_lp, "ComposDeButanoEnGasLP", butano)
         if producto.get("MarcaComercial"):
             add(prod_node, "MarcaComercial", producto.get("MarcaComercial"))
         reporte = producto.get("ReporteDeVolumenMensual") or {}
