@@ -412,8 +412,8 @@ class TimbradoViajeResponse(BaseModel):
 # 5. CONTROL VOLUMÉTRICO — Reporte mensual transporte
 # ══════════════════════════════════════════════════════════════════════════════
 
-class GenerarCovolRequest(BaseModel):
-    """Solicitud de generación del JSON covol mensual para transporte."""
+class GenerarCovolCatalogoRequest(BaseModel):
+    """Solicitud del reporte mensual basado en el catálogo de equipos."""
     perfil_id:          Optional[int] = None
     anio:               int
     mes:                int           # 1–12
@@ -422,8 +422,6 @@ class GenerarCovolRequest(BaseModel):
     num_permiso_cne:    str           # Permiso del operador
     clave_instalacion:  str   = ""
     descripcion_instalacion: str = ""
-    numero_autotanques: int = Field(gt=0, strict=True)
-    numero_ductos_entrada_salida: int = Field(ge=0, strict=True)
 
     @field_validator("mes")
     @classmethod
@@ -438,6 +436,12 @@ class GenerarCovolRequest(BaseModel):
         if not (2020 <= v <= 2030):
             raise ValueError(f"Año '{v}' fuera de rango.")
         return v
+
+
+class GenerarCovolRequest(GenerarCovolCatalogoRequest):
+    """Contrato de las rutas anteriores que reciben cantidades explícitas."""
+    numero_autotanques: int = Field(gt=0, strict=True)
+    numero_ductos_entrada_salida: int = Field(ge=0, strict=True)
 
 
 class CovolTransporteResponse(BaseModel):
