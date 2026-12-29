@@ -31,7 +31,7 @@ from pydantic import BaseModel
 
 from routes.auth import require_profile_access, verify_token
 from supabase_config import get_supabase_admin, get_supabase_for_user
-from models.transport_schemas import GenerarCovolRequest, ProductoTransporte, ViajeCreate
+from models.transport_schemas import GenerarCovolCatalogoRequest, ProductoTransporte, ViajeCreate
 from services.carta_porte_validation import validar_xml_carta_porte_transporte
 from services.carta_porte_pdf import extraer_info_pdf, generar_pdf_carta_porte_desde_xml, resumen_carta_porte_desde_xml
 from services.carta_porte_permisos import TIPOS_PERMISO_SAT
@@ -7290,6 +7290,39 @@ def _record_covol_download(sb: Any, report: dict[str, Any]) -> None:
         logger.exception("No se pudo registrar COVOL Transporte v2.")
 
 
+def _covol_equipment_from_catalog(sb: Any, uid: str, pid: int, permit: str) -> dict[str, Any]:
+    """Consult the current, profile-scoped equipment catalog on every download."""
+    def active_rows(table):
+        rows = []
+        last_id = 0
+        while True:
+            batch = (sb.table(table).select("*")
+                     .eq("user_id", uid).eq("perfil_id", pid).eq("activo", True)
+                     .gt("id", last_id).order("id").limit(500).execute().data or [])
+            if not batch:
+                break
+            rows.extend(batch)
+            last_id = batch[-1]["id"]
+        return rows
+    return transport_covol_equipment_summary(
+        active_rows(TBL_VEHICULOS), active_rows(TBL_REMOLQUES), permit)
+
+
+def _covol_required_equipment_counts(sb: Any, uid: str, pid: int, permit: str) -> dict[str, Any]:
+    equipment = _covol_equipment_from_catalog(sb, uid, pid, permit)
+    if not equipment["completo"]:
+        pending = equipment["pendientes"]
+        labels = "; ".join(
+            f"{item.get('unidad') or item.get('placas') or item.get('id')}: {item.get('motivo', 'datos pendientes')}"
+            for item in pending[:8]
+        )
+        if len(pending) > 8:
+            labels += f"; y {len(pending) - 8} más"
+        suffix = f" ({labels})" if labels else " (sin tanques activos asociados al permiso)"
+        raise HTTPException(409, "Completa Control Volumétrico en Catálogos → Vehículos / Remolques" + suffix + ".")
+    return equipment
+
+
 @router.get("/tr-v2/control-volumetrico/equipos")
 def transporte_v2_covol_equipos(
     num_permiso_cne: str = Query(...),
@@ -7305,25 +7338,12 @@ def transporte_v2_covol_equipos(
     permit = _normalize_permiso_value(num_permiso_cne)
     _covol_permit_identity(permit)
     sb = _sb(token)
-    def active_rows(table):
-        rows = []
-        last_id = 0
-        while True:
-            batch = (sb.table(table).select("*")
-                     .eq("user_id", uid).eq("perfil_id", pid).eq("activo", True)
-                     .gt("id", last_id).order("id").limit(500).execute().data or [])
-            if not batch:
-                break
-            rows.extend(batch)
-            last_id = batch[-1]["id"]
-        return rows
-    return {"ok": True, **transport_covol_equipment_summary(
-        active_rows(TBL_VEHICULOS), active_rows(TBL_REMOLQUES), permit)}
+    return {"ok": True, **_covol_equipment_from_catalog(sb, uid, pid, permit)}
 
 
 @router.post("/tr-v2/control-volumetrico/generar")
 def transporte_v2_generar_control_volumetrico(
-    payload: GenerarCovolRequest,
+    payload: GenerarCovolCatalogoRequest,
     background_tasks: BackgroundTasks,
     authorization: str = Header(default=""),
     x_perfil_id: str = Header(default=""),
@@ -7338,10 +7358,12 @@ def transporte_v2_generar_control_volumetrico(
     if not pid:
         raise HTTPException(400, "perfil_id requerido para Control Volumétrico Transporte.")
     periodo = f"{payload.anio:04d}-{payload.mes:02d}"
-    selected_permiso = _first_text(payload.num_permiso_cne)
+    selected_permiso = _normalize_permiso_value(payload.num_permiso_cne)
     if not selected_permiso:
         raise HTTPException(400, "Selecciona permiso CRE/CNE transportista.")
+    modalidad_permiso, clave_instalacion_default, descripcion_instalacion_default = _covol_permit_identity(selected_permiso)
     sb = _sb(token)
+    equipment = _covol_required_equipment_counts(sb, uid, pid, selected_permiso)
     # La descarga es una generación reproducible, no un bloqueo contable.
     # Conservamos metadatos de cierres históricos si existen, pero no son requisito.
     cierre = _covol_month_closed(sb, uid, pid, periodo, selected_permiso) or {}
@@ -7466,13 +7488,12 @@ def transporte_v2_generar_control_volumetrico(
         detalle = f" Permisos detectados: {', '.join(sorted(permisos_detectados))}." if permisos_detectados else ""
         raise HTTPException(404, f"No hay Cartas Ingreso timbradas para el permiso {selected_permiso} en {periodo}.{detalle}")
 
-    modalidad_permiso, clave_instalacion_default, descripcion_instalacion_default = _covol_permit_identity(selected_permiso)
     covol_settings = {
         "RfcContribuyente": rfc_contribuyente,
         "NombreContribuyente": _first_text(fiscal.get("nombre_fiscal")),
         "RfcProveedor": RFC_PROVEEDOR_DEFAULT,
-        "NumeroAutotanques": payload.numero_autotanques,
-        "NumeroDuctosEntradaSalida": payload.numero_ductos_entrada_salida,
+        "NumeroAutotanques": equipment["numero_autotanques"],
+        "NumeroDuctosEntradaSalida": equipment["numero_ductos_entrada_salida"],
         "NumPermiso": selected_permiso,
         "ClaveInstalacion": clave_instalacion_default,
         "DescripcionInstalacion": payload.descripcion_instalacion or (cierre.get("metadata") or {}).get("descripcion_instalacion") or fiscal.get("descripcion_instalacion") or descripcion_instalacion_default,
@@ -9368,24 +9389,37 @@ async def transporte_v2_listar_viajes(
     perfil_id: Optional[int] = Query(default=None),
     periodo: Optional[str] = Query(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
     x_perfil_id: str = Header(default=""),
+    completo: bool = False,
 ):
     uid, token = _auth(authorization)
     pid = _profile_id(perfil_id, x_perfil_id)
     _require_profile_if_present(uid, token, pid)
     try:
-        query = (
-            _sb(token)
-            .table(TBL_VIAJES)
-            .select("*")
-            .eq("user_id", uid)
-            .order("created_at", desc=True)
-            .limit(100)
-        )
-        if pid:
-            query = query.eq("perfil_id", pid)
-        if periodo:
-            query = query.like("fecha_hora_salida", f"{periodo}%")
-        rows = query.execute().data or []
+        sb = _sb(token)
+        def page_query():
+            query = sb.table(TBL_VIAJES).select("*").eq("user_id", uid).order("created_at", desc=True).order("id", desc=True)
+            if pid:
+                query = query.eq("perfil_id", pid)
+            if periodo:
+                year, month = map(int, periodo.split("-"))
+                local_tz = ZoneInfo("America/Mexico_City")
+                start = datetime(year, month, 1, tzinfo=local_tz)
+                end = datetime(year + (month == 12), 1 if month == 12 else month + 1, 1, tzinfo=local_tz)
+                query = query.gte("fecha_hora_salida", start.isoformat()).lt("fecha_hora_salida", end.isoformat())
+            return query
+
+        rows = []
+        if periodo or completo:
+            page_size = 500
+            while True:
+                page = page_query().range(len(rows), len(rows) + page_size - 1).execute().data or []
+                rows.extend(page)
+                if len(page) < page_size:
+                    break
+                if len(rows) >= 20_000:
+                    raise HTTPException(422, "Demasiados viajes para una sola consulta. Selecciona un mes.")
+        else:
+            rows = page_query().limit(100).execute().data or []
         items = [
             _normalize_viaje_row(row)
             for row in rows
@@ -9394,6 +9428,8 @@ async def transporte_v2_listar_viajes(
         ]
         items = _apply_cfdi_cancelacion_to_viajes(token, uid, pid, items)
         return {"ok": True, "items": items, "needs_schema": False}
+    except HTTPException:
+        raise
     except Exception as exc:
         if _is_missing_table_error(exc):
             return _missing_schema_payload(TBL_VIAJES)
