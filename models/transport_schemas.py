@@ -10,7 +10,7 @@
 from __future__ import annotations
 from datetime import datetime
 from typing import Optional, Literal
-from pydantic import BaseModel, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 import re
 
 
@@ -422,6 +422,8 @@ class GenerarCovolRequest(BaseModel):
     num_permiso_cne:    str           # Permiso del operador
     clave_instalacion:  str   = ""
     descripcion_instalacion: str = ""
+    numero_autotanques: int = Field(gt=0, strict=True)
+    numero_ductos_entrada_salida: int = Field(ge=0, strict=True)
 
     @field_validator("mes")
     @classmethod
