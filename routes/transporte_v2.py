@@ -39,7 +39,7 @@ from services.cfdi_cancellation import cancel_cfdi_universal
 from services.fiscal_audit import version_xml
 from services.sw_sapien import emitir_timbrar_json, sw_runtime_config, timbrar_cfdi
 from services.transport_builder import build_cfdi_transporte, build_cfdi_transporte_xml
-from services.transport_transformer import RFC_PROVEEDOR_DEFAULT, build_transport_covol, save_transport_covol, transport_covol_permit_identity, transport_covol_product_key, transport_covol_subproduct_key, transport_product_family, transport_products_match_permit
+from services.transport_transformer import RFC_PROVEEDOR_DEFAULT, build_transport_covol, save_transport_covol, transport_covol_permit_identity, transport_covol_equipment_summary, transport_covol_product_key, transport_covol_subproduct_key, transport_product_family, transport_products_match_permit
 from services.observability import set_scope
 from services.security import client_ip, enforce_rate_limit
 
@@ -3247,6 +3247,52 @@ def _valid_cp(value: Any) -> bool:
     return bool(re.fullmatch(r"\d{5}", str(value or "").strip()))
 
 
+def _validate_covol_catalog_assignment(token: str, uid: str, pid: Optional[int],
+                                       catalogo: str, row: dict[str, Any],
+                                       item_id: Optional[int] = None) -> None:
+    if catalogo not in {"vehiculos", "remolques"}:
+        return
+    meta = row.get("metadata")
+    if not isinstance(meta, dict) or not any(key.startswith("covol_") for key in meta):
+        return
+    if not pid:
+        raise HTTPException(400, "Selecciona la empresa antes de guardar equipos volumétricos.")
+    kind = str(meta.get("covol_tipo") or "").strip().upper()
+    if kind in {"", "NO_APLICA"}:
+        for field in ("covol_clave", "covol_permiso", "covol_ductos"):
+            meta[field] = ""
+        meta["covol_tipo"] = kind
+        return
+    expected = "ATQ" if catalogo == "vehiculos" else "SMR"
+    code = str(meta.get("covol_clave") or "").strip().upper()
+    permit = _normalize_permiso_value(meta.get("covol_permiso"))
+    count = str(meta.get("covol_ductos") if meta.get("covol_ductos") is not None else "").strip()
+    if (kind != expected or not re.fullmatch(rf"{expected}-TRA-[0-9]{{4}}", code)
+            or (count and not re.fullmatch(r"[0-9]+", count))):
+        raise HTTPException(400, "Configura tipo, clave SAT individual y ductos físicos válidos.")
+    if catalogo == "vehiculos" and re.match(r"^T[0-9]", str(row.get("config_vehicular") or "").upper()):
+        raise HTTPException(400, "El tractocamión no es el tanque: asigna la clave al semirremolque.")
+    try:
+        transport_covol_permit_identity(permit)
+    except ValueError as exc:
+        raise HTTPException(400, "Selecciona un permiso de transporte válido.") from exc
+    sb = _sb(token)
+    matches = (sb.table(TBL_PROVEEDORES).select("*").eq("user_id", uid)
+               .eq("perfil_id", pid).eq("activo", True).eq("permiso_cre", permit)
+               .limit(20).execute().data or [])
+    allowed_types = {"TRANSPORTISTA", "CLIENTE", "PERMISIONARIO", "RAZONSOCIAL", "RAZON_SOCIAL"}
+    if not any(_normalize_producto_value(_normalize_permiso_row(p).get("tipo")) in allowed_types for p in matches):
+        raise HTTPException(400, "El permiso no está registrado como transportista de esta empresa.")
+    table = CATALOG_CONFIG[catalogo]["table"]
+    query = (sb.table(table).select("id").eq("user_id", uid).eq("perfil_id", pid)
+             .contains("metadata", {"covol_clave": code}))
+    if item_id is not None:
+        query = query.neq("id", item_id)
+    if query.limit(1).execute().data:
+        raise HTTPException(409, f"La clave {code} ya está asignada a otro equipo de la empresa.")
+    meta.update(covol_tipo=kind, covol_clave=code, covol_permiso=permit, covol_ductos=count)
+
+
 def _validate_catalog_payload(catalogo: str, row: dict[str, Any]) -> None:
     if catalogo == "clientes":
         if "rfc" in row and not _valid_rfc(str(row.get("rfc") or "")):
@@ -3318,6 +3364,10 @@ def _insert_catalog_row(token: str, table: str, row: dict[str, Any]) -> list[dic
             column = _missing_column_from_error(exc)
             if not column or column in {"user_id", "perfil_id"} or column in removed or column not in pending:
                 raise
+            if column == "metadata" and isinstance(pending.get("metadata"), dict) and any(
+                key.startswith("covol_") for key in pending["metadata"]
+            ):
+                raise
             removed.add(column)
             pending.pop(column, None)
 
@@ -3359,6 +3409,10 @@ def _update_catalog_row(token: str, table: str, row: dict[str, Any], item_id: in
         except Exception as exc:
             column = _missing_column_from_error(exc)
             if not column or column in removed or column not in pending:
+                raise
+            if column == "metadata" and isinstance(pending.get("metadata"), dict) and any(
+                key.startswith("covol_") for key in pending["metadata"]
+            ):
                 raise
             removed.add(column)
             pending.pop(column, None)
@@ -3432,6 +3486,7 @@ def _normalize_catalog_row(catalogo: str, row: dict[str, Any]) -> dict[str, Any]
         item["permiso_sct"] = _first_text(item.get("permiso_sct"), vehicle_meta.get("permiso_sct"))
         item["num_permiso_sct"] = _first_text(item.get("num_permiso_sct"), vehicle_meta.get("num_permiso_sct"))
         item["id_cre"] = _first_text(item.get("id_cre"), vehicle_meta.get("id_cre"), vehicle_meta.get("id_cre_vehiculo"))
+        item["id_cne"] = item["id_cre"]
         item["aseguradora_rc"] = _first_text(item.get("aseguradora_rc"), item.get("aseguradora"), item.get("nombre_asegurador"), vehicle_meta.get("aseguradora_rc"))
         item["poliza_rc"] = _first_text(item.get("poliza_rc"), item.get("poliza_seguro"), vehicle_meta.get("poliza_rc"))
         item["peso_bruto_vehicular"] = _num(item.get("peso_bruto_vehicular") or vehicle_meta.get("peso_bruto_vehicular"))
@@ -3506,6 +3561,8 @@ def _normalize_catalog_row(catalogo: str, row: dict[str, Any]) -> dict[str, Any]
         item["operador_predeterminado_id"] = item.get("operador_predeterminado_id") or route_meta.get("operador_predeterminado_id") or route_meta.get("operador_id")
     elif catalogo == "remolques":
         trailer_meta = _meta(item)
+        item["id_cre"] = _first_text(item.get("id_cre"), trailer_meta.get("id_cne"), trailer_meta.get("id_cre"))
+        item["id_cne"] = item["id_cre"]
         item["alias"] = _first_text(item.get("alias"), item.get("numero_economico"), trailer_meta.get("alias"), trailer_meta.get("numero_economico"), item.get("placas"))
         item["numero_economico"] = _first_text(item.get("numero_economico"), trailer_meta.get("numero_economico"), item["alias"])
         item["placas"] = _first_text(item.get("placas"), item.get("placa"), trailer_meta.get("placas"))
@@ -3525,6 +3582,10 @@ def _normalize_catalog_row(catalogo: str, row: dict[str, Any]) -> dict[str, Any]
         item["modelo"] = _first_text(item.get("modelo"), trailer_meta.get("modelo"))
         item["anio"] = item.get("anio") or trailer_meta.get("anio")
         item["numero_serie"] = _first_text(item.get("numero_serie"), trailer_meta.get("numero_serie"), trailer_meta.get("serie"))
+    if catalogo in {"vehiculos", "remolques"}:
+        covol_meta = _meta(item)
+        for key in ("covol_tipo", "covol_permiso", "covol_clave", "covol_ductos"):
+            item[key] = covol_meta.get(key, "")
     item["source_table"] = CATALOG_CONFIG.get(catalogo, {}).get("table")
     return item
 
@@ -3611,6 +3672,7 @@ def _create_catalog_item(
         row = _expand_route_from_installations(token, uid, perfil_id, row)
     _ensure_required(row, config["required"], catalogo)
     _validate_catalog_payload(catalogo, row)
+    _validate_covol_catalog_assignment(token, uid, perfil_id, catalogo, row)
     if catalogo in {"clientes", "operadores", "origenes", "destinos"}:
         rfc_value = _first_text(row.get("rfc"), row.get("rfc_figura"))
         if rfc_value and not _valid_rfc(rfc_value):
@@ -3681,6 +3743,7 @@ def _update_catalog_item(
     if not row:
         raise HTTPException(400, "No hay campos para actualizar.")
     _validate_catalog_payload(catalogo, row)
+    _validate_covol_catalog_assignment(token, uid, perfil_id, catalogo, row, item_id)
     if catalogo in {"clientes", "operadores", "origenes", "destinos"}:
         rfc_value = _first_text(row.get("rfc"), row.get("rfc_figura"))
         if rfc_value and not _valid_rfc(rfc_value):
@@ -4163,18 +4226,16 @@ def _operator_payment_preview(
     liquidated_ids: set[int] = set()
     liquidation_by_trip: dict[int, dict[str, Any]] = {}
     if trip_ids:
-        existing = []
-        for offset in range(0, len(trip_ids), 200):
-            existing.extend(
-                sb.table("tr_liquidacion_items")
-                .select("liquidacion_id,viaje_id,subtotal,gastos,metadata")
-                .eq("user_id", uid)
-                .eq("perfil_id", pid)
-                .in_("viaje_id", trip_ids[offset:offset + 200])
-                .execute()
-                .data
-                or []
-            )
+        existing = (
+            sb.table("tr_liquidacion_items")
+            .select("viaje_id,subtotal,gastos,metadata")
+            .eq("user_id", uid)
+            .eq("perfil_id", pid)
+            .in_("viaje_id", trip_ids)
+            .execute()
+            .data
+            or []
+        )
         liquidated_ids = {int(item["viaje_id"]) for item in existing if item.get("viaje_id")}
         liquidation_by_trip = {int(item["viaje_id"]): item for item in existing if item.get("viaje_id")}
 
@@ -4238,7 +4299,6 @@ def _operator_payment_preview(
             "total": amount,
             "sin_tarifa": tariff is None or quantity <= 0,
             "ya_liquidado": trip_id in liquidated_ids,
-            "liquidacion_id": liquidation_item.get("liquidacion_id"),
             "litros": _num(quantity_summary.get("litros")),
             "kilos": _num(quantity_summary.get("kilos")),
             "kilometros": _num(row.get("distancia_km") or trip_meta.get("distancia_km") or route.get("distancia_km")),
@@ -5221,6 +5281,7 @@ def _carta_porte_pdf_operational_context(
     destination = catalog(TBL_DESTINOS, "destinos", destination_id)
 
     return {
+        "num_permiso_cne": _first_text(viaje.get("num_permiso_cne"), trip_meta.get("num_permiso_cne"), trip_meta.get("permiso_transportista")),
         "vehicle": vehicle,
         "trailers": trailers,
         "locations": {
@@ -7229,6 +7290,37 @@ def _record_covol_download(sb: Any, report: dict[str, Any]) -> None:
         logger.exception("No se pudo registrar COVOL Transporte v2.")
 
 
+@router.get("/tr-v2/control-volumetrico/equipos")
+def transporte_v2_covol_equipos(
+    num_permiso_cne: str = Query(...),
+    perfil_id: Optional[int] = Query(default=None),
+    authorization: str = Header(default=""),
+    x_perfil_id: str = Header(default=""),
+):
+    uid, token = _auth(authorization)
+    pid = _profile_id(perfil_id, x_perfil_id)
+    _require_profile_if_present(uid, token, pid)
+    if not pid:
+        raise HTTPException(400, "Selecciona la empresa activa.")
+    permit = _normalize_permiso_value(num_permiso_cne)
+    _covol_permit_identity(permit)
+    sb = _sb(token)
+    def active_rows(table):
+        rows = []
+        last_id = 0
+        while True:
+            batch = (sb.table(table).select("*")
+                     .eq("user_id", uid).eq("perfil_id", pid).eq("activo", True)
+                     .gt("id", last_id).order("id").limit(500).execute().data or [])
+            if not batch:
+                break
+            rows.extend(batch)
+            last_id = batch[-1]["id"]
+        return rows
+    return {"ok": True, **transport_covol_equipment_summary(
+        active_rows(TBL_VEHICULOS), active_rows(TBL_REMOLQUES), permit)}
+
+
 @router.post("/tr-v2/control-volumetrico/generar")
 def transporte_v2_generar_control_volumetrico(
     payload: GenerarCovolRequest,
@@ -7379,6 +7471,8 @@ def transporte_v2_generar_control_volumetrico(
         "RfcContribuyente": rfc_contribuyente,
         "NombreContribuyente": _first_text(fiscal.get("nombre_fiscal")),
         "RfcProveedor": RFC_PROVEEDOR_DEFAULT,
+        "NumeroAutotanques": payload.numero_autotanques,
+        "NumeroDuctosEntradaSalida": payload.numero_ductos_entrada_salida,
         "NumPermiso": selected_permiso,
         "ClaveInstalacion": clave_instalacion_default,
         "DescripcionInstalacion": payload.descripcion_instalacion or (cierre.get("metadata") or {}).get("descripcion_instalacion") or fiscal.get("descripcion_instalacion") or descripcion_instalacion_default,
@@ -11425,81 +11519,6 @@ def transporte_v2_operator_payment_generate(
     return {"ok": True, "liquidacion_id": liquidation_id, "viajes": len(items), "total": liquidation["total"], "pago_efectivo": cash_payment}
 
 
-def _operator_payment_consolidated_items(
-    token: str, uid: str, pid: int, items: list[dict[str, Any]]
-) -> tuple[list[dict[str, Any]], dict[int, dict[str, Any]]]:
-    """Replace paid trips with complete frozen operator payments.
-
-    A payment can contain trips on either side of the selected date range.
-    Include the complete payment when at least one of its trips matches so the
-    frozen deductions and cash reconcile, rather than splitting the deductions.
-    """
-    payment_ids = sorted({
-        int(item["liquidacion_id"]) for item in items
-        if item.get("ya_liquidado") and item.get("liquidacion_id")
-    })
-    if not payment_ids:
-        return items, {}
-    sb = _sb(token)
-    payments: dict[int, dict[str, Any]] = {}
-    for offset in range(0, len(payment_ids), 200):
-        rows = (
-            sb.table("tr_liquidaciones").select("*")
-            .eq("user_id", uid).eq("perfil_id", pid)
-            .in_("id", payment_ids[offset:offset + 200]).execute().data or []
-        )
-        for row in rows:
-            meta = _parse_json_value(row.get("metadata"), {})
-            if _first_text(meta.get("tipo")).lower() == "pago_operador":
-                payments[int(row["id"])] = row
-
-    if not payments:
-        return items, {}
-    selected_items = {int(item["viaje_id"]): item for item in items}
-    names = {int(item["operador_id"]): item["operador"] for item in items}
-    result = [item for item in items if int(item.get("liquidacion_id") or 0) not in payments]
-    payment_keys = sorted(payments)
-    stored_items = []
-    for offset in range(0, len(payment_keys), 200):
-        batch = payment_keys[offset:offset + 200]
-        page_start = 0
-        while True:
-            page = (
-                sb.table("tr_liquidacion_items").select("*")
-                .eq("user_id", uid).eq("perfil_id", pid)
-                .in_("liquidacion_id", batch).order("id")
-                .range(page_start, page_start + 999).execute().data or []
-            )
-            stored_items.extend(page)
-            if len(page) < 1000:
-                break
-            page_start += len(page)
-
-    for stored in stored_items:
-        payment_id = int(stored["liquidacion_id"])
-        payment = payments[payment_id]
-        operator_id = int(payment.get("chofer_id") or 0)
-        trip_id = int(stored.get("viaje_id") or 0)
-        meta = _parse_json_value(stored.get("metadata"), {})
-        result.append({
-            **selected_items.get(trip_id, {}),
-            **meta,
-            "viaje_id": trip_id,
-            "operador_id": operator_id,
-            "operador": names.get(operator_id, f"Operador #{operator_id}"),
-            "fecha": _first_text(meta.get("fecha"), selected_items.get(trip_id, {}).get("fecha"), payment.get("periodo_inicio"))[:10],
-            "liquidacion_id": payment_id,
-            "ya_liquidado": True,
-            "total": _num(stored.get("subtotal")),
-            "litros": _num(stored.get("litros")),
-            "kilos": _num(stored.get("kilos")),
-            "gasto": _num(stored.get("gastos")),
-            "gasto_descripcion": _first_text(meta.get("gasto_descripcion")),
-        })
-    result.sort(key=lambda item: (_first_text(item.get("fecha")), int(item.get("viaje_id") or 0)))
-    return result, payments
-
-
 @router.get("/tr-v2/operator-payments/export.xlsx")
 def transporte_v2_operator_payments_export(
     fecha_desde: str = Query(...),
@@ -11529,8 +11548,6 @@ def transporte_v2_operator_payments_export(
         if not liquidation_rows:
             raise HTTPException(404, "Pago de operador no encontrado.")
         historical_liquidation = liquidation_rows[0]
-        fecha_desde = _first_text(historical_liquidation.get("periodo_inicio"), fecha_desde)[:10]
-        fecha_hasta = _first_text(historical_liquidation.get("periodo_fin"), fecha_hasta)[:10]
         operator_id = int(historical_liquidation.get("chofer_id") or 0)
         stored_items = (
             sb.table("tr_liquidacion_items").select("*").eq("liquidacion_id", liquidacion_id)
@@ -11559,9 +11576,6 @@ def transporte_v2_operator_payments_export(
         descuento_infonavit = _num(liquidation_meta.get("descuento_infonavit") or historical_liquidation.get("descuentos"))
     else:
         preview = _operator_payment_preview(token, uid, pid, fecha_desde, fecha_hasta, operador_id)
-    consolidated_payments: dict[int, dict[str, Any]] = {}
-    if incluir_pagados and not liquidacion_id:
-        preview["items"], consolidated_payments = _operator_payment_consolidated_items(token, uid, pid, preview["items"])
     export_expenses: dict[int, dict[str, Any]] = {}
     export_bases: dict[int, dict[str, float]] = {}
     try:
@@ -11638,13 +11652,11 @@ def transporte_v2_operator_payments_export(
             first_trip_row = header_row + 1
             for trip_number, item in enumerate(items, start=1):
                 row_number = first_trip_row + trip_number - 1
-                frozen_expense = {"monto": item.get("gasto", 0), "descripcion": item.get("gasto_descripcion", "")}
-                expense = frozen_expense if liquidacion_id or item.get("ya_liquidado") else export_expenses.get(int(item.get("viaje_id") or 0), frozen_expense)
+                expense = export_expenses.get(int(item.get("viaje_id") or 0), {"monto": item.get("gasto", 0), "descripcion": item.get("gasto_descripcion", "")})
                 trip_expense = expense.get("monto") or None
                 values = [
                     item["fecha"], trip_number, item.get("folio"), item.get("origen"), item.get("destino"), item.get("producto"),
-                    item.get("litros"), item.get("kilos"), item.get("kilometros"),
-                    item.get("pagado_total", item.get("total")) if item.get("ya_liquidado") and int(item.get("liquidacion_id") or 0) not in consolidated_payments else item.get("total"),
+                    item.get("litros"), item.get("kilos"), item.get("kilometros"), item.get("total"),
                     expense.get("descripcion", "") if trip_expense or expense.get("descripcion") else "", trip_expense,
                 ]
                 for column, value in enumerate(values, start=1):
@@ -11660,28 +11672,8 @@ def transporte_v2_operator_payments_export(
             last_trip_row = first_trip_row + len(items) - 1
             summary_start = last_trip_row + 2
             configured_base = export_bases.get(int(items[0].get("operador_id") or 0), {}) if items else {}
-            # Historical exports are requested by liquidation ID, not operator ID.
-            # Use the frozen amounts loaded from the liquidation, never today's bases.
-            use_payment_amounts = bool(liquidacion_id or operador_id)
-            bank = round(pago_banco, 2) if use_payment_amounts else _num(configured_base.get("banco"))
-            discount = round(descuento_infonavit, 2) if use_payment_amounts else _num(configured_base.get("infonavit"))
-            if incluir_pagados and not liquidacion_id:
-                group_payment_ids = {
-                    int(item.get("liquidacion_id") or 0) for item in items if item.get("ya_liquidado")
-                }
-                registered_bank = registered_discount = 0.0
-                for payment_id in group_payment_ids:
-                    payment = consolidated_payments.get(payment_id)
-                    if payment is None:
-                        continue
-                    meta = _parse_json_value(payment.get("metadata"), {})
-                    registered_bank += _num(meta.get("pago_banco"))
-                    registered_discount += _num(meta.get("descuento_infonavit", payment.get("descuentos")))
-                has_pending = any(not item.get("ya_liquidado") for item in items)
-                estimated_bank = bank if has_pending else 0
-                estimated_discount = discount if has_pending else 0
-                bank = round(registered_bank + estimated_bank, 2)
-                discount = round(registered_discount + estimated_discount, 2)
+            bank = round(pago_banco, 2) if operador_id else _num(configured_base.get("banco"))
+            discount = round(descuento_infonavit, 2) if operador_id else _num(configured_base.get("infonavit"))
             summary_rows = [
                 ("TOTAL COMISIONES", f"=SUM(J{first_trip_row}:J{last_trip_row})"),
                 ("PAGO POR BANCO", bank),
@@ -11703,28 +11695,6 @@ def transporte_v2_operator_payments_export(
                 if label == "PAGO EN EFECTIVO":
                     label_cell.fill = value_cell.fill = PatternFill("solid", fgColor=gold)
             row_cursor = summary_start + len(summary_rows) + 3
-            if incluir_pagados and not liquidacion_id:
-                # Keep the operator summary intact and distinguish actual from estimated amounts.
-                detail_rows = [
-                    ("BANCO REGISTRADO", round(registered_bank, 2)),
-                    ("INFONAVIT REGISTRADO", round(registered_discount, 2)),
-                    ("BANCO EST. PENDIENTE", round(estimated_bank, 2)),
-                    ("INFONAVIT EST. PENDIENTE", round(estimated_discount, 2)),
-                ]
-                for offset, (label, value) in enumerate(detail_rows):
-                    number = summary_start + len(summary_rows) + 1 + offset
-                    sheet.cell(number, 9, label).alignment = Alignment(horizontal="right")
-                    sheet.cell(number, 10, value).number_format = '$#,##0.00'
-                note_row = summary_start + len(summary_rows) + len(detail_rows) + 1
-                notes = ["Banco e INFONAVIT: registrados + estimados de viajes pendientes."]
-                if any(item.get("ya_liquidado") and not fecha_desde <= _first_text(item.get("fecha"))[:10] <= fecha_hasta for item in items):
-                    notes.append("Incluye pagos completos con viajes fuera del rango para conservar sus importes.")
-                if group_payment_ids - consolidated_payments.keys():
-                    notes.append("Hay liquidaciones sin datos de nómina registrados.")
-                sheet.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=12)
-                sheet.cell(note_row, 1, " ".join(notes)).alignment = Alignment(wrap_text=True, vertical="center")
-                sheet.row_dimensions[note_row].height = 32
-                row_cursor = note_row + 3
         widths = [13, 9, 21, 19, 22, 15, 14, 13, 24, 19, 42, 14]
         for index, width in enumerate(widths, start=1):
             sheet.column_dimensions[get_column_letter(index)].width = width
@@ -11738,13 +11708,6 @@ def transporte_v2_operator_payments_export(
     except Exception as exc:
         raise HTTPException(500, f"No se pudo generar el Excel de pago a operadores: {exc}") from exc
     filename = f"pago_operadores_{fecha_desde}_{fecha_hasta}.xlsx"
-    if liquidacion_id or operador_id:
-        export_name = operator_name if liquidacion_id else next(iter(groups.values()), {}).get("name")
-        export_name = export_name or f"Operador_{operador_id}"
-        normalized_name = unicodedata.normalize("NFKD", export_name).encode("ascii", "ignore").decode("ascii")
-        safe_name = re.sub(r"[^A-Za-z0-9]+", "_", normalized_name).strip("_")[:120] or "Operador"
-        filename = f"{safe_name}_{fecha_desde}_al_{fecha_hasta}.xlsx"
-    filename = re.sub(r"[^A-Za-z0-9._-]+", "_", filename)
     return Response(
         content=output.getvalue(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
