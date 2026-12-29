@@ -77,24 +77,30 @@ def review_transport_daily(
         places = tr._xml_all(root, "Ubicacion")
         products = tr._xml_all(root, "Mercancia")
         dates = [str(p.get("FechaHoraSalidaLlegada") or "") for p in places]
-        if not any(d.startswith(period + "-") for d in dates):
-            continue
+        # Keep complete historical pairs, including voyages spanning month boundaries.
+        documented_days = sorted(d[:10] for d in dates if len(d) >= 10)
+        relevant = (bool(documented_days) and documented_days[0][:7] <= period <= documented_days[-1][:7]
+                    or invoice.get("periodo_carta_ingreso") == period)
         origins = [p for p in places if p.get("TipoUbicacion") == "Origen"]
         destinations = [p for p in places if p.get("TipoUbicacion") == "Destino"]
         if len(origins) != 1 or len(destinations) != 1 or not products:
-            issues.append(f"Carta Ingreso {invoice['id']}: reparto de volumen por ubicaciones requiere conciliación.")
+            if relevant:
+                issues.append(f"Carta Ingreso {invoice['id']}: reparto de volumen por ubicaciones requiere conciliación.")
             continue
         if any(str(p.get("ClaveUnidad") or "").upper() != "LTR" for p in products):
-            issues.append(f"Carta Ingreso {invoice['id']}: unidad distinta de litros; revisar conversión documentada.")
+            if relevant:
+                issues.append(f"Carta Ingreso {invoice['id']}: unidad distinta de litros; revisar conversión documentada.")
             continue
         if len(products) != 1:
-            issues.append(f"Carta Ingreso {invoice['id']}: varias mercancías; revisar asignación individual.")
+            if relevant:
+                issues.append(f"Carta Ingreso {invoice['id']}: varias mercancías; revisar asignación individual.")
             continue
         product = products[0]
         for kind, place in (("carga", origins[0]), ("descarga", destinations[0])):
             timestamp = place.get("FechaHoraSalidaLlegada")
             if not timestamp:
-                issues.append(f"Carta Ingreso {invoice['id']}: fecha de {kind} ausente.")
+                if relevant:
+                    issues.append(f"Carta Ingreso {invoice['id']}: fecha de {kind} ausente.")
                 continue
             movements.append({"uuid": uuid, "tipo": kind, "fecha_hora": timestamp,
                               "producto": product.get("Descripcion") or product.get("BienesTransp"),
@@ -103,14 +109,14 @@ def review_transport_daily(
 
     def external_query():
         return (sb.table(tr.TBL_COVOL_EXTERNOS).select("id,uuid_cfdi,tipo_movimiento,fecha_hora,producto,clave_producto,volumen_litros")
-                .eq("user_id", uid).eq("perfil_id", pid).eq("num_permiso_cne", permit)
-                .eq("periodo", period))
+                .eq("user_id", uid).eq("perfil_id", pid).eq("num_permiso_cne", permit))
 
+    internal_index = {}
+    for movement in movements:
+        internal_index.setdefault((str(movement["uuid"]).upper(), movement["tipo"]), []).append(movement)
     for ext in _rows(external_query):
         # External XML may duplicate an internal invoice. Prefer the original XML.
-        matches = [m for m in movements
-                   if str(m["uuid"]).upper() == str(ext.get("uuid_cfdi")).upper()
-                   and m["tipo"] == ext.get("tipo_movimiento")]
+        matches = internal_index.get((str(ext.get("uuid_cfdi")).upper(), ext.get("tipo_movimiento")), [])
         if matches:
             if not any(str(m.get("fecha_hora"))[:10] == str(ext.get("fecha_hora"))[:10]
                        and str(m.get("litros")) == str(ext.get("volumen_litros"))

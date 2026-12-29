@@ -31,7 +31,7 @@ def sat_daily_zip_name(day, rfc_contribuyente, rfc_proveedor, clave_instalacion,
 
 
 def summarize_days(year, month, movements, issues=(), modalidad=""):
-    """Group by each documented load/unload date; never infer a reading or zero stock."""
+    """Group documented movements and calculate transit from paired trips, not measurements."""
     count = monthrange(year, month)[1]
     days = {
         date(year, month, n).isoformat(): {
@@ -47,13 +47,14 @@ def summarize_days(year, month, movements, issues=(), modalidad=""):
     }
     errors = list(issues)
     seen = {}
+    pairs = {}
+    conflicts = set()
     for movement in movements:
         day = day_key(movement.get("fecha_hora"))
         if not day:
             errors.append("Movimiento sin fecha válida.")
             continue
-        if day not in days:
-            continue
+        in_period = day in days
         kind = movement.get("tipo")
         try:
             if kind not in {"carga", "descarga"}:
@@ -63,11 +64,13 @@ def summarize_days(year, month, movements, issues=(), modalidad=""):
             if not volume.is_finite() or volume <= 0:
                 raise ValueError
         except (ValueError, TypeError, InvalidOperation):
-            errors.append(f"{day}: documento con identificador o volumen inválido.")
+            if in_period:
+                errors.append(f"{day}: documento con identificador o volumen inválido.")
             continue
         product = str(movement.get("producto") or "").strip()
         if not product:
-            errors.append(f"{day}: documento sin producto.")
+            if in_period:
+                errors.append(f"{day}: documento sin producto.")
             continue
         raw_key = str(movement.get("clave_producto") or product)
         # Explicit legacy LPG repair also works on branches before PR12 was fixed.
@@ -79,19 +82,27 @@ def summarize_days(year, month, movements, issues=(), modalidad=""):
         else:
             code = transport_covol_product_key(raw_key, product)
         if not re.fullmatch(r"PR[0-9]{2}", code):
-            errors.append(f"{day}: clave SAT pendiente de confirmar: {product}.")
+            if in_period:
+                errors.append(f"{day}: clave SAT pendiente de confirmar: {product}.")
             code = "PENDIENTE"
-        if modalidad == "PER48" and code != "PR12":
+        if in_period and modalidad == "PER48" and code != "PR12":
             errors.append(f"{day}: producto {code} en permiso Gas LP; verificar clasificación y documentos.")
-        if modalidad == "PER7" and code == "PR12":
+        if in_period and modalidad == "PER7" and code == "PR12":
             errors.append(f"{day}: Gas LP localizado en permiso de petrolíferos; verificar asignación.")
         key = (uuid, kind, code, product)
+        pair_key = (uuid, code, product)
+        timestamp = str(movement["fecha_hora"])
         old = seen.get(key)
         if old is not None:
-            if old != (day, volume):
-                errors.append(f"{day}: documento duplicado con datos distintos: {uuid}.")
+            if old != (timestamp, volume):
+                conflicts.add(pair_key)
+                if in_period:
+                    errors.append(f"{day}: documento duplicado con datos distintos: {uuid}.")
             continue
-        seen[key] = (day, volume)
+        seen[key] = (timestamp, volume)
+        pairs.setdefault(pair_key, {})[kind] = (day, timestamp, volume)
+        if not in_period:
+            continue
         current = days[day]
         current["estado"] = "pendiente_mediciones"
         suffix = "recepcion" if kind == "carga" else "entrega"
@@ -109,7 +120,43 @@ def summarize_days(year, month, movements, issues=(), modalidad=""):
             "litros": str(volume), "fecha_hora": str(movement["fecha_hora"]),
             "fuente": movement.get("fuente", ""),
         })
+    # A trip occupies the midnight boundary only between its documented load and unload.
+    # Never infer missing timestamps or report a calculated amount as a meter reading.
     for item in days.values():
+        day = item["fecha"]
+        opening, closing = [], []
+        uncertain = []
+        for (uuid, code, product), pair in pairs.items():
+            load, unload = pair.get("carga"), pair.get("descarga")
+            valid = (
+                load is not None and unload is not None
+                and (uuid, code, product) not in conflicts
+                and code != "PENDIENTE"
+                and load[2] == unload[2]
+                and datetime.fromisoformat(load[1].replace("Z", "+00:00")).replace(tzinfo=None)
+                <= datetime.fromisoformat(unload[1].replace("Z", "+00:00")).replace(tzinfo=None)
+            )
+            if not valid:
+                # Missing endpoints may affect a boundary until reconciliation.
+                if (not load or load[0] <= day) and (not unload or unload[0] >= day):
+                    uncertain.append(uuid)
+                elif load and unload and min(load[0], unload[0]) <= day <= max(load[0], unload[0]):
+                    uncertain.append(uuid)
+                continue
+            trip = {"uuid": uuid, "clave_producto": code, "producto": product,
+                    "litros": str(load[2]), "fecha_carga": load[1], "fecha_descarga": unload[1]}
+            if load[0] < day <= unload[0]:
+                opening.append(trip)
+            if load[0] <= day < unload[0]:
+                closing.append(trip)
+        item["transito_inicial_documentado"] = str(sum((Decimal(t["litros"]) for t in opening), Decimal(0)))
+        item["transito_final_documentado"] = str(sum((Decimal(t["litros"]) for t in closing), Decimal(0)))
+        item["viajes_transito_inicial"] = opening
+        item["viajes_transito_final"] = closing
+        item["viajes_pendientes_conciliacion"] = sorted(set(uncertain))
+        item["balance_documental_cuadra"] = (not uncertain and
+            Decimal(item["transito_inicial_documentado"]) + item["litros_recepcion_documental"]
+            - item["litros_entrega_documental"] == Decimal(item["transito_final_documentado"]))
         for key in ("litros_recepcion_documental", "litros_entrega_documental"):
             item[key] = str(item[key])
         item["productos"] = list(item["productos"].values())

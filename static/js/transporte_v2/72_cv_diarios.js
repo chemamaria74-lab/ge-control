@@ -102,8 +102,18 @@ async function trv2ReviewDaily() {
     set('trv2-daily-out-liters',fmt(day.litros_entrega_documental) + ' L');
     set('trv2-daily-in-count',day.recepciones_documentales + ' cargas documentadas');
     set('trv2-daily-out-count',day.entregas_documentales + ' entregas documentadas');
-    set('trv2-daily-opening',day.existencias_iniciales_medidas == null ? '—' : fmt(day.existencias_iniciales_medidas)+' L');
-    set('trv2-daily-closing',day.existencias_finales_medidas == null ? '—' : fmt(day.existencias_finales_medidas)+' L');
+    set('trv2-daily-opening',day.transito_inicial_documentado == null ? '—' : fmt(day.transito_inicial_documentado)+' L');
+    set('trv2-daily-closing',day.transito_final_documentado == null ? '—' : fmt(day.transito_final_documentado)+' L');
+    const pending = (day.viajes_pendientes_conciliacion || []).length;
+    const balanceLabel = day.balance_documental_cuadra ? 'Balance de los movimientos documentados cuadrado.' : 'Balance documental pendiente de conciliación.';
+    set('trv2-daily-balance',balanceLabel + (pending ? ' ' + pending + ' viajes sin conciliación completa; los saldos son parciales.' : '') + ' Los saldos teóricos solo incluyen viajes emparejados; no son mediciones.');
+    const transit = document.getElementById('trv2-daily-transit');
+    transit.replaceChildren();
+    transit.dataset.columns = '5';
+    for (const [label,trips] of [['Al inicio',day.viajes_transito_inicial],['Al cierre',day.viajes_transito_final]]) {
+      for (const t of trips || []) trv2DailyAddRow(transit,[label,fmt(t.litros),t.fecha_carga,t.fecha_descarga,t.uuid]);
+    }
+    if (!transit.children.length) trv2DailyAddRow(transit,['Sin viajes emparejados cruzando el corte diario'],true);
     set('trv2-daily-blocks',(data.bloqueos || []).join(' '));
     set('trv2-daily-name',data.patron_nombre_sat || '');
     const equipment = document.getElementById('trv2-daily-equipment-list');
@@ -135,7 +145,7 @@ async function trv2ReviewDaily() {
     download.disabled = false;
     download.onclick = () => { if (current()) trv2DailyDownloadDocumentary(data,day); };
     results.hidden = false;
-    status.textContent = 'Revisión documental · Los volúmenes no son lecturas de medidores.';
+    status.textContent = 'Revisión documental · Saldo teórico de los viajes en tránsito.';
   } catch (error) {
     if (current()) status.textContent = error.message;
   } finally {
