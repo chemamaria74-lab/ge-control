@@ -35,6 +35,8 @@ def review_transport_daily(
         raise HTTPException(400, "Selecciona la empresa activa.")
     permit = tr._normalize_permiso_value(num_permiso_cne)
     modality, installation, description = tr._covol_permit_identity(permit)
+    if modality not in {"PER7", "PER48"}:
+        raise HTTPException(400, "Esta revisión es exclusiva de permisos de transporte.")
     sb = tr._sb(token)
     permit_rows = (sb.table(tr.TBL_PROVEEDORES).select("id")
                    .eq("user_id", uid).eq("perfil_id", pid).eq("activo", True)
@@ -90,6 +92,7 @@ def review_transport_daily(
                 continue
             movements.append({"uuid": uuid, "tipo": kind, "fecha_hora": timestamp,
                               "producto": product.get("Descripcion") or product.get("BienesTransp"),
+                              "clave_producto": product.get("BienesTransp"),
                               "litros": product.get("Cantidad"), "fuente": "Carta Ingreso"})
 
     def external_query():
@@ -99,19 +102,28 @@ def review_transport_daily(
 
     for ext in _rows(external_query):
         # External XML may duplicate an internal invoice. Prefer the original XML.
-        if any(str(m["uuid"]).upper() == str(ext.get("uuid_cfdi")).upper()
-               and m["tipo"] == ext.get("tipo_movimiento") for m in movements):
+        matches = [m for m in movements
+                   if str(m["uuid"]).upper() == str(ext.get("uuid_cfdi")).upper()
+                   and m["tipo"] == ext.get("tipo_movimiento")]
+        if matches:
+            if not any(str(m.get("fecha_hora"))[:10] == str(ext.get("fecha_hora"))[:10]
+                       and str(m.get("litros")) == str(ext.get("volumen_litros"))
+                       for m in matches):
+                issues.append(f"XML externo {ext['id']}: coincide UUID/tipo con otro documento; verificar fecha y volumen.")
             continue
         movements.append({"uuid": ext.get("uuid_cfdi"), "tipo": ext.get("tipo_movimiento"),
                           "fecha_hora": ext.get("fecha_hora"),
                           "producto": ext.get("producto") or ext.get("clave_producto"),
+                          "clave_producto": ext.get("clave_producto"),
                           "litros": ext.get("volumen_litros"), "fuente": "XML externo"})
 
     equipment = tr._covol_equipment_from_catalog(sb, uid, pid, permit)
     return {"ok": True, "periodo": period, "permiso": permit,
             "modalidad": modality, "clave_instalacion": installation,
             "descripcion_instalacion": description,
-            "equipo": equipment, **summarize_days(anio, mes, movements, issues),
+            "equipo": equipment, **summarize_days(anio, mes, movements, issues, modalidad=modality),
+            "patron_nombre_sat": f"D_{{GUID}}_{{RFC_CONTRIBUYENTE}}_{{RFC_PROVEEDOR}}_AAAA-MM-DD_{installation}_TRA_JSON.zip",
+            "tipo_revision": "documental_no_fiscal",
             "descarga_sat_disponible": False,
             "bloqueos": [
                 "Falta integrar lecturas reales de existencias por tanque y producto.",
