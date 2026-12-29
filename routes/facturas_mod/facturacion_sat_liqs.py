@@ -1598,8 +1598,13 @@ async def crear_factura_servicio(payload: FacturaServicioCreate, authorization: 
                 )
                 logo_data_url = settings.get("PdfLogoDataUrl", "") or (settings.get("perfil_fiscal") or {}).get("logo_data_url", "")
                 pdf_theme = settings.get("perfil_fiscal") if isinstance(settings.get("perfil_fiscal"), dict) else {}
+                operational_context = None
+                if tipo_registro == "carta_ingreso":
+                    from routes.transporte_v2 import _carta_porte_pdf_operational_context
+                    operational_context = _carta_porte_pdf_operational_context(sb, uid, perfil_factura, viajes[0])
+                    operational_context["num_permiso_cne"] = carta_ingreso_permit
                 pdf_bytes = (
-                    generar_pdf_ingreso_carta_porte_desde_xml(xml_content, logo_data_url=logo_data_url, pdf_theme=pdf_theme)
+                    generar_pdf_ingreso_carta_porte_desde_xml(xml_content, logo_data_url=logo_data_url, pdf_theme=pdf_theme, operational_context=operational_context)
                     if tipo_registro == "carta_ingreso"
                     else generar_pdf_ingreso_desde_xml(xml_content, logo_data_url=logo_data_url)
                 )
@@ -2176,6 +2181,8 @@ async def generar_covol_transporte(
     modalidad_permiso, clave_instalacion_default, descripcion_instalacion_default = transport_covol_permit_identity(selected_permiso)
     covol_settings = {
         **settings,
+        "NumeroAutotanques": payload.numero_autotanques,
+        "NumeroDuctosEntradaSalida": payload.numero_ductos_entrada_salida,
         "NumPermiso":          selected_permiso,
         "ClaveInstalacion":    clave_instalacion_default,
         "DescripcionInstalacion": payload.descripcion_instalacion or settings.get("DescripcionInstalacion") or descripcion_instalacion_default,
