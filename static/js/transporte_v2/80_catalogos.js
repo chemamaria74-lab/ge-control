@@ -325,14 +325,14 @@ const TRV2_CATALOG_UI = {
     title: 'Vehículos',
     subtitle: 'Unidades, autotanques, permisos y seguros.',
     metrics: [['Registros', 'count'], ['Con placas', 'placas'], ['Con seguro RC', 'poliza_rc']],
-    fields: [['Placas', 'placas'], ['Modelo', 'modelo'], ['VIN / NIV', 'vin'], ['Motor', 'numero_motor'], ['Config.', 'config_vehicular'], ['Permiso', 'permiso_sct'], ['ID CRE', 'id_cre'], ['Tipo CV', 'covol_tipo'], ['Clave CV SAT', 'covol_clave'], ['Permiso CV', 'covol_permiso'], ['Seguro', 'poliza_rc']],
+    fields: [['Placas', 'placas'], ['Modelo', 'modelo'], ['VIN / NIV', 'vin'], ['Motor', 'numero_motor'], ['Config.', 'config_vehicular'], ['Permiso', 'permiso_sct'], ['ID CRE', 'id_cre'], ['Clave CV SAT', 'covol_clave'], ['Permiso CV', 'covol_permiso'], ['Seguro', 'poliza_rc']],
   },
   remolques: {
     icon: 'fa-trailer',
     title: 'Remolques',
     subtitle: 'Semirremolques y remolques para configuraciones T2S/T3S.',
     metrics: [['Registros', 'count'], ['Con placas', 'placas'], ['Con subtipo', 'subtipo_remolque']],
-    fields: [['Placas', 'placas'], ['Subtipo', 'subtipo_remolque'], ['Fabricante', 'fabricante'], ['Año', 'anio'], ['Serie', 'numero_serie'], ['ID CRE', 'id_cre'], ['Capacidad 90%', 'capacidad_litros'], ['Permiso', 'permiso'], ['Tipo CV', 'covol_tipo'], ['Clave CV SAT', 'covol_clave'], ['Permiso CV', 'covol_permiso'], ['Seguro', 'poliza']],
+    fields: [['Placas', 'placas'], ['Subtipo', 'subtipo_remolque'], ['Fabricante', 'fabricante'], ['Año', 'anio'], ['Serie', 'numero_serie'], ['ID CRE', 'id_cre'], ['Capacidad 90%', 'capacidad_litros'], ['Permiso', 'permiso'], ['Clave CV SAT', 'covol_clave'], ['Permiso CV', 'covol_permiso'], ['Seguro', 'poliza']],
   },
   productos: {
     icon: 'fa-gas-pump',
@@ -1000,6 +1000,9 @@ function trv2RenderCatalogTableRow(name, item, fields) {
       </td>
       ${fields.map(([, key]) => {
         const raw = item[key];
+        if (['vehiculos', 'remolques'].includes(name) && ['covol_clave', 'covol_permiso'].includes(key) && String(item.covol_tipo || item.metadata?.covol_tipo || '').toUpperCase() === 'NO_APLICA') {
+          return '<td>—</td>';
+        }
         if (name === 'operadores' && key === 'license_status') {
           const licenseStatus = trv2OperatorLicenseStatus(item);
           return `<td><span class="trv2-status ${trv2Esc(licenseStatus.className)}">${trv2Esc(licenseStatus.label)}</span></td>`;
