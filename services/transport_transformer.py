@@ -379,6 +379,7 @@ def build_transport_covol(
     anio:                    int,
     mes:                     int,
     inventario_inicial_litros: float = 0.0,
+    inventario_inicial_por_producto: dict | None = None,
 ) -> tuple[dict, dict]:
     """
     Construye el diccionario SAT de Controles Volumétricos para TRANSPORTE.
@@ -511,8 +512,11 @@ def build_transport_covol(
         n_rec     = len(cargas)
         n_ent     = len(descargas)
 
-        vol_existencias = round(inv_inicial_total + total_rec - total_ent, 2)
+        opening = float(inventario_inicial_por_producto.get((clave_pr, clave_sp), 0)) if inventario_inicial_por_producto is not None else inv_inicial_total
+        vol_existencias = round(opening + total_rec - total_ent, 2)
         if vol_existencias < 0:
+            if inventario_inicial_por_producto is not None:
+                raise ValueError(f"Saldo negativo de {clave_pr}/{clave_sp}; concilia los movimientos diarios.")
             logger.warning(
                 "Inventario negativo para %s: %.2f L → ajustado a 0", clave_pr, vol_existencias
             )

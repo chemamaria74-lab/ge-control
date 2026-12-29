@@ -1,10 +1,12 @@
 """Read-only daily review. SAT export remains blocked until measured records exist."""
 from datetime import date
+from decimal import Decimal, InvalidOperation
 from xml.etree import ElementTree as ET
 
 from fastapi import APIRouter, Header, HTTPException, Query
 from routes import transporte_v2 as tr
-from services.transport_daily_review import summarize_days
+from services.transport_daily_review import summarize_days, day_key
+from services.transport_operation_ledger import xml_operation, reconcile_operations
 from services.transport_lpg_composition import composition_for_month
 
 router = APIRouter()
@@ -19,6 +21,77 @@ def _rows(query_factory):
             break
         yield from batch
         last = batch[-1]["id"]
+
+
+def load_operation_ledger(sb, uid, pid, permit, period):
+    from services.transport_transformer import transport_covol_product_key, transport_covol_subproduct_key
+
+    trips, invoices, external, issues = [], [], [], []
+    def scoped(table, columns):
+        return (sb.table(table).select(columns).eq("user_id", uid).eq("perfil_id", pid)
+                .eq("num_permiso_cne", permit))
+
+    def cp_query():
+        return scoped(tr.TBL_CFDI, "id,viaje_id,status,uuid_sat,xml_content,fecha_timbrado").eq("tipo_cfdi", "T")
+
+    for row in _rows(cp_query):
+        if tr._status_cancelado(row.get("status")) or not row.get("uuid_sat"):
+            continue
+        try:
+            movements = xml_operation(row.get("xml_content"), row["uuid_sat"], "T")
+            trips.append({"id": row["viaje_id"], "movimientos": movements})
+        except (ET.ParseError, TypeError, ValueError, InvalidOperation) as exc:
+            if str(row.get("fecha_timbrado") or "")[:7] == period:
+                issues.append(f"Carta Porte {row['id']}: {exc}.")
+
+    def invoice_query():
+        return scoped(tr.TBL_FACT_SERV, "id,status,uuid_carta_ingreso,uuid_sat,xml_content,periodo_carta_ingreso,viaje_ids,cfdi_relacionados").eq("tipo", "carta_ingreso")
+    for row in _rows(invoice_query):
+        if tr._status_cancelado(row.get("status")):
+            continue
+        uuid = row.get("uuid_carta_ingreso") or row.get("uuid_sat")
+        if not uuid:
+            continue
+        try:
+            movements = xml_operation(row.get("xml_content"), uuid, "I")
+            related = row.get("cfdi_relacionados") or []
+            if not isinstance(related, list):
+                related = []
+            ids = row.get("viaje_ids") or []
+            if not isinstance(ids, list):
+                ids = [ids]
+            ids = ids + [r.get("viaje_id") for r in related if isinstance(r, dict)]
+            root = ET.fromstring(row["xml_content"])
+            uuids = [n.get("UUID") for n in root.iter() if n.tag.split("}")[-1] == "CfdiRelacionado"]
+            invoices.append({"movimientos": movements, "viaje_ids": ids, "uuids_relacionados": uuids})
+        except (ET.ParseError, TypeError, ValueError, InvalidOperation) as exc:
+            if row.get("periodo_carta_ingreso") == period:
+                issues.append(f"Carta Ingreso {row['id']}: {exc}.")
+
+    def external_query():
+        return scoped(tr.TBL_COVOL_EXTERNOS, "*")
+    from uuid import UUID
+    for row in _rows(external_query):
+        try:
+            uuid = str(UUID(str(row["uuid_cfdi"]))).upper()
+            desc = row.get("producto") or row.get("clave_producto")
+            code = transport_covol_product_key(row.get("clave_producto"), desc)
+            vol = Decimal(str(row.get("volumen_litros")))
+            if not vol.is_finite() or vol <= 0 or not code or not day_key(row.get("fecha_hora")) or row.get("tipo_movimiento") not in {"carga", "descarga"}:
+                raise ValueError("registro externo incompleto")
+            meta = row.get("metadata") or {}
+            external.append({"uuid": uuid, "uuid_fiscal": uuid, "tipo": row["tipo_movimiento"],
+                "fecha_hora": row["fecha_hora"], "producto": desc, "clave_producto": code,
+                "clave_subproducto": transport_covol_subproduct_key(code, row.get("clave_subproducto"), desc),
+                "litros": str(vol), "fuente": "XML externo", "tipo_cfdi": "Ingreso",
+                "fecha_transaccion": meta.get("carta_ingreso_fecha") or row["fecha_hora"],
+                "importe": row.get("importe") or 0, "id_ccp": row.get("id_ccp"),
+                "rfc_receptor": row.get("rfc_contraparte"), "nombre_receptor": row.get("nombre_contraparte")})
+        except (ValueError, TypeError, KeyError, InvalidOperation) as exc:
+            if row.get("periodo") == period:
+                issues.append(f"XML externo {row['id']}: {exc}.")
+    movements, reconciliation_issues = reconcile_operations(trips, invoices, external, period)
+    return movements, issues + reconciliation_issues
 
 
 @router.get("/tr-v2/control-volumetrico/diarios/revisar")
@@ -50,85 +123,7 @@ def review_transport_daily(
         selected_day = date(anio, mes, dia).isoformat() if dia is not None else None
     except ValueError as exc:
         raise HTTPException(422, "Fecha inválida para el periodo.") from exc
-    movements, issues = [], []
-
-    # Review historical CFDI because issuance period is not necessarily movement period.
-    # No estimated arrival, CFDI issue date or assumed zero volume is substituted.
-    def invoice_query():
-        return (sb.table(tr.TBL_FACT_SERV).select("id,status,uuid_carta_ingreso,uuid_sat,xml_content,periodo_carta_ingreso")
-                .eq("user_id", uid).eq("perfil_id", pid).eq("tipo", "carta_ingreso")
-                .eq("num_permiso_cne", permit))
-
-    for invoice in _rows(invoice_query):
-        if tr._status_cancelado(invoice.get("status")):
-            continue
-        uuid = str(invoice.get("uuid_carta_ingreso") or invoice.get("uuid_sat") or "").strip()
-        xml = invoice.get("xml_content")
-        if not xml or not uuid:
-            if invoice.get("periodo_carta_ingreso") == period:
-                issues.append(f"Carta Ingreso {invoice['id']}: XML o UUID ausente.")
-            continue
-        try:
-            root = ET.fromstring(xml)
-        except (ET.ParseError, ValueError, TypeError):
-            if invoice.get("periodo_carta_ingreso") == period:
-                issues.append(f"Carta Ingreso {invoice['id']}: XML inválido.")
-            continue
-        places = tr._xml_all(root, "Ubicacion")
-        products = tr._xml_all(root, "Mercancia")
-        dates = [str(p.get("FechaHoraSalidaLlegada") or "") for p in places]
-        # Keep complete historical pairs, including voyages spanning month boundaries.
-        documented_days = sorted(d[:10] for d in dates if len(d) >= 10)
-        relevant = (bool(documented_days) and documented_days[0][:7] <= period <= documented_days[-1][:7]
-                    or invoice.get("periodo_carta_ingreso") == period)
-        origins = [p for p in places if p.get("TipoUbicacion") == "Origen"]
-        destinations = [p for p in places if p.get("TipoUbicacion") == "Destino"]
-        if len(origins) != 1 or len(destinations) != 1 or not products:
-            if relevant:
-                issues.append(f"Carta Ingreso {invoice['id']}: reparto de volumen por ubicaciones requiere conciliación.")
-            continue
-        if any(str(p.get("ClaveUnidad") or "").upper() != "LTR" for p in products):
-            if relevant:
-                issues.append(f"Carta Ingreso {invoice['id']}: unidad distinta de litros; revisar conversión documentada.")
-            continue
-        if len(products) != 1:
-            if relevant:
-                issues.append(f"Carta Ingreso {invoice['id']}: varias mercancías; revisar asignación individual.")
-            continue
-        product = products[0]
-        for kind, place in (("carga", origins[0]), ("descarga", destinations[0])):
-            timestamp = place.get("FechaHoraSalidaLlegada")
-            if not timestamp:
-                if relevant:
-                    issues.append(f"Carta Ingreso {invoice['id']}: fecha de {kind} ausente.")
-                continue
-            movements.append({"uuid": uuid, "tipo": kind, "fecha_hora": timestamp,
-                              "producto": product.get("Descripcion") or product.get("BienesTransp"),
-                              "clave_producto": product.get("BienesTransp"),
-                              "litros": product.get("Cantidad"), "fuente": "Carta Ingreso"})
-
-    def external_query():
-        return (sb.table(tr.TBL_COVOL_EXTERNOS).select("id,uuid_cfdi,tipo_movimiento,fecha_hora,producto,clave_producto,volumen_litros")
-                .eq("user_id", uid).eq("perfil_id", pid).eq("num_permiso_cne", permit))
-
-    internal_index = {}
-    for movement in movements:
-        internal_index.setdefault((str(movement["uuid"]).upper(), movement["tipo"]), []).append(movement)
-    for ext in _rows(external_query):
-        # External XML may duplicate an internal invoice. Prefer the original XML.
-        matches = internal_index.get((str(ext.get("uuid_cfdi")).upper(), ext.get("tipo_movimiento")), [])
-        if matches:
-            if not any(str(m.get("fecha_hora"))[:10] == str(ext.get("fecha_hora"))[:10]
-                       and str(m.get("litros")) == str(ext.get("volumen_litros"))
-                       for m in matches):
-                issues.append(f"XML externo {ext['id']}: coincide UUID/tipo con otro documento; verificar fecha y volumen.")
-            continue
-        movements.append({"uuid": ext.get("uuid_cfdi"), "tipo": ext.get("tipo_movimiento"),
-                          "fecha_hora": ext.get("fecha_hora"),
-                          "producto": ext.get("producto") or ext.get("clave_producto"),
-                          "clave_producto": ext.get("clave_producto"),
-                          "litros": ext.get("volumen_litros"), "fuente": "XML externo"})
-
+    movements, issues = load_operation_ledger(sb, uid, pid, permit, period)
     composition = None
     if modality == 'PER48':
         try:
@@ -137,6 +132,16 @@ def review_transport_daily(
             issues.append(str(exc))
     equipment = tr._covol_equipment_from_catalog(sb, uid, pid, permit)
     summary = summarize_days(anio, mes, movements, issues, modalidad=modality)
+    all_days = summary["dias"]
+    pending = sorted({m["uuid"] for day in all_days for m in day["movimientos"] if m.get("facturacion_pendiente")})
+    summary["conciliacion_mes"] = {
+        "entradas": str(sum(Decimal(d["litros_recepcion_documental"]) for d in all_days)),
+        "salidas": str(sum(Decimal(d["litros_entrega_documental"]) for d in all_days)),
+        "transito_inicial": all_days[0]["transito_inicial_documentado"],
+        "transito_final": all_days[-1]["transito_final_documentado"],
+        "pendientes_facturacion": pending,
+        "cuadra": not summary["incidencias"] and all(d["balance_documental_cuadra"] for d in all_days),
+    }
     if selected_day:
         summary["dias"] = [item for item in summary["dias"] if item["fecha"] == selected_day]
     return {"ok": True, "periodo": period, "fecha": selected_day, "permiso": permit,

@@ -7405,92 +7405,34 @@ def transporte_v2_generar_control_volumetrico(
     except Exception:
         selected_permiso_row = {}
 
-    viajes_para_covol: list[dict[str, Any]] = []
-    seen_movements: set[tuple[str, str]] = set()
-    try:
-        invoice_rows = _covol_ingreso_invoices_for_permit(sb, uid, pid, selected_permiso, periodo)
-        if invoice_rows:
-            for invoice in invoice_rows:
-                xml_content = invoice.get("xml_content") or ""
-                if not xml_content or not _first_text(invoice.get("uuid_carta_ingreso"), invoice.get("uuid_sat")):
-                    continue
-                try:
-                    invoice_movements = _covol_movements_from_ingreso_xml(
-                        xml_content.encode("utf-8") if isinstance(xml_content, str) else xml_content,
-                        f"Carta Ingreso {invoice.get('id')}",
-                        periodo,
-                        selected_permiso,
-                        selected_permiso_row,
-                    )
-                except Exception as exc:
-                    logger.info("COVOL Transporte omitió Carta Ingreso %s inválida: %s", invoice.get("id"), exc)
-                    continue
-                for movement in invoice_movements:
-                    key = (_first_text(movement.get("uuid_cfdi")).upper(), _first_text(movement.get("tipo_movimiento")).lower())
-                    if key in seen_movements:
-                        continue
-                    seen_movements.add(key)
-                    viajes_para_covol.append(movement)
-    except Exception as exc:
-        raise HTTPException(500, f"No se pudieron consultar las Cartas Ingreso timbradas: {exc}") from exc
+    # Daily and monthly use the exact same documentary operation ledger.
+    from routes.transporte_v2_daily import load_operation_ledger
+    from services.transport_operation_ledger import monthly_movements
+    from services.transport_daily_review import summarize_days
+    from decimal import Decimal
 
-    permisos_detectados: set[str] = set()
-    for row in rows:
-        meta = _meta(row)
-        if _status_cancelado(row.get("status"), row.get("estatus"), row.get("carta_porte_status"), meta.get("carta_porte_status")) and _cancelacion_fiscal_confirmada(row, meta):
-            continue
-        permiso_viaje = _first_text(row.get("num_permiso_cne"), meta.get("num_permiso_cne"), meta.get("permiso_transportista"))
-        if permiso_viaje:
-            permisos_detectados.add(permiso_viaje)
-    try:
-        external_rows = (
-            sb.table(TBL_COVOL_EXTERNOS)
-            .select("*")
-            .eq("user_id", uid)
-            .eq("perfil_id", pid)
-            .eq("periodo", periodo)
-            .execute()
-            .data
-            or []
-        )
-        for external in external_rows:
-            external_permit = _first_text(external.get("num_permiso_cne"))
-            if external_permit != selected_permiso:
-                continue
-            external_product = _first_text(external.get("producto"), external.get("clave_producto"), external.get("clave_subproducto"))
-            if not selected_permiso_row or not _permiso_product_family_match(selected_permiso_row, external_product):
-                continue
-            external_movement = {
-                "uuid_cfdi": external.get("uuid_cfdi") or "",
-                "id_ccp": external.get("id_ccp") or "",
-                "num_permiso_cne": selected_permiso,
-                "tipo_movimiento": external.get("tipo_movimiento") or "descarga",
-                "tipo_cfdi": "Ingreso",
-                "fecha_hora_salida": external.get("fecha_hora") or "",
-                "fecha_transaccion": (
-                    (_parse_json_value(external.get("metadata"), {}) or {}).get("carta_ingreso_fecha")
-                    or external.get("fecha_hora")
-                    or ""
-                ),
-                "rfc_receptor": external.get("rfc_contraparte") or "",
-                "nombre_receptor": external.get("nombre_contraparte") or "",
-                "productos": [{
-                    "clave_producto": external.get("clave_producto") or "",
-                    "clave_subproducto": external.get("clave_subproducto") or "",
-                    "descripcion": external.get("producto") or "",
-                    "cantidad_litros": external.get("volumen_litros") or 0,
-                    "importe": external.get("importe") or 0,
-                }],
-            }
-            key = (_first_text(external_movement.get("uuid_cfdi")).upper(), _first_text(external_movement.get("tipo_movimiento")).lower())
-            if key not in seen_movements:
-                seen_movements.add(key)
-                viajes_para_covol.append(external_movement)
-    except Exception as exc:
-        logger.info("COVOL Transporte sin movimientos externos: %s", exc)
+    movements, issues = load_operation_ledger(sb, uid, pid, selected_permiso, periodo)
+    review = summarize_days(payload.anio, payload.mes, movements, issues, modalidad=modalidad_permiso)
+    days = review["dias"]
+    pending = sorted({m["uuid"] for day in days for m in day["movimientos"] if m.get("facturacion_pendiente")})
+    if pending or review["incidencias"] or not all(day["balance_documental_cuadra"] for day in days):
+        raise HTTPException(409, {"message": "No se puede generar el mensual: concilia primero los movimientos diarios y Cartas Ingreso.",
+                                  "errors": review["incidencias"], "pendientes_facturacion": pending})
+    viajes_para_covol = monthly_movements(movements, periodo)
     if not viajes_para_covol:
-        detalle = f" Permisos detectados: {', '.join(sorted(permisos_detectados))}." if permisos_detectados else ""
-        raise HTTPException(404, f"No hay Cartas Ingreso timbradas para el permiso {selected_permiso} en {periodo}.{detalle}")
+        raise HTTPException(404, "No hay movimientos documentados del permiso en este periodo.")
+    inventory_by_product = {}
+    for trip in days[0]["viajes_transito_inicial"]:
+        code = trip["clave_producto"]
+        sub = transport_covol_subproduct_key(code, "", trip["producto"])
+        key = (code, sub)
+        inventory_by_product[key] = inventory_by_product.get(key, Decimal(0)) + Decimal(trip["litros"])
+    # Existing report builder does not represent a product with transit throughout
+    # the month and no movements; do not silently drop it.
+    product_keys = {(p["clave_producto"], p["clave_subproducto"] or "") for v in viajes_para_covol for p in v["productos"]}
+    if not set(inventory_by_product).issubset(product_keys):
+        raise HTTPException(409, "Hay producto en tránsito durante todo el mes sin movimientos. Requiere conciliación.")
+    permisos_detectados = {selected_permiso}
 
     composition = {}
     if modalidad_permiso in {"PER48", "PER51"}:
@@ -7520,8 +7462,16 @@ def transporte_v2_generar_control_volumetrico(
             settings=covol_settings,
             anio=payload.anio,
             mes=payload.mes,
-            inventario_inicial_litros=payload.inventario_inicial_litros,
+            inventario_inicial_litros=float(sum(inventory_by_product.values(), Decimal(0))),
+            inventario_inicial_por_producto=inventory_by_product,
         )
+        rec = sum(Decimal(str(p["ReporteDeVolumenMensual"]["Recepciones"]["SumaVolumenRecepcionMes"]["ValorNumerico"])) for p in sat_dict["Producto"])
+        ent = sum(Decimal(str(p["ReporteDeVolumenMensual"]["Entregas"]["SumaVolumenEntregadoMes"]["ValorNumerico"])) for p in sat_dict["Producto"])
+        final = sum(Decimal(str(p["ReporteDeVolumenMensual"]["ControlDeExistencias"]["VolumenExistenciasMes"])) for p in sat_dict["Producto"])
+        if (rec != sum(Decimal(day["litros_recepcion_documental"]) for day in days)
+            or ent != sum(Decimal(day["litros_entrega_documental"]) for day in days)
+            or final != Decimal(days[-1]["transito_final_documentado"])):
+            raise ValueError("El mensual no coincide con el acumulado diario: revisa precisión y asignación de producto.")
         with TemporaryDirectory(prefix="transporte-covol-") as output_dir:
             archivos = save_transport_covol(sat_dict, meta, covol_settings, output_dir)
     except ValueError as exc:

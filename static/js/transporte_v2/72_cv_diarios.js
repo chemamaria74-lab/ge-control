@@ -114,6 +114,8 @@ async function trv2ReviewDaily() {
       for (const t of trips || []) trv2DailyAddRow(transit,[label,fmt(t.litros),t.fecha_carga,t.fecha_descarga,t.uuid]);
     }
     if (!transit.children.length) trv2DailyAddRow(transit,['Sin viajes emparejados cruzando el corte diario'],true);
+    const month = data.conciliacion_mes || {};
+    set('trv2-daily-month', 'Mes: ' + fmt(month.entradas) + ' L de entradas · ' + fmt(month.salidas) + ' L de salidas · ' + (month.pendientes_facturacion || []).length + ' viajes pendientes de Carta Ingreso · ' + (month.cuadra ? 'Balance documental cuadrado' : 'Requiere conciliación'));
     set('trv2-daily-blocks',(data.bloqueos || []).join(' '));
     set('trv2-daily-name',data.patron_nombre_sat || '');
     const equipment = document.getElementById('trv2-daily-equipment-list');
@@ -138,7 +140,7 @@ async function trv2ReviewDaily() {
     const movements = [...(day.movimientos || [])].sort((a,b)=>String(a.fecha_hora).localeCompare(String(b.fecha_hora)));
     for (const m of movements) {
       const time = String(m.fecha_hora || '').split('T')[1] || String(m.fecha_hora || '');
-      trv2DailyAddRow(tbody,[time,m.clave_producto+' · '+m.producto,m.tipo==='carga'?fmt(m.litros):'—',m.tipo==='descarga'?fmt(m.litros):'—',m.uuid,m.fuente]);
+      trv2DailyAddRow(tbody,[time,m.clave_producto+' · '+m.producto,m.tipo==='carga'?fmt(m.litros):'—',m.tipo==='descarga'?fmt(m.litros):'—',m.uuid_fiscal || m.uuid,m.fuente + (m.facturacion_pendiente ? ' · Pendiente Carta Ingreso' : '')]);
     }
     if (!movements.length) trv2DailyAddRow(tbody,['Sin movimientos documentados para esta fecha'],true);
     const download = document.getElementById('trv2-daily-download');

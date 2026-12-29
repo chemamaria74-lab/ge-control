@@ -119,6 +119,8 @@ def summarize_days(year, month, movements, issues=(), modalidad=""):
             "uuid": uuid, "tipo": kind, "producto": product, "clave_producto": code,
             "litros": str(volume), "fecha_hora": str(movement["fecha_hora"]),
             "fuente": movement.get("fuente", ""),
+            "uuid_fiscal": movement.get("uuid_fiscal", uuid),
+            "facturacion_pendiente": bool(movement.get("facturacion_pendiente", False)),
         })
     # A trip occupies the midnight boundary only between its documented load and unload.
     # Never infer missing timestamps or report a calculated amount as a meter reading.
