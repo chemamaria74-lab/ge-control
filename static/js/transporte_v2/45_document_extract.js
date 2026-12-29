@@ -321,6 +321,7 @@ function trv2RenderDocumentDetected(data, scope = TRV2_DOCUMENT_SCOPE || 'carga'
     </label>
     <label>Vehículo
       <select id="${scope === 'cp' ? 'trv2-cp-doc-vehiculo-id' : 'trv2-doc-vehiculo-id'}" required onchange="trv2UpdateDocumentPending('${trv2Esc(scope)}')">${trv2CatalogOptions('vehiculos', 'Selecciona vehículo')}</select>
+      <small class="trv2-route-hint" id="${scope === 'cp' ? 'trv2-cp-doc-cne-hint' : 'trv2-doc-cne-hint'}"></small>
     </label>
     <label>Producto
       <select id="${scope === 'cp' ? 'trv2-cp-doc-producto-id' : 'trv2-doc-producto-id'}" required onchange="trv2DocumentProductChanged('${trv2Esc(scope)}')">${trv2DocProductOptions(detected, 'Selecciona producto')}</select>
@@ -571,6 +572,18 @@ function trv2DocumentPendingFields(scope = TRV2_DOCUMENT_SCOPE || 'carga') {
 }
 
 function trv2UpdateDocumentPending(scope = TRV2_DOCUMENT_SCOPE || 'carga') {
+  const cneHint = document.getElementById(scope === 'cp' ? 'trv2-cp-doc-cne-hint' : 'trv2-doc-cne-hint');
+  const selectedVehicle = trv2FindCatalog('vehiculos', document.getElementById(trv2DocFieldId(scope, 'vehiculo-id'))?.value);
+  if (cneHint) {
+    const lines = selectedVehicle ? ['ID CRE unidad: ' + (selectedVehicle.id_cre || 'pendiente')] : [];
+    for (const id of [selectedVehicle?.remolque_id, selectedVehicle?.remolque2_id]) {
+      if (!id) continue;
+      const trailer = trv2FindCatalog('remolques', id);
+      if (trailer) lines.push('ID CRE ' + (trailer.alias || trailer.placas || 'remolque') + ': ' + (trailer.id_cre || 'pendiente'));
+    }
+    cneHint.textContent = lines.join(' · ');
+  }
+
   const box = document.getElementById(scope === 'cp' ? 'trv2-cp-doc-pending' : 'trv2-doc-pending');
   const missing = trv2DocumentPendingFields(scope);
   const summary = trv2DocUi(scope).summary;

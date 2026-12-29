@@ -47,12 +47,38 @@ const TRV2_CONFIG_VEHICULAR = [
   ['T3S2R4', 'Tractocamión 3 ejes + semirremolque 2 ejes + remolque 4 ejes'],
 ];
 const TRV2_SUBTIPOS_REMOLQUE = [
-  ['CTR001', 'Camión tanque / remolque tanque'],
-  ['CTR002', 'Caja seca'],
-  ['CTR003', 'Tolva'],
-  ['CTR004', 'Plataforma'],
-  ['CTR005', 'Jaula'],
+  ['CTR001', 'Caballete'],
+  ['CTR002', 'Caja'],
+  ['CTR003', 'Caja abierta'],
+  ['CTR004', 'Caja cerrada'],
+  ['CTR005', 'Caja de recolección con cargador frontal'],
   ['CTR006', 'Caja refrigerada'],
+  ['CTR007', 'Caja seca'],
+  ['CTR008', 'Caja transferencia'],
+  ['CTR009', 'Cama baja o cuello ganso'],
+  ['CTR010', 'Chasis portacontenedor'],
+  ['CTR011', 'Convencional de chasis'],
+  ['CTR012', 'Equipo especial'],
+  ['CTR013', 'Estacas'],
+  ['CTR014', 'Góndola madrina'],
+  ['CTR015', 'Grúa industrial'],
+  ['CTR016', 'Grúa'],
+  ['CTR017', 'Integral'],
+  ['CTR018', 'Jaula'],
+  ['CTR019', 'Media redila'],
+  ['CTR020', 'Pallet o celdillas'],
+  ['CTR021', 'Plataforma'],
+  ['CTR022', 'Plataforma con grúa'],
+  ['CTR023', 'Plataforma encortinada'],
+  ['CTR024', 'Redilas'],
+  ['CTR025', 'Refrigerador'],
+  ['CTR026', 'Revolvedora'],
+  ['CTR027', 'Semicaja'],
+  ['CTR028', 'Tanque'],
+  ['CTR029', 'Tolva'],
+  ['CTR030', 'Tractor'],
+  ['CTR031', 'Volteo'],
+  ['CTR032', 'Volteo desmontable'],
 ];
 const TRV2_REGIMENES_FISCALES = [
   ['601', 'General de Ley Personas Morales'],
@@ -186,6 +212,10 @@ const TRV2_CATALOG_FORMS = {
     ['peso_bruto_vehicular', 'Peso bruto vehicular', 'number'],
     ['remolque_id', 'Remolque habitual', 'remolque-select'],
     ['remolque2_id', 'Segundo remolque', 'remolque-select'],
+    ['covol_tipo', 'Tipo de equipo (controles volumétricos)', 'covol-equipment'],
+    ['covol_permiso', 'Permiso CNE de controles volumétricos', 'covol-permit'],
+    ['covol_clave', 'Clave individual SAT de controles volumétricos', 'covol-key'],
+    ['covol_ductos', 'Ductos físicos de carga/descarga', 'covol-ducts'],
     ['activo', 'Activo', 'checkbox'],
   ],
   remolques: [
@@ -195,12 +225,17 @@ const TRV2_CATALOG_FORMS = {
     ['fabricante', 'Fabricante del tanque'],
     ['modelo', 'Modelo del tanque'],
     ['anio', 'Año del tanque', 'number'],
+    ['id_cre', 'ID CRE del remolque'],
     ['numero_serie', 'Serie / número de fabricación'],
     ['permiso', 'Permiso'],
     ['aseguradora', 'Aseguradora'],
     ['poliza', 'Póliza'],
     ['capacidad_litros', 'Capacidad del tanque al 90% (litros)', 'number'],
     ['peso_bruto', 'Peso bruto en toneladas', 'number'],
+    ['covol_tipo', 'Tipo de equipo (controles volumétricos)', 'covol-equipment'],
+    ['covol_permiso', 'Permiso CNE de controles volumétricos', 'covol-permit'],
+    ['covol_clave', 'Clave individual SAT de controles volumétricos', 'covol-key'],
+    ['covol_ductos', 'Ductos físicos de carga/descarga', 'covol-ducts'],
     ['activo', 'Activo', 'checkbox'],
   ],
   productos: [
@@ -290,14 +325,14 @@ const TRV2_CATALOG_UI = {
     title: 'Vehículos',
     subtitle: 'Unidades, autotanques, permisos y seguros.',
     metrics: [['Registros', 'count'], ['Con placas', 'placas'], ['Con seguro RC', 'poliza_rc']],
-    fields: [['Placas', 'placas'], ['Modelo', 'modelo'], ['VIN / NIV', 'vin'], ['Motor', 'numero_motor'], ['Config.', 'config_vehicular'], ['Permiso', 'permiso_sct'], ['ID CRE', 'id_cre'], ['Seguro', 'poliza_rc']],
+    fields: [['Placas', 'placas'], ['Modelo', 'modelo'], ['VIN / NIV', 'vin'], ['Motor', 'numero_motor'], ['Config.', 'config_vehicular'], ['Permiso', 'permiso_sct'], ['ID CRE', 'id_cre'], ['Tipo CV', 'covol_tipo'], ['Clave CV SAT', 'covol_clave'], ['Permiso CV', 'covol_permiso'], ['Seguro', 'poliza_rc']],
   },
   remolques: {
     icon: 'fa-trailer',
     title: 'Remolques',
     subtitle: 'Semirremolques y remolques para configuraciones T2S/T3S.',
     metrics: [['Registros', 'count'], ['Con placas', 'placas'], ['Con subtipo', 'subtipo_remolque']],
-    fields: [['Placas', 'placas'], ['Subtipo', 'subtipo_remolque'], ['Fabricante', 'fabricante'], ['Año', 'anio'], ['Serie', 'numero_serie'], ['Capacidad 90%', 'capacidad_litros'], ['Permiso', 'permiso'], ['Seguro', 'poliza']],
+    fields: [['Placas', 'placas'], ['Subtipo', 'subtipo_remolque'], ['Fabricante', 'fabricante'], ['Año', 'anio'], ['Serie', 'numero_serie'], ['ID CRE', 'id_cre'], ['Capacidad 90%', 'capacidad_litros'], ['Permiso', 'permiso'], ['Tipo CV', 'covol_tipo'], ['Clave CV SAT', 'covol_clave'], ['Permiso CV', 'covol_permiso'], ['Seguro', 'poliza']],
   },
   productos: {
     icon: 'fa-gas-pump',
@@ -1128,6 +1163,21 @@ function trv2RenderCatalogFields(name) {
       const checked = ['activo', 'aplica_iva', 'aplica_retencion', 'tarifa_activo'].includes(field) ? 'checked' : '';
       return `<label class="trv2-check"><input data-field="${field}" type="checkbox" ${checked}> ${trv2Esc(labelText)}</label>`;
     }
+    if (type === 'covol-equipment') {
+      const tank = name === 'vehiculos' ? ['ATQ', 'Autotanque'] : ['SMR', 'Semirremolque tanque'];
+      return `<label>${trv2Esc(labelText)}<select data-field="${field}"><option value="">Sin clasificar</option><option value="${tank[0]}">${tank[1]}</option><option value="NO_APLICA">Sin tanque de producto (no cuenta)</option></select></label>`;
+    }
+    if (type === 'covol-permit') {
+      const permits = typeof trv2CvTransportPermits === 'function' ? trv2CvTransportPermits() : [];
+      return `<label>${trv2Esc(labelText)}<select data-field="${field}"><option value="">Seleccionar permiso</option>${permits.map(p => `<option value="${trv2Esc(trv2CvPermitNumber(p))}">${trv2Esc(trv2CvPermitNumber(p))}</option>`).join('')}</select></label>`;
+    }
+    if (type === 'covol-key') {
+      const prefix = name === 'vehiculos' ? 'ATQ' : 'SMR';
+      return `<label>${trv2Esc(labelText)}<input data-field="${field}" placeholder="${prefix}-TRA-0001"><small class="trv2-field-help">Consecutivo único asignado por el contribuyente; no es el ID CRE.</small></label>`;
+    }
+    if (type === 'covol-ducts') {
+      return `<label>${trv2Esc(labelText)}<input data-field="${field}" inputmode="numeric" placeholder="Cantidad confirmada"></label>`;
+    }
     if (type === 'origen-select' || type === 'destino-select') {
       const catalog = type === 'origen-select' ? 'origenes' : 'destinos';
       return `<label>${trv2Esc(labelText)}<select data-field="${field}" ${required ? 'required' : ''}>${trv2CatalogOptions(catalog, `Selecciona ${label.toLowerCase()}`)}</select></label>`;
@@ -1762,12 +1812,30 @@ async function trv2CreateCatalogItem(event, explicitName = '') {
     if (data.peso_bruto) data.peso_bruto_toneladas = data.peso_bruto;
     data.metadata = {
       ...existingMeta,
+      id_cre: data.id_cre || '',
+      id_cne: data.id_cre || '',
       fabricante: data.fabricante || existingMeta.fabricante || '',
       modelo: data.modelo || existingMeta.modelo || '',
       anio: Number(data.anio || existingMeta.anio || 0) || null,
       numero_serie: data.numero_serie || existingMeta.numero_serie || '',
       capacidad_litros: Number(data.capacidad_litros || existingMeta.capacidad_litros || 0),
     };
+  }
+  if (['vehiculos', 'remolques'].includes(name)) {
+    const existing = itemId ? trv2FindCatalog(name, itemId) : null;
+    const kind = data.covol_tipo || '';
+    const code = String(data.covol_clave || '').trim().toUpperCase();
+    const permit = String(data.covol_permiso || '').trim().toUpperCase();
+    const ducts = String(data.covol_ductos || '').trim();
+    const expected = name === 'vehiculos' ? 'ATQ' : 'SMR';
+    if (kind && kind !== 'NO_APLICA' && (kind !== expected || !permit || !new RegExp('^' + expected + '-TRA-[0-9]{4}$').test(code) || (ducts !== '' && !/^[0-9]+$/.test(ducts)))) {
+      trv2Toast('Confirma permiso y clave individual; si capturas ductos, usa una cantidad entera.', 'error');
+      return;
+    }
+    data.metadata = {...(existing?.metadata || {}), ...(data.metadata || {}),
+      covol_tipo: kind, covol_permiso: kind === expected ? permit : '',
+      covol_clave: kind === expected ? code : '', covol_ductos: kind === expected ? ducts : ''};
+    for (const key of ['covol_tipo', 'covol_permiso', 'covol_clave', 'covol_ductos']) delete data[key];
   }
   if (name === 'rutas') {
     const current = itemId ? trv2FindCatalog('rutas', itemId) : null;
