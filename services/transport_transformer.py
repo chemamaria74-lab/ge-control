@@ -9,7 +9,9 @@
 #   · Actividad SAT: "TRA" (transporte)
 #   · Un PRODUCTO por clave, con sus recepciones/entregas del mes
 #   · BitácoraMensual: un TipoEvento 3 o 4 por cada viaje (UUID CFDI)
-#   · NumeroDuctosTransporteDistribucion refleja el número de autotanques
+#   · NumeroTanques incluye autotanques y semirremolques tanque; no tractocamiones
+#   · NumeroDuctosEntradaSalida cuenta los ductos físicos de carga/descarga
+#   · NumeroDuctosTransporteDistribucion = 0 para transporte distinto a ducto
 #   · El JSON covol NO mezcla con el módulo Gas LP
 #
 # Fuente: Especificaciones Técnicas SAT — Controles Volumétricos XML/JSON
@@ -62,6 +64,49 @@ _PRODUCTO_FAMILY_BY_CLAVE = {
     "15101516": "petroliferos",
     "15101517": "petroliferos",
 }
+
+
+def transport_covol_equipment_summary(vehicles: list[dict], trailers: list[dict], permit: str) -> dict:
+    """Summarize explicitly classified active catalog equipment, never infer from plates."""
+    permit = str(permit or "").strip().upper()
+    equipment, pending = [], []
+    seen_keys, seen_plates = set(), set()
+    for rows, expected in ((vehicles, "ATQ"), (trailers, "SMR")):
+        for row in rows:
+            if row.get("activo") is False:
+                continue
+            meta = row.get("metadata") or {}
+            if not isinstance(meta, dict):
+                meta = {}
+            kind = str(meta.get("covol_tipo") or "").strip().upper()
+            assigned = str(meta.get("covol_permiso") or "").strip().upper()
+            code = str(meta.get("covol_clave") or "").strip().upper()
+            ducts = str(meta.get("covol_ductos") if meta.get("covol_ductos") is not None else "").strip()
+            item = {"id": row.get("id"), "unidad": row.get("alias") or row.get("numero_economico") or meta.get("alias") or meta.get("numero_economico") or row.get("placas"),
+                    "placas": row.get("placas"), "tipo": kind, "permiso": assigned, "clave": code}
+            if kind == "NO_APLICA":
+                continue
+            if kind != expected or not assigned:
+                pending.append(item)
+                continue
+            if assigned != permit:
+                continue
+            plate_key = re.sub(r"[^A-Z0-9]", "", str(row.get("placas") or "").upper())
+            if (not re.fullmatch(rf"{expected}-TRA-[0-9]{{4}}", code)
+                    or not plate_key
+                    or code in seen_keys or plate_key in seen_plates):
+                pending.append(item)
+                continue
+            seen_keys.add(code)
+            seen_plates.add(plate_key)
+            if not re.fullmatch(r"[0-9]+", ducts):
+                pending.append(item)
+                equipment.append({**item, "ductos": None})
+            else:
+                equipment.append({**item, "ductos": int(ducts)})
+    return {"equipos": equipment, "pendientes": pending, "numero_autotanques": len(equipment),
+            "numero_ductos_entrada_salida": sum(item["ductos"] or 0 for item in equipment),
+            "completo": not pending and bool(equipment)}
 
 
 def transport_covol_permit_identity(permit_number: str) -> tuple[str, str, str]:
@@ -601,7 +646,15 @@ def build_transport_covol(
     })
 
     # ── Estructura raíz SAT ───────────────────────────────────────────────────
-    num_autotanques = int(settings.get("NumeroAutotanques", 1) or 1)
+    # Guía SAT XML/JSON mensual, elementos 11–13: los autotanques son medios
+    # de almacenamiento. No confundir sus ductos de carga/descarga con ductos
+    # usados como medio de transporte. Exigir cantidades confirmadas.
+    num_autotanques = settings.get("NumeroAutotanques")
+    num_ductos_carga_descarga = settings.get("NumeroDuctosEntradaSalida")
+    if type(num_autotanques) is not int or num_autotanques < 1:
+        raise ValueError("Confirma el número de autotanques y semirremolques tanque del permiso.")
+    if type(num_ductos_carga_descarga) is not int or num_ductos_carga_descarga < 0:
+        raise ValueError("Confirma el número de ductos de carga y descarga del permiso.")
 
     sat_dict: dict = {
         "Version":              "1.0",
@@ -613,9 +666,9 @@ def build_transport_covol(
         "ClaveInstalacion":     settings.get("ClaveInstalacion",     ""),
         "DescripcionInstalacion": settings.get("DescripcionInstalacion", ""),
         "NumeroPozos":          0,
-        "NumeroTanques":        0,             # Autotanques no son tanques estáticos
-        "NumeroDuctosEntradaSalida":          0,
-        "NumeroDuctosTransporteDistribucion": num_autotanques,
+        "NumeroTanques":        num_autotanques,
+        "NumeroDuctosEntradaSalida":          num_ductos_carga_descarga,
+        "NumeroDuctosTransporteDistribucion": 0,
         "NumeroDispensarios":   0,
         "FechaYHoraReporteMes": fin_mes,
         "Producto":             productos_sat,
@@ -722,7 +775,7 @@ def transport_covol_to_xml(sat_dict: dict) -> str:
     add(root, "NumeroPozos", sat_dict.get("NumeroPozos", 0))
     add(root, "NumeroTanques", sat_dict.get("NumeroTanques", 0))
     add(root, "NumeroDuctosEntradaSalida", sat_dict.get("NumeroDuctosEntradaSalida", 0))
-    add(root, "NumeroDuctosTransporteDistribucion", sat_dict.get("NumeroDuctosTransporteDistribucion", 1))
+    add(root, "NumeroDuctosTransporteDistribucion", sat_dict.get("NumeroDuctosTransporteDistribucion", 0))
     add(root, "NumeroDispensarios", sat_dict.get("NumeroDispensarios", 0))
     add(root, "FechaYHoraReporteMes", sat_dict.get("FechaYHoraReporteMes", ""))
 

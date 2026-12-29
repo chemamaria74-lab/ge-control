@@ -5,6 +5,7 @@ import base64
 from io import BytesIO
 import re
 import unicodedata
+from urllib.parse import quote_plus
 from xml.sax.saxutils import escape
 from xml.etree import ElementTree as _ET
 from services.observability import measure_external
@@ -238,6 +239,7 @@ def generar_pdf_carta_porte_desde_xml(
     story = []
     uuid = _attr(timbre, "UUID")
     qr = _qr_flowable(_url_qr_fiscal(comp, emisor, receptor, timbre), Image)
+    qr_carta = _qr_flowable(_url_qr_carta_porte(carta, ubicaciones, timbre), Image, size_in=1.25)
     issuer_logo = _logo_flowable(logo_data_url, Image)
     doc_kind = "INGRESO" if _attr(comp, "TipoDeComprobante") == "I" else "TRASLADO"
     doc_title = f"CARTA PORTE - {doc_kind}"
@@ -295,6 +297,29 @@ def generar_pdf_carta_porte_desde_xml(
         _attr(comp, "TipoDeComprobante"),
         operations,
     ))
+    if carta is not None:
+        permit = _operation_value(operations, "num_permiso_cne")
+        vehicle = _operation_dict(operations, "vehicle")
+        details = [
+            Paragraph("<b>Verificación del complemento Carta Porte (SAT)</b>", styles["SmallBold"]),
+            Paragraph("Escanea el QR específico del complemento. Si el portal del complemento no responde, consulta también el QR fiscal del CFDI.", styles["Tiny"]),
+        ]
+        if permit:
+            details.append(Paragraph("<b>Permiso CNE de transporte:</b> " + _text(permit), styles["Small"]))
+        vehicle_id_cne = _operation_value(vehicle, "id_cre", "id_cne", "identificador_cre")
+        if vehicle_id_cne:
+            details.append(Paragraph("<b>ID CRE de unidad:</b> " + _text(vehicle_id_cne), styles["Small"]))
+        if permit or vehicle_id_cne:
+            details.append(Paragraph("Permiso e ID: información del catálogo; no forman parte de los campos del XML timbrado.", styles["Tiny"]))
+        verification = Table([[details, qr_carta or Paragraph("QR Carta Porte no disponible: revisa el XML timbrado.", styles["Warn"])]], colWidths=[6.05 * inch, 1.55 * inch])
+        verification.setStyle(TableStyle([
+            ("BOX", (0, 0), (-1, -1), 0.4, line),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("ALIGN", (1, 0), (1, 0), "CENTER"),
+            ("TOPPADDING", (0, 0), (-1, -1), 2),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+        ]))
+        story.append(KeepTogether([verification, Spacer(1, 3)]))
     story.append(_section("C. Datos del comprobante", Paragraph, styles, wine_dark))
     story.append(_three_info_cards(
         [
@@ -1094,7 +1119,8 @@ def _operations_grid(
         ("Año", _attr(ident, "AnioModeloVM")),
         ("VIN / NIV", _operation_value(vehicle_operation, "vin", "vin_niv", "niv")),
         ("Motor", _operation_value(vehicle_operation, "numero_motor", "motor")),
-        ("ID CRE", _operation_value(vehicle_operation, "id_cre", "identificador_cre")),
+        ("ID CRE", _operation_value(vehicle_operation, "id_cre", "id_cne", "identificador_cre")),
+        ("Permiso CNE transporte", _operation_value(operational_context or {}, "num_permiso_cne")),
         ("Permiso", _join_nonempty([_attr(autotransporte, "PermSCT"), _attr(autotransporte, "NumPermisoSCT")], " / ")),
         ("Configuración", _attr(ident, "ConfigVehicular")),
         ("PBV", _attr(ident, "PesoBrutoVehicular")),
@@ -1113,6 +1139,7 @@ def _operations_grid(
                 _operation_value(operation, "anio"),
             ], " / ")),
             (f"{prefix} / serie", _operation_value(operation, "numero_serie", "serie")),
+            (f"{prefix} / ID CRE", _operation_value(operation, "id_cre", "id_cne")),
             (f"{prefix} / cap. 90%", _format_capacity_liters(operation.get("capacidad_litros"))),
             (f"{prefix} / permiso", _operation_value(operation, "permiso")),
         ])
@@ -1243,7 +1270,7 @@ def _seals_block(comp, timbre, qr, Table, TableStyle, Paragraph, styles, colors,
     qr_block = Table([
         [qr or Paragraph("QR fiscal no disponible", styles["Tiny"])],
         [Paragraph(
-            f"<b>Verificación SAT</b><br/>"
+            f"<b>Verificación fiscal CFDI (SAT)</b><br/>"
             f"UUID: {_text(_short(_attr(timbre, 'UUID'), 48))}<br/>"
             f"RFC PAC: {_text(_attr(timbre, 'RfcProvCertif'))}<br/>"
             f"Cert. SAT: {_text(_attr(timbre, 'NoCertificadoSAT'))}<br/>"
@@ -1418,12 +1445,25 @@ def _url_qr_fiscal(comp, emisor, receptor, timbre) -> str:
     fe = sello[-8:] if sello else ""
     return (
         "https://verificacfdi.facturaelectronica.sat.gob.mx/default.aspx"
-        f"?id={uuid}&re={_attr(emisor, 'Rfc')}&rr={_attr(receptor, 'Rfc')}"
-        f"&tt={_attr(comp, 'Total')}&fe={fe}"
+        f"?id={quote_plus(uuid)}&re={quote_plus(_attr(emisor, 'Rfc'))}&rr={quote_plus(_attr(receptor, 'Rfc'))}"
+        f"&tt={quote_plus(_attr(comp, 'Total'))}&fe={quote_plus(fe)}"
     )
 
 
-def _qr_flowable(url: str, Image):
+def _url_qr_carta_porte(carta, ubicaciones, timbre) -> str:
+    idccp = _attr(carta, "IdCCP", "")
+    first_origin = next((u for u in ubicaciones if _attr(u, "TipoUbicacion", "") == "Origen"), None)
+    fecha_origen = _attr(first_origin, "FechaHoraSalidaLlegada", "")
+    fecha_timbrado = _attr(timbre, "FechaTimbrado", "")
+    if not re.fullmatch(r"CCC[0-9a-fA-F]{5}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", idccp, re.IGNORECASE):
+        return ""
+    if not all(re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}", value) for value in (fecha_origen, fecha_timbrado)):
+        return ""
+    return ("https://verificacfdi.facturaelectronica.sat.gob.mx/verificaccp/default.aspx"
+            f"?IdCCP={idccp}&FechaOrig={fecha_origen}&FechaTimb={fecha_timbrado}")
+
+
+def _qr_flowable(url: str, Image, size_in: float = 1.08):
     if not url or "id=&" in url:
         return None
     try:
@@ -1433,7 +1473,7 @@ def _qr_flowable(url: str, Image):
         out = BytesIO()
         img.save(out, format="PNG")
         out.seek(0)
-        return Image(out, width=0.82 * inch(), height=0.82 * inch())
+        return Image(out, width=size_in * inch(), height=size_in * inch())
     except Exception:
         return None
 
