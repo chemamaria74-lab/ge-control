@@ -363,6 +363,9 @@ class GasLpInternalClientePayload(BaseModel):
     cp: str = ""
     regimen_fiscal: str = "616"
     uso_cfdi: str = "S01"
+    requiere_factura: bool = True
+    telefono: Optional[str] = None
+    direccion: Optional[str] = None
     email: str = ""
     email_adicional_1: str = ""
     email_adicional_2: str = ""
@@ -759,7 +762,9 @@ def _gas_lp_cliente_row(user: dict, payload: GasLpInternalClientePayload) -> dic
     email = invoice_emails[0] if invoice_emails else ""
     credito_habilitado = bool(payload.credito_habilitado)
     dias_credito = max(0, min(int(payload.dias_credito or 0), 365))
-    limite_credito = payload.limite_credito
+    if credito_habilitado and dias_credito <= 0:
+        raise HTTPException(400, "Captura los días de crédito antes de guardar.")
+    limite_credito = payload.limite_credito if credito_habilitado else None
     if limite_credito is not None:
         limite_credito = max(0, float(limite_credito or 0))
     credito_notas = str(payload.credito_notas or "").strip()[:1000]
@@ -772,9 +777,12 @@ def _gas_lp_cliente_row(user: dict, payload: GasLpInternalClientePayload) -> dic
         "actualizado_por": str(user.get("id") or user.get("display_name") or ""),
     }
     discount_policy = _gas_lp_cliente_discount_policy(user, payload)
-    if not rfc or not nombre:
-        raise HTTPException(400, "RFC y nombre del cliente son obligatorios.")
-    if rfc == "XAXX010101000":
+    if not nombre or (payload.requiere_factura and not rfc):
+        raise HTTPException(400, "Captura el nombre y, si requiere factura, el RFC del cliente.")
+    if not payload.requiere_factura:
+        receptor = {"rfc": "", "nombre": nombre, "cp": cp, "regimen_fiscal": "616"}
+        uso_cfdi = "S01"
+    elif rfc == "XAXX010101000":
         profile = _gas_lp_profile(user)
         settings = _gas_lp_settings(user.get("owner_user_id"), int(user.get("perfil_id")))
         issuer = _require_gas_lp_issuer(profile, settings)
@@ -821,6 +829,9 @@ def _gas_lp_cliente_row(user: dict, payload: GasLpInternalClientePayload) -> dic
             "email_adicional_2": "",
             "credito_ppd": credito_policy,
             "descuento_facturacion": discount_policy,
+            "requiere_factura": bool(payload.requiere_factura),
+            **({"telefono": str(payload.telefono).strip()[:40]} if payload.telefono is not None else {}),
+            **({"direccion": str(payload.direccion).strip()[:500]} if payload.direccion is not None else {}),
         },
         "created_at": _now_iso(),
         "updated_at": _now_iso(),
@@ -884,6 +895,9 @@ def _normalize_gas_lp_cliente_credit(row: dict) -> dict:
             "invoice_email_additional": [v for v in (md.get("email_adicional_1"), md.get("email_adicional_2")) if v],
         }
         item["metadata"] = md
+    item["requiere_factura"] = md.get("requiere_factura", True) is not False
+    item["telefono"] = md.get("telefono") or ""
+    item["direccion"] = md.get("direccion") or ""
     credit = md.get("credito_ppd") or md.get("credito") or {}
     credit_enabled = credit.get("credito_habilitado", credit.get("habilitado"))
     item_enabled = item.get("credito_habilitado")

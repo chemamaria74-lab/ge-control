@@ -1,5 +1,65 @@
 from .core import *
 
+def _validate_assistant_customer_policy(payload, cliente_row, receptor, facility=None, settings=None):
+    client = _normalize_gas_lp_cliente_credit(cliente_row or {})
+    public = receptor.get("rfc") == "XAXX010101000"
+    if cliente_row and not client.get("requiere_factura", True):
+        raise HTTPException(400, "Este cliente no tiene datos fiscales. Completa su ficha en Clientes antes de facturar.")
+    # Público en general no tiene una política individual de crédito o descuento.
+    # La excepción solo afecta las políticas comerciales, no la validación fiscal.
+    if public:
+        return
+    if str(payload.metodo_pago or "").upper() == "PPD":
+        if not cliente_row or not client.get("credito_habilitado") or int(client.get("dias_credito") or 0) <= 0:
+            raise HTTPException(400, {"code": "gas_lp_cliente_credito_requerido",
+                "message": "Cliente sin crédito configurado. Ve a Clientes, habilita Apto para crédito y captura los días de crédito antes de timbrar PPD."})
+    policy = client.get("descuento_facturacion") or {}
+    day = str(payload.fecha or "")[:10] or datetime.now(timezone.utc).date().isoformat()
+    active = bool(policy.get("activo")) and not (
+        (policy.get("vigencia_inicio") and day < policy["vigencia_inicio"]) or
+        (policy.get("vigencia_fin") and day > policy["vigencia_fin"]))
+    mode = str(policy.get("tipo") or "sin_descuento")
+    raw = Decimal(str(payload.descuento or 0))
+    captured = Decimal(str(payload.descuento_capturado or 0))
+    submitted_mode = str(payload.tipo_descuento or "").lower()
+    def reject():
+        raise HTTPException(400, {"code": "gas_lp_cliente_descuento_requerido",
+            "message": "El descuento no coincide con el autorizado del cliente. Ve a Clientes y revisa su descuento antes de timbrar."})
+    if raw > 0 or captured > 0:
+        if not active or mode not in {"por_litro", "total_pesos", "porcentaje"}:
+            reject()
+        value = Decimal(str(policy.get("valor") or 0))
+        tolerance = Decimal("0.00001")
+        if mode == "total_pesos":
+            # Both representations reach the timbrado service; check both.
+            liters = Decimal(str(payload.litros or 0))
+            gross = captured * (1 + Decimal(str(payload.iva_rate or 0)))
+            if submitted_mode != "total_pesos" or captured > value + tolerance or liters <= 0 or raw * liters > gross + Decimal("0.02"):
+                reject()
+        else:
+            maximum = value if mode == "por_litro" else Decimal(str(payload.precio_unitario or 0)) * value / 100
+            if submitted_mode != "por_litro" or max(raw, captured) > maximum + tolerance:
+                reject()
+    # Do not allow an unauthorized special price to bypass the discount field.
+    if facility is not None and settings is not None:
+        md = facility.get("metadata") or {}
+        def positive_price(value):
+            try:
+                number = Decimal(str(value or 0))
+                return number if number.is_finite() and number > 0 else None
+            except Exception:
+                return None
+        base = next((price for v in (
+            facility.get("precio_venta_litro"), facility.get("precio_litro"), facility.get("precio_default_litro"),
+            facility.get("tarifa_litro"), md.get("precio_venta_litro"), md.get("precio_litro"),
+            md.get("precio_default_litro"), md.get("tarifa_litro"), md.get("precio_unitario"), md.get("precio_unitario_con_iva"),
+            _configured_setting(settings, ("precio_venta_litro", "PrecioVentaLitro", "precio_default_litro", "precio_litro"))[0],
+        ) if (price := positive_price(v)) is not None), None)
+        if base is not None and Decimal(str(payload.precio_unitario)) < base - Decimal("0.00001"):
+            if not active or mode != "precio_especial" or abs(Decimal(str(payload.precio_unitario)) - Decimal(str(policy.get("precio_especial_litro") or 0))) > Decimal("0.00001"):
+                reject()
+
+
 @router.post("/internal-auth/gas-lp/facturas")
 async def gas_lp_internal_crear_factura(payload: GasLpInternalFacturaPayload, token: str):
     try:
@@ -43,6 +103,8 @@ async def _gas_lp_internal_crear_factura_impl(payload: GasLpInternalFacturaPaylo
         if not rows:
             raise HTTPException(404, "Cliente no encontrado para esta empresa.")
         cliente_row = rows[0]
+        if (cliente_row.get("metadata") or {}).get("requiere_factura") is False:
+            raise HTTPException(400, "Este cliente no tiene datos fiscales. Completa su ficha en Clientes antes de facturar.")
         receptor = {
             "rfc": _clean_rfc(cliente_row.get("rfc")),
             "nombre": str(cliente_row.get("nombre") or "").strip(),
@@ -91,8 +153,6 @@ async def _gas_lp_internal_crear_factura_impl(payload: GasLpInternalFacturaPaylo
     serie_factura = "T" if is_transfer else "F"
     folio_factura = ""
     transfer_folio_reservation = None
-    if not is_transfer:
-        folio_factura = _gas_lp_next_invoice_folio(sb, user, serie_factura)
     facilities_by_id = {
         int(f["id"]): f
         for f in _gas_lp_admin_facilities(user)
@@ -103,6 +163,10 @@ async def _gas_lp_internal_crear_factura_impl(payload: GasLpInternalFacturaPaylo
         raise HTTPException(400, "La reventa directa requiere el perfil Gas Lux y una venta sin instalación.")
     if not origen and not wholesale_direct:
         raise HTTPException(400, "Selecciona la instalación origen para registrar la operación Gas LP.")
+    if not is_transfer:
+        if role == "asistente_facturacion" and not wholesale_direct:
+            _validate_assistant_customer_policy(payload, cliente_row, receptor, origen, settings)
+        folio_factura = _gas_lp_next_invoice_folio(sb, user, serie_factura)
     destino = facilities_by_id.get(int(payload.destino_facility_id or 0), {})
     transfer_physical_control = {}
     if is_transfer:

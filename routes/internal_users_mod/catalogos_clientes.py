@@ -977,6 +977,10 @@ async def gas_lp_internal_actualizar_cliente(cliente_id: int, payload: GasLpInte
     current = _gas_lp_cliente_existing_by_id(sb, user, cliente_id, active_only=True)
     if not current:
         raise HTTPException(404, "Cliente no encontrado para esta empresa.")
+    if not payload.requiere_factura and current.get("rfc"):
+        for fiscal_key in ("rfc", "cp", "regimen_fiscal", "uso_cfdi"):
+            row[fiscal_key] = current.get(fiscal_key)
+    row["metadata"] = {**(current.get("metadata") or {}), **(row.get("metadata") or {})}
     try:
         data = (
             sb

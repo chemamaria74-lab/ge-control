@@ -7,6 +7,7 @@ from . import conciliacion_bancos
 from . import complementos_cancelacion
 from . import timbrado
 from . import diagnostics_detected
+from . import ventas_diarias
 
 _MODULES = (
     core,
@@ -18,6 +19,7 @@ _MODULES = (
     complementos_cancelacion,
     timbrado,
     diagnostics_detected,
+    ventas_diarias,
 )
 
 for _module in _MODULES:
