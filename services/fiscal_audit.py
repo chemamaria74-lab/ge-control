@@ -81,7 +81,21 @@ def record_pac_response(
             "error_message": error_message or parsed["error_message"],
         }
         res = sb.table("pac_responses").insert(row).execute()
-        return (res.data or [{}])[0].get("id")
+        response_id = (res.data or [{}])[0].get("id")
+        # Pilot is sandbox-only and never changes the existing database record.
+        if response_id and request_id and pac_environment() == "sandbox":
+            try:
+                from services.fiscal_storage_pilot import enabled, copy_document
+                if enabled():
+                    requests = sb.table("pac_requests").select("id,tenant_id,environment").eq("id", request_id).limit(1).execute().data or []
+                    if requests and requests[0].get("tenant_id") and requests[0].get("environment") == "sandbox":
+                        for kind in ("xml_original", "xml_timbrado", "acuse_cancelacion"):
+                            if row.get(kind):
+                                copy_document(sb, tenant_id=requests[0]["tenant_id"], request_id=request_id, response_id=response_id, kind=kind, document=row[kind].encode("utf-8"))
+                        copy_document(sb, tenant_id=requests[0]["tenant_id"], request_id=request_id, response_id=response_id, kind="response_payload", document=_json_dumps(response_payload).encode("utf-8"))
+            except Exception:
+                logger.warning("Fiscal archive pilot copy failed; database evidence retained")
+        return response_id
     except Exception as exc:
         logger.info("PAC response audit skipped: %s", exc)
         return None
