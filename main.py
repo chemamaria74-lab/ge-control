@@ -50,6 +50,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 PUBLIC_SITE_URL = "https://gecontrol.mx"
+APP_VERSION = "3.5.0"
 
 LEGAL_FOOTER_ES = """<footer class="ge-legal-footer" role="contentinfo" data-ge-legal-footer>
   <div><strong>© 2026 GE Control. Todos los derechos reservados.</strong></div>
@@ -70,9 +71,11 @@ LEGAL_FOOTER_SYNC_JS = """<script>
     var lang = params.get('lang') || localStorage.getItem('zc_lang') || document.documentElement.lang || 'es';
     var isEn = lang === 'en';
     document.querySelectorAll('[data-ge-legal-footer]').forEach(function(f){
+      var softwareVersion = f.querySelector('[data-ge-software-version]');
       f.innerHTML = isEn
         ? '<div><strong>© 2026 GE Control. All rights reserved.</strong></div><div>Private system developed by GE Control. Authorized client use only.</div><div class="ge-legal-links"><a href="/terms?lang=en">Terms and Conditions</a><a href="/privacy?lang=en">Privacy Notice</a></div>'
         : '<div><strong>© 2026 GE Control. Todos los derechos reservados.</strong></div><div>Sistema privado desarrollado por GE Control. Uso exclusivo para clientes autorizados.</div><div class="ge-legal-links"><a href="/terms?lang=es">Términos y Condiciones</a><a href="/privacy?lang=es">Aviso de Privacidad</a></div>';
+      if (softwareVersion) f.appendChild(softwareVersion);
     });
   }
   window.geApplyLegalFooterLang = applyGeLegalFooterLang;
@@ -89,10 +92,16 @@ def _detect_lang_from_html(html: str) -> str:
     return "es"
 
 
-def _inject_legal_branding(html: str) -> str:
+def _inject_legal_branding(html: str, *, software_module: str = "") -> str:
     """Agrega metadata y footer propietario sin tocar templates grandes."""
     lang = _detect_lang_from_html(html)
     footer_html = LEGAL_FOOTER_EN if lang == "en" else LEGAL_FOOTER_ES
+    if software_module:
+        footer_html = footer_html.replace(
+            "</footer>",
+            f'  <div data-ge-software-version style="margin-top: 5px">GE Control {software_module} · v{APP_VERSION}</div>\n</footer>',
+            1,
+        )
     if "<head>" in html:
         html = html.replace(
             "<head>",
@@ -157,9 +166,9 @@ def _expand_template_includes(html: str, depth: int = 0) -> str:
     return _GE_INCLUDE_RE.sub(repl, html)
 
 
-def _render_html_file(filename: str) -> HTMLResponse:
+def _render_html_file(filename: str, *, software_module: str = "") -> HTMLResponse:
     with open(os.path.join(BASE_DIR, "templates", filename), encoding="utf-8") as f:
-        return HTMLResponse(content=_inject_legal_branding(_expand_template_includes(f.read())))
+        return HTMLResponse(content=_inject_legal_branding(_expand_template_includes(f.read()), software_module=software_module))
 
 
 def _public_error_detail(detail):
@@ -256,7 +265,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="GE CONTROL",
     description="Plataforma inteligente de control operativo para Gas LP y Transporte.",
-    version="3.5.0",
+    version=APP_VERSION,
     lifespan=lifespan,
 )
 
@@ -879,7 +888,7 @@ async def frontend(lang: str = "es"):
   <img src="/static/img/ge-isotype-light.svg" alt="GE" class="brand-logo-mark">
   <h1>Gas LP</h1>
   <span class="badge badge-blue module" id="moduleBadge"><i class="fa-solid fa-fire-flame-simple"></i> Gas LP</span>
-  <span class="badge badge-green">v3.5</span>
+  <span class="badge badge-green">__GE_APP_VERSION__</span>
   <div id="empresaSwitcher" class="empresa-switcher" role="button" tabindex="0" aria-label="Cambiar razón social" style="display:none" onclick="mostrarSelectorEmpresas()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();mostrarSelectorEmpresas();}" title="Cambiar razón social">
     <i class="fa-solid fa-building empresa-switcher-icon"></i>
     <span class="empresa-switcher-name" id="empresaSwitcherName">—</span>
@@ -922,7 +931,8 @@ async def frontend(lang: str = "es"):
     )
     # Inyectamos el idioma para que el JS lo detecte
     html = html.replace('<html lang="es">', f'<html lang="{lang}">')
-    return HTMLResponse(content=_inject_legal_branding(html))
+    html = html.replace("__GE_APP_VERSION__", f"v{APP_VERSION}")
+    return HTMLResponse(content=_inject_legal_branding(html, software_module="Gas LP"))
 
 
 @app.get("/gas-lp/flotilla", response_class=HTMLResponse, include_in_schema=False)
@@ -1255,7 +1265,7 @@ async def frontend_transporte_v2_login_operador(request: Request):
 @app.get("/transporte-v2/admin", response_class=HTMLResponse, include_in_schema=False)
 async def frontend_transporte_v2_admin():
     """Dashboard admin aislado de Transporte v2."""
-    return _render_html_file("transporte_v2.html")
+    return _render_html_file("transporte_v2.html", software_module="Transporte")
 
 
 @app.get("/transporte-v2/operador", response_class=HTMLResponse, include_in_schema=False)
@@ -1339,7 +1349,7 @@ async def privacy_view(request: Request):
 # ── Health check ──────────────────────────────────────────────────────────────
 @app.get("/health", tags=["Sistema"])
 async def health():
-    return {"status": "ok", "version": "3.5.0", "producto": "ge_control"}
+    return {"status": "ok", "version": APP_VERSION, "producto": "ge_control"}
 
 
 # ── Arranque local ────────────────────────────────────────────────────────────
