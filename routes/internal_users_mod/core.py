@@ -383,6 +383,7 @@ class GasLpInternalClientePayload(BaseModel):
 
 
 class GasLpInternalFacturaPayload(BaseModel):
+    solicitud_timbrado_id: Optional[str] = None
     cliente_id: Optional[int] = None
     publico_general: bool = False
     rfc: str = "XAXX010101000"

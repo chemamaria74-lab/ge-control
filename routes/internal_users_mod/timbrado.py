@@ -1,4 +1,21 @@
 from .core import *
+from uuid import UUID
+
+
+def _reserve_sale_stamp_attempt(sb, user, request_id):
+    """Reserve a draft ID atomically before calling the PAC. Fail closed."""
+    try:
+        canonical_id = str(UUID(str(request_id)))
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(400, "Identificador de timbrado inválido. Actualiza el portal.")
+    row = {"tenant_id": user["tenant_id"], "perfil_id": user["perfil_id"], "solicitud_id": canonical_id}
+    reserved = sb.table("gas_lp_solicitudes_timbrado").upsert(
+        row, on_conflict="tenant_id,perfil_id,solicitud_id", ignore_duplicates=True
+    ).execute().data
+    if not reserved:
+        raise HTTPException(409, {"code": "gas_lp_invoice_attempt_exists",
+            "message": "Esta captura ya fue enviada al PAC. Revisa Facturas o consulta a oficina central; no se envió otro timbrado."})
+
 
 def _validate_assistant_customer_policy(payload, cliente_row, receptor, facility=None, settings=None):
     client = _normalize_gas_lp_cliente_credit(cliente_row or {})
@@ -473,6 +490,8 @@ async def _gas_lp_internal_crear_factura_impl(payload: GasLpInternalFacturaPaylo
         ).execute().data
         if not reserved:
             raise HTTPException(409, "Ya existe un intento de timbrado para esta compra. Revisa Facturas antes de volver a emitir.")
+    if not is_transfer and not wholesale_direct and payload.solicitud_timbrado_id:
+        _reserve_sale_stamp_attempt(sb, user, payload.solicitud_timbrado_id)
     try:
         resultado = timbrar_cfdi(xml)
     except Exception as exc:
@@ -633,7 +652,14 @@ async def _gas_lp_internal_crear_factura_impl(payload: GasLpInternalFacturaPaylo
                 },
                 "pac_response": resultado.get("pac_response") or {},
             })
+        if payload.solicitud_timbrado_id and not wholesale_direct:
+            raise HTTPException(409, {"code": "gas_lp_invoice_pac_review",
+                "message": f"Respuesta del PAC: {pac_error}. Verifica el estado antes de iniciar una nueva captura."})
         raise HTTPException(400, f"PAC rechazó la factura: {pac_error}")
+    if not is_transfer and payload.solicitud_timbrado_id and not wholesale_direct:
+        if not resultado.get("uuid") or not resultado.get("xml_timbrado"):
+            raise HTTPException(502, {"code": "gas_lp_invoice_pac_review",
+                "message": "El PAC no confirmó UUID y XML. Revisa el resultado antes de emitir nuevamente."})
     if wholesale_direct:
         stamped_xml = resultado.get("xml_timbrado")
         try:
