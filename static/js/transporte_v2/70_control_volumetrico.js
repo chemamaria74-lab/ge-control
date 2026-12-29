@@ -33,7 +33,7 @@ function trv2CvProductMatchesPermit(productName = '', permitItem = {}) {
 
 function trv2CvProductFamilyKey(value = '') {
   const compact = trv2CvNormalize(value).replace(/[._\s-]/g, '');
-  if (compact.includes('gaslp') || compact.includes('gaslicuado') || compact.includes('15111510')) return 'gas_lp';
+  if (compact.includes('gaslp') || compact.includes('gaslicuado') || compact.includes('15111510') || compact.includes('pr12')) return 'gas_lp';
   if (['petrol', 'gasolina', 'magna', 'premium', 'diesel', '151015', 'pr03', 'pr05', 'pr06', 'pr07', 'pr08', 'pr09', 'pr10', 'pr13', 'pr14', 'pr16', 'pr17'].some(word => compact.includes(word))) return 'petroliferos';
   return '';
 }
@@ -663,7 +663,26 @@ async function trv2GenerateCvReport() {
     return;
   }
   const button = document.querySelector('[data-cv-download]');
-  if (button.disabled) return;
+  if (!button || button.disabled) return;
+  let composition = {};
+  if (trv2CvPermitFamilyKey(trv2CvSelectedPermitItem()) === 'gas_lp' || /^LP\//i.test(permiso)) {
+    const readPercent = label => {
+      const raw = window.prompt(label + ' (%) según el dictamen de calidad aplicable a ' + anio + '-' + String(mes).padStart(2, '0') + '. No uses un porcentaje estimado.', '');
+      if (raw === null) return null;
+      const value = raw.trim().replace(',', '.');
+      if (!/^\d{1,2}(?:\.\d{1,2})?$/.test(value)) return NaN;
+      return Number(value);
+    };
+    const propano = readPercent('Propano');
+    if (propano === null) return;
+    const butano = readPercent('Butano');
+    if (butano === null) return;
+    if (![propano, butano].every(v => Number.isFinite(v) && v >= 0.01 && v <= 99.99) || Math.round(propano * 100) + Math.round(butano * 100) !== 10000) {
+      trv2Toast('Los porcentajes del dictamen deben sumar 100%, con máximo dos decimales.', 'error');
+      return;
+    }
+    composition = {compos_propano: propano, compos_butano: butano};
+  }
   button.disabled = true;
   status.textContent = 'Generando ZIP con XML SAT Transporte…';
   const controller = new AbortController();
@@ -677,6 +696,7 @@ async function trv2GenerateCvReport() {
       num_permiso_cne: permiso,
       clave_instalacion: '',
       descripcion_instalacion: '',
+      ...composition,
     }, {allowError: true, silent: true, signal: controller.signal});
     if (!response?.ok) {
       throw new Error(trv2MessageText(response?.detail || response?.message || 'No se pudo generar el reporte SAT Transporte.'));
