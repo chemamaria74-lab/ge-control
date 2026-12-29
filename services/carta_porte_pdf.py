@@ -137,6 +137,7 @@ def generar_pdf_carta_porte_desde_xml(
     pdf_theme: dict | None = None,
     operational_context: dict | None = None,
     mostrar_ayudantes_operativos: bool = False,
+    anexo_ingreso: bool = False,
 ) -> bytes:
     """Genera la representación impresa fiscal de un CFDI 4.0 con Carta Porte 3.1."""
     try:
@@ -327,7 +328,8 @@ def generar_pdf_carta_porte_desde_xml(
         _section("D. Origen y destino", Paragraph, styles, wine_dark),
         _route_timeline(ubicaciones, Table, TableStyle, Paragraph, styles, colors, cream, line, wine_dark, operations),
     ]))
-    story.append(KeepTogether([
+    if not anexo_ingreso:
+        story.append(KeepTogether([
         _section("Conceptos CFDI", Paragraph, styles, wine_dark),
         _conceptos_table(conceptos, Table, TableStyle, Paragraph, styles, colors, wine_dark, line),
         _totals_block(comp, impuestos, Table, TableStyle, Paragraph, styles, colors, cream, line, wine_dark),
@@ -365,7 +367,7 @@ def generar_pdf_carta_porte_desde_xml(
     story.append(_declaration_box(theme.get("declaration_contact_phones"), Table, TableStyle, Paragraph, styles, colors, cream, line, wine_dark))
 
     story.append(_section("I. Validación SAT", Paragraph, styles, wine_dark))
-    story.append(_seals_block(comp, timbre, qr, Table, TableStyle, Paragraph, styles, colors, cream, line, qr_carta=qr_carta, has_carta=carta is not None))
+    story.append(_seals_block(comp, timbre, qr, Table, TableStyle, Paragraph, styles, colors, cream, line, qr_carta=qr_carta, has_carta=carta is not None, incluir_qr_fiscal=not anexo_ingreso))
 
     # El pie se dibuja fuera del flujo. Si se agrega como Paragraph, un documento
     # largo puede empujarlo solo a una tercera hoja vacía.
@@ -603,7 +605,10 @@ def _format_capacity_liters(value: object) -> str:
 
 
 def _serie_folio(comp) -> str:
-    return f"{_attr(comp, 'Serie', '')}{_attr(comp, 'Folio', '')}".strip() or "—"
+    serie, folio = _attr(comp, "Serie", ""), _attr(comp, "Folio", "")
+    if _attr(comp, "TipoDeComprobante") == "I" and serie and folio:
+        return f"{serie}{folio}" if folio.startswith("-") else f"{serie}-{folio}"
+    return f"{serie}{folio}".strip() or "—"
 
 
 def _modern_header(title, logo, comp, emisor, timbre, Table, TableStyle, Paragraph, styles, colors, wine, line):
@@ -1222,7 +1227,7 @@ def _simple_table(rows: list[list[object]], widths: list[float], Table, TableSty
     return table
 
 
-def _seals_block(comp, timbre, qr, Table, TableStyle, Paragraph, styles, colors, cream, line, *, qr_carta=None, has_carta=True):
+def _seals_block(comp, timbre, qr, Table, TableStyle, Paragraph, styles, colors, cream, line, *, qr_carta=None, has_carta=True, incluir_qr_fiscal=True):
     seal_rows = [
         [Paragraph("<b>Sello digital CFDI</b>", styles["TinyBold"])],
         [Paragraph(_text(_short(_attr(comp, "Sello") or _attr(timbre, "SelloCFD"), 620)), styles["Seal"])],
@@ -1246,6 +1251,8 @@ def _seals_block(comp, timbre, qr, Table, TableStyle, Paragraph, styles, colors,
     ]))
     labels = [Paragraph("<b>CFDI (SAT)</b>", styles["TinyBold"])]
     codes = [qr or Paragraph("QR fiscal no disponible", styles["Tiny"])]
+    if not incluir_qr_fiscal and has_carta:
+        labels, codes = [], []
     if has_carta:
         labels.append(Paragraph("<b>Carta Porte (SAT)</b>", styles["TinyBold"]))
         codes.append(qr_carta or Paragraph("QR Carta Porte no disponible", styles["Warn"]))
