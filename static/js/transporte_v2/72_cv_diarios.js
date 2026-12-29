@@ -1,5 +1,22 @@
 let trv2DailyRequest = 0;
 
+function trv2DailyDownloadDocumentary(data, day) {
+  const payload = {
+    tipo: 'REVISION_DOCUMENTAL_NO_FISCAL', valido_sat: false,
+    permiso: data.permiso, modalidad: data.modalidad, clave_instalacion: data.clave_instalacion,
+    fecha: day.fecha, datos_documentales: day, bloqueos: data.bloqueos, incidencias_periodo: data.incidencias,
+    nota: 'No contiene mediciones verificadas ni sustituye el reporte oficial SAT.'
+  };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], {type:'application/json;charset=utf-8'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'REVISION_NO_FISCAL_' + data.clave_instalacion + '_' + day.fecha + '.json';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function trv2DailyInvalidate() {
   trv2DailyRequest++;
   const results = document.getElementById('trv2-daily-results');
@@ -49,6 +66,14 @@ async function trv2ReviewDaily() {
     const fmt = v => Number(v || 0).toLocaleString('es-MX',{maximumFractionDigits:5});
     document.getElementById('trv2-daily-equipment').textContent = 'Instalación ' + data.clave_instalacion + ' · ' + (data.equipo?.numero_autotanques || 0) + ' equipos clasificados.';
     document.getElementById('trv2-daily-blocks').textContent = (data.bloqueos || []).join(' ');
+    document.getElementById('trv2-daily-name').textContent = data.patron_nombre_sat || '';
+    const equipment = document.getElementById('trv2-daily-equipment-list');
+    equipment.replaceChildren();
+    for (const item of data.equipo?.pendientes || []) {
+      const li = document.createElement('li');
+      li.textContent = (item.unidad || item.placas || item.id) + ': ' + item.motivo;
+      equipment.appendChild(li);
+    }
     const issues = document.getElementById('trv2-daily-issues');
     issues.textContent = (data.incidencias || []).join(' · ');
     issues.hidden = !(data.incidencias || []).length;
@@ -61,6 +86,23 @@ async function trv2ReviewDaily() {
         td.textContent = String(value);
         row.appendChild(td);
       }
+      const productCell = document.createElement('td');
+      for (const product of day.productos || []) {
+        const line = document.createElement('div');
+        line.textContent = product.clave_producto + ' · Carga ' + fmt(product.litros_recepcion_documental) + ' L · Entrega ' + fmt(product.litros_entrega_documental) + ' L';
+        productCell.appendChild(line);
+      }
+      row.appendChild(productCell);
+      const action = document.createElement('td');
+      const download = document.createElement('button');
+      download.type = 'button';
+      download.className = 'trv2-btn trv2-btn-ghost';
+      download.textContent = 'JSON de revisión';
+      download.addEventListener('click', () => {
+        if (request === trv2DailyRequest && oldProfile === TRV2_PERFIL?.id && permit === trv2CvSelectedPermitValue()) trv2DailyDownloadDocumentary(data, day);
+      });
+      action.appendChild(download);
+      row.appendChild(action);
       tbody.appendChild(row);
     }
     results.hidden = false;
