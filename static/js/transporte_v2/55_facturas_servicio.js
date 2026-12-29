@@ -555,6 +555,7 @@ function trv2ServiceInvoiceFolio(item = {}) {
 }
 
 function trv2ServiceInvoiceDriver(item = {}) {
+  if (String(item.chofer_xml || '').trim()) return String(item.chofer_xml).trim();
   return [...new Set(trv2ServiceInvoiceTripData(item).map(service => service.chofer).filter(Boolean))].join(', ');
 }
 
