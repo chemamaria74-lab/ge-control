@@ -83,11 +83,11 @@
             <div class="muted" style="font-size:12px;margin-top:5px">Indica cuándo se descargó realmente el gas. Puede ser de un día anterior y no cambia la fecha fiscal del CFDI.</div>
           </div>
           <div id="transferPhysicalPanel" class="client-preview form-span hide" style="order:8">
-            <div class="client-preview-head"><span class="muted">Control físico</span><strong>Solo compara; no cambia el CFDI</strong></div>
+            <div class="client-preview-head"><span class="muted">Control físico</span><strong>Opcional · Solo compara; no cambia el CFDI</strong></div>
             <div class="form-grid" style="margin-top:8px">
               <div><label>Nivel antes (%)</label><input id="transferTankBeforePct" type="number" min="0" max="100" step="0.01" oninput="previewTransferPhysicalControl()"></div>
               <div><label>Nivel después (%)</label><input id="transferTankAfterPct" type="number" min="0" max="100" step="0.01" oninput="previewTransferPhysicalControl()"></div>
-              <div><label>Litros reportados por el chofer *</label><input id="transferDriverLiters" type="number" min="0.01" step="0.01" required oninput="previewTransferPhysicalControl()"></div>
+              <div><label>Litros reportados por el chofer (opcional)</label><input id="transferDriverLiters" type="number" min="0.01" step="0.01" oninput="previewTransferPhysicalControl()"></div>
             </div>
             <div id="transferPhysicalHint" class="muted" style="font-size:12px;margin-top:7px">Registra ambos porcentajes para comparar la descarga física contra los litros timbrados.</div>
           </div>
