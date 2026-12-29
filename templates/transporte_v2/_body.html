@@ -620,6 +620,14 @@
       <article class="trv2-cv-action-card trv2-cv-action-close">
         <h2><i class="fa-solid fa-file-zipper"></i> Descargar reporte SAT</h2>
         <p>Genera y descarga el ZIP con el XML mensual de transporte listo para cargar al SAT.</p>
+        <div class="trv2-form" style="grid-template-columns: minmax(0, 1fr); gap: 8px">
+          <button class="trv2-btn trv2-btn-ghost" type="button" onclick="trv2CvRefreshEquipment(true)">Actualizar desde catálogo</button>
+          <small id="trv2-cv-equipment-status" class="trv2-muted" role="status">Selecciona un permiso para consultar sus equipos activos.</small>
+          <label>Tanques del permiso * <input id="trv2-cv-num-tanques" type="number" min="1" step="1" required placeholder="Autotanques + semirremolques tanque"></label>
+          <small class="trv2-muted">Cuenta únicamente los depósitos de producto, no los tractocamiones.</small>
+          <label>Ductos de carga/descarga * <input id="trv2-cv-num-ductos" type="number" min="0" step="1" required placeholder="Cantidad física confirmada"></label>
+          <small class="trv2-muted">No son ductos de transporte. Confirma los que existen en los equipos del permiso.</small>
+        </div>
         <button class="trv2-btn trv2-btn-primary" type="button" data-cv-download onclick="trv2GenerateCvReport()">Descargar ZIP</button>
         <div id="trv2-cv-download-status" role="status"></div>
       </article>
