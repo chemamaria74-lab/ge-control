@@ -588,7 +588,7 @@
     <div class="trv2-section-head">
       <div>
         <h1>Reportes</h1>
-        <p>Genera el JSON mensual del SAT y los informes trimestrales por permiso de transporte.</p>
+        <p>Revisa los controles volumétricos diarios, genera el reporte mensual del SAT y los informes trimestrales por permiso de transporte.</p>
       </div>
     </div>
     <section class="trv2-panel trv2-report-permit-panel">
@@ -598,9 +598,26 @@
       </div>
     </section>
     <nav class="trv2-subtabs" aria-label="Tipos de reporte">
+      <button class="trv2-subtab" type="button" data-report-tab="diarios" onclick="trv2SetReportSubtab('diarios');trv2DailyInit()"><i class="fa-solid fa-calendar-days"></i> JSON diarios</button>
       <button class="trv2-subtab active" type="button" data-report-tab="mensual" onclick="trv2SetReportSubtab('mensual')"><i class="fa-solid fa-code"></i> JSON mensual</button>
       <button class="trv2-subtab" type="button" data-report-tab="trimestrales" onclick="trv2SetReportSubtab('trimestrales')"><i class="fa-solid fa-file-excel"></i> Trimestrales</button>
     </nav>
+    <div class="trv2-report-panel" data-report-panel="diarios" hidden>
+      <section class="trv2-panel">
+        <div class="trv2-table-head"><div><h2>Reportes diarios · revisión documental</h2><p class="trv2-muted">Consulta las fechas y volúmenes de las Cartas Ingreso antes de conciliar las mediciones reales.</p></div></div>
+        <div class="trv2-form trv2-form-cv">
+          <label>Periodo <input type="month" id="trv2-daily-period" onchange="trv2DailyInvalidate()"></label>
+          <div class="trv2-form-actions"><button class="trv2-btn trv2-btn-primary" id="trv2-daily-review" type="button" onclick="trv2ReviewDaily()">Revisar días</button></div>
+        </div>
+        <div id="trv2-daily-status" role="status"></div>
+        <div id="trv2-daily-results" hidden>
+          <p id="trv2-daily-equipment"></p>
+          <div class="trv2-alert trv2-alert-warn" id="trv2-daily-blocks"></div>
+          <div class="trv2-alert trv2-alert-warn" id="trv2-daily-issues" hidden></div>
+          <div class="trv2-table-wrap"><table><thead><tr><th>Día</th><th>Cargas</th><th>Litros documentados de carga</th><th>Entregas</th><th>Litros documentados de entrega</th><th>Estado</th></tr></thead><tbody id="trv2-daily-rows"></tbody></table></div>
+        </div>
+      </section>
+    </div>
     <div class="trv2-report-panel active" data-report-panel="mensual">
     <div class="trv2-cv-action-grid">
       <article class="trv2-cv-action-card trv2-cv-action-upload">
