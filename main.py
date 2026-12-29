@@ -17,6 +17,7 @@ from pydantic import BaseModel, EmailStr, Field
 from routes.upload      import router as upload_router
 from routes.cfdi        import router as cfdi_router
 from routes.transporte_v2 import router as transporte_v2_router
+from routes.transporte_v2_daily import router as transporte_v2_daily_router
 from routes.transporte_v2_facturas_servicio import router as transporte_v2_facturas_servicio_router
 from routes.settings    import router as settings_router
 from routes.auth        import router as auth_router
@@ -408,6 +409,7 @@ app.include_router(flotilla_router, prefix="/api", tags=["Flotilla 360"])
 app.include_router(gastos_gas_lp_router, prefix="/api", tags=["Gastos Gas LP"])
 app.include_router(general_facturacion_router, prefix="/api")
 app.include_router(transporte_v2_router, prefix="/api", tags=["Transporte v2"])
+app.include_router(transporte_v2_daily_router, prefix="/api", tags=["Transporte v2"])
 app.include_router(transporte_v2_facturas_servicio_router, prefix="/api", tags=["Transporte v2"])
 
 # ── Archivos estáticos ────────────────────────────────────────────────────────
