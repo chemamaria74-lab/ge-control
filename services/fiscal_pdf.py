@@ -121,7 +121,9 @@ def fiscal_pdf_info(xml_content: str | bytes, prefix: str = "cfdi") -> FiscalPdf
         receptor_name = _safe_name(_attr(receptor, "Nombre", "CLIENTE")).replace("_", "").upper() or "CLIENTE"
         folio_label = _safe_name(serie_folio or folio or "CI").upper()
         uuid_short = _safe_name(uuid).upper()[:8] or "SINUUID"
-        filename = "_".join(["CARTA_INGRESO", issuer, receptor_name, folio_label, uuid_short])
+        operador = next((node for node in root.iter() if str(node.tag).split("}")[-1] == "TiposFigura" and _attr(node, "TipoFigura") == "01"), None)
+        chofer = _safe_name(_attr(operador, "NombreFigura", "SIN_CHOFER")).replace("_", " ") or "SIN CHOFER"
+        filename = f"CARTA INGRESO - {chofer} - {folio_label}"
         return FiscalPdfInfo(
             uuid=uuid,
             tipo=tipo,
@@ -322,6 +324,7 @@ def generar_pdf_ingreso_carta_porte_desde_xml(
         logo_data_url=logo_data_url,
         pdf_theme=pdf_theme,
         operational_context=operational_context,
+        anexo_ingreso=True,
     )
     writer = PdfWriter()
     for pdf_bytes in (ingreso_pdf, carta_porte_pdf):
@@ -975,7 +978,7 @@ def _seals_block(root, timbre, qr, Table, TableStyle, Paragraph, styles, colors,
         [Paragraph("<b>Sello digital del SAT</b>", styles["TinyBold"])],
         [Paragraph(_text(_short(_attr(timbre, "SelloSAT"), 620)), styles["Seal"])],
         [Paragraph("<b>Cadena original del complemento de certificación digital del SAT</b>", styles["TinyBold"])],
-        [Paragraph(_text(_short(_attr(timbre, "SelloCFD"), 620)), styles["Seal"])],
+        [Paragraph(_text("||" + "|".join(_attr(timbre, key) for key in ("Version", "UUID", "FechaTimbrado", "RfcProvCertif")) + ("|" + _attr(timbre, "Leyenda") if _attr(timbre, "Leyenda") else "") + "|" + _attr(timbre, "SelloCFD") + "|" + _attr(timbre, "NoCertificadoSAT") + "||"), styles["Seal"])],
     ]
     seal_table = Table(seal_rows, colWidths=[5.58 * 72])
     seal_table.setStyle(TableStyle([
