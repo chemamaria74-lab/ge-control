@@ -189,16 +189,17 @@ function switchPortalTab(tab, subtab=''){
     inventario: ['inventario', subtab || 'estaciones']
   };
   const [mainTab, nextSubtab] = legacy[tab] || [tab, subtab];
-  ['facturacion','clientes','carta-porte','inventario'].forEach(name => {
+  ['facturacion','clientes','carta-porte','inventario','ventas-dia'].forEach(name => {
     document.getElementById(`tab-${name}`)?.classList.toggle('active', name === mainTab);
   });
-  ['facturacion','clientes','carta-porte','inventario'].forEach(name => {
+  ['facturacion','clientes','carta-porte','inventario','ventas-dia'].forEach(name => {
     document.getElementById(`panel-${name}`)?.classList.toggle('active', name === mainTab);
   });
   if(mainTab !== 'carta-porte') resetCartaPorteState({keepStatus:true});
   if(mainTab === 'facturacion') switchBillingTab(nextSubtab || 'facturar');
   if(mainTab === 'clientes') switchClientsTab(nextSubtab || 'clientes');
   if(mainTab === 'inventario') switchInventoryTab(nextSubtab || 'estaciones');
+  if(mainTab === 'ventas-dia') openDailySales();
   if(mainTab === 'carta-porte') {
     if(ACTIVE_CP_TAB === 'configuracion') renderAssistantCpCatalogs();
     else renderCartaPorteWizard();
@@ -533,7 +534,8 @@ function clienteDiscountFields(c){
 }
 function clienteHasActiveDiscount(c){
   const d = clienteDiscountFields(c);
-  if(!d.activo || d.tipo === 'sin_descuento') return false;
+  const day=String(document.getElementById('fechaEmision')?.value||todayKey()).slice(0,10);
+  if(!d.activo || d.tipo === 'sin_descuento' || (d.vigencia_inicio&&day<d.vigencia_inicio)||(d.vigencia_fin&&day>d.vigencia_fin)) return false;
   if(d.tipo === 'precio_especial') return d.precio_especial_litro > 0;
   return d.valor > 0;
 }
@@ -576,15 +578,15 @@ function applyClienteDiscount(c){
     setUnitPrice(d.precio_especial_litro, 'client_discount');
     if(descuentoTipo) descuentoTipo.value = 'sin_descuento';
     if(descuento) descuento.value = '0';
-    if(window.descuentoHelp) descuentoHelp.textContent = 'Precio especial autorizado del cliente aplicado automáticamente. Puedes modificar el precio para esta factura.';
+    if(window.descuentoHelp) descuentoHelp.textContent = 'Precio especial autorizado del cliente aplicado automáticamente. Para cambiarlo, actualiza la ficha del cliente.';
     updateDiscountMode();
     return;
   }
   if(descuentoTipo) descuentoTipo.value = d.tipo === 'total_pesos' ? 'total_pesos' : 'por_litro';
   if(descuento){
-    descuento.value = String(d.valor || 0);
+    descuento.value = String(d.tipo==='porcentaje'?invoiceRound(effectiveUnitPrice()*Number(d.valor||0)/100,6):d.valor||0);
   }
-  if(window.descuentoHelp) descuentoHelp.textContent = 'Descuento autorizado del cliente aplicado automáticamente. Puedes modificarlo para esta factura.';
+  if(window.descuentoHelp) descuentoHelp.textContent = 'Descuento autorizado del cliente aplicado automáticamente. Para cambiarlo, actualiza la ficha del cliente.';
   updateDiscountMode();
 }
 function markManualDiscount(){
@@ -705,8 +707,9 @@ function setClientesTabDefaults(){
   EDIT_CLIENT_ID = null;
   if(clienteFormTitle) clienteFormTitle.textContent = 'Agregar cliente';
   if(btnGuardarCliente) btnGuardarCliente.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Guardar cliente';
-  cliRfc.value = 'XAXX010101000';
-  cliNombre.value = 'PUBLICO EN GENERAL';
+  cliRfc.value = '';
+  cliNombre.value = '';
+  if(window.cliRequiereFactura){cliRequiereFactura.value='1';cliTelefono.value='';cliDireccion.value='';updateClientFiscalForm();}
   cliCp.value = issuerCp();
   cliEmail.value = '';
   if(window.cliEmailAdicional1) cliEmailAdicional1.value = '';

@@ -74,7 +74,7 @@ async function loadClientes(){
   const data = await api('/api/internal-auth/gas-lp/clientes');
   const selectedId = clienteSelect.value;
   CLIENTES = data.clientes || [];
-  clienteSelect.innerHTML = '<option value="">Público en general</option>' + CLIENTES.map(c=>`<option value="${esc(c.id)}">${esc(c.nombre)} · ${esc(c.rfc)}</option>`).join('');
+  clienteSelect.innerHTML = '<option value="">Público en general</option>' + CLIENTES.filter(clienteFacturable).map(c=>`<option value="${esc(c.id)}">${esc(c.nombre)} · ${esc(c.rfc)}</option>`).join('');
   if(selectedId) clienteSelect.value = selectedId;
   syncClienteComboboxSelection();
   selectCliente();
@@ -85,7 +85,7 @@ function renderClientesList(){
   const q = String(document.getElementById('clienteSearch')?.value || '').trim().toLowerCase();
   const rows = CLIENTES.filter(c => {
     if(!q) return true;
-    return [c.nombre,c.rfc,c.cp,c.regimen_fiscal,c.uso_cfdi,c.email_facturacion,c.email,...clienteEmailAdicionales(c)].some(v => String(v || '').toLowerCase().includes(q));
+    return [c.nombre,c.rfc,c.cp,c.telefono,c.direccion,c.regimen_fiscal,c.uso_cfdi,c.email_facturacion,c.email,...clienteEmailAdicionales(c)].some(v => String(v || '').toLowerCase().includes(q));
   });
   clientesCount.textContent = `${CLIENTES.length} cliente${CLIENTES.length === 1 ? '' : 's'}`;
   clientesList.innerHTML = rows.length ? rows.map(c=>{
@@ -95,10 +95,10 @@ function renderClientesList(){
       <i class="fa-solid fa-user"></i>
       <div>
         <b>${esc(c.nombre)}</b>
-        <span class="muted">${esc(c.rfc)} · CP ${esc(c.cp||'—')} · Régimen ${esc(c.regimen_fiscal||'616')} · ${esc(c.uso_cfdi||'S01')} · ${esc(emails)}</span>
+        <span class="muted">${clienteFacturable(c)?esc(c.rfc)+' · CP '+esc(c.cp||'—'):'Sin datos fiscales'}${c.telefono?' · '+esc(c.telefono):''} · ${esc(emails)}</span>
       </div>
       <div class="client-actions">
-        <button class="btn ghost" type="button" onclick="selectClienteFromList(${Number(c.id)})"><i class="fa-solid fa-check"></i> Usar</button>
+        ${clienteFacturable(c)?`<button class="btn ghost" type="button" onclick="selectClienteFromList(${Number(c.id)})"><i class="fa-solid fa-check"></i> Usar</button>`:""}
         <button class="btn ghost icon-btn" title="Editar cliente" type="button" onclick="editCliente(${Number(c.id)})"><i class="fa-solid fa-pen-to-square"></i></button>
         <button class="btn ghost icon-btn danger" title="Eliminar cliente" type="button" onclick="deleteCliente(${Number(c.id)})"><i class="fa-solid fa-trash-can"></i></button>
       </div>
@@ -128,7 +128,7 @@ function normalizeSatRfcInput(input){
 }
 function clienteComboboxRows(){
   const q = clienteSearchText(clienteSearchSelect?.value).trim();
-  return CLIENTES.filter(c => !q || clienteSearchText(`${c.nombre || ''} ${c.rfc || ''}`).includes(q));
+  return CLIENTES.filter(c => clienteFacturable(c) && (!q || clienteSearchText(`${c.nombre || ''} ${c.rfc || ''}`).includes(q)));
 }
 function renderClienteCombobox(){
   if(!window.clienteOptions) return;
@@ -207,8 +207,9 @@ document.addEventListener('mousedown',event=>{
 });
 function openClienteFormFromTab(){
   setClientesTabDefaults();
+  [...cliTipoDescuento.options].find(o=>o.value==='porcentaje')?.remove();
   clienteFormClientes.classList.remove('hide');
-  cliRfc.focus();
+  cliNombre.focus();
 }
 function cancelClienteForm(){
   clienteFormClientes.classList.add('hide');
@@ -220,6 +221,10 @@ function editCliente(id){
   EDIT_CLIENT_ID = Number(id);
   clienteFormTitle.textContent = 'Editar cliente';
   btnGuardarCliente.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Guardar cambios';
+  cliRequiereFactura.value=clienteFacturable(c)?'1':'0';
+  cliTelefono.value=c.telefono||c.metadata?.telefono||'';
+  cliDireccion.value=c.direccion||c.metadata?.direccion||'';
+  updateClientFiscalForm();
   cliRfc.value = c.rfc || '';
   cliNombre.value = c.nombre || '';
   cliCp.value = c.cp || '';
@@ -232,7 +237,12 @@ function editCliente(id){
   if(window.cliLimiteCredito) cliLimiteCredito.value = credit.limite_credito ?? '';
   const discount = clienteDiscountFields(c);
   if(window.cliDescuentoActivo) cliDescuentoActivo.value = clienteHasActiveDiscount(c) ? '1' : '0';
-  if(window.cliTipoDescuento) cliTipoDescuento.value = discount.tipo || 'sin_descuento';
+  if(window.cliTipoDescuento){
+    const legacyPercent=[...cliTipoDescuento.options].find(o=>o.value==='porcentaje');
+    if(legacyPercent)legacyPercent.remove();
+    if(discount.tipo==='porcentaje')cliTipoDescuento.add(new Option('Porcentaje','porcentaje'));
+    cliTipoDescuento.value=discount.tipo||'sin_descuento';
+  }
   if(window.cliDescuentoValor) cliDescuentoValor.value = discount.tipo === 'precio_especial' ? (discount.precio_especial_litro || '') : (discount.valor || '');
   updateClientCreditForm();
   updateClientDiscountForm();
@@ -243,8 +253,14 @@ function editCliente(id){
   setClientesFeedback(`Editando cliente: ${c.nombre || c.rfc || id}`);
 }
 
+function clienteFacturable(c){return c?.requiere_factura!==false && c?.metadata?.requiere_factura!==false;}
+function updateClientFiscalForm(){
+  const enabled=cliRequiereFactura.value==='1';
+  cliFiscalFields.classList.toggle('hide',!enabled);
+}
 function updateClientCreditForm(){
   const enabled = cliCreditoHabilitado?.value === '1';
+  document.getElementById('cliCreditDetails')?.classList.toggle('hide',!enabled);
   if(cliDiasCredito){
     cliDiasCredito.disabled = !enabled;
     if(!enabled) cliDiasCredito.value = '0';
@@ -254,12 +270,13 @@ function updateClientCreditForm(){
 
 function updateClientDiscountForm(){
   const active = cliDescuentoActivo?.value === '1';
+  document.getElementById('cliDiscountDetails')?.classList.toggle('hide',!active);
   const type = active ? (cliTipoDescuento?.value || 'sin_descuento') : 'sin_descuento';
   if(!active && cliTipoDescuento) cliTipoDescuento.value = 'sin_descuento';
   const visible = active && type !== 'sin_descuento';
   if(cliDescuentoValorField) cliDescuentoValorField.classList.toggle('hide', !visible);
   if(cliDescuentoValorLabel){
-    cliDescuentoValorLabel.textContent = type === 'precio_especial' ? 'Precio especial por litro con IVA' : (type === 'total_pesos' ? 'Descuento total' : 'Descuento por litro');
+    cliDescuentoValorLabel.textContent = type === 'precio_especial' ? 'Precio especial por litro con IVA' : (type === 'total_pesos' ? 'Descuento total' : type === 'porcentaje' ? 'Porcentaje (%)' : 'Descuento por litro');
   }
   if(cliDescuentoValor){
     cliDescuentoValor.disabled = !visible;
@@ -279,6 +296,7 @@ function validateClientDiscountPayload(){
   const value = decimalInputValue(cliDescuentoValor?.value || 0);
   if(!active) return {ok:true, payload:{descuento_activo:false,tipo_descuento_cliente:'sin_descuento',descuento_valor:0,precio_especial_litro:0}};
   if(type === 'sin_descuento') return {ok:false, message:'Selecciona el tipo de descuento autorizado.'};
+  if(type==='porcentaje'&&(value<=0||value>100))return {ok:false,message:'Captura un porcentaje mayor a 0 y hasta 100.'};
   if(['por_litro','total_pesos'].includes(type) && value <= 0) return {ok:false, message:'El descuento debe ser un número mayor a cero.'};
   if(type === 'precio_especial' && value <= 0) return {ok:false, message:'El precio especial por litro debe ser mayor a cero.'};
   return {

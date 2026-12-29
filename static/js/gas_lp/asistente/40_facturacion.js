@@ -188,6 +188,8 @@ async function saveClienteFromTab(){
     const currentCredit = clienteCreditFields(currentClient);
     const currentDiscount = clienteDiscountFields(currentClient);
     const payload = {
+      requiere_factura:cliRequiereFactura.value==='1',
+      telefono:cliTelefono.value, direccion:cliDireccion.value,
       rfc:normalizeSatRfc(cliRfc.value),
       nombre:cliNombre.value,
       cp:cliCp.value,
@@ -218,15 +220,14 @@ async function saveClienteFromTab(){
     await loadClientes();
     renderDashboard();
     renderDescuentosList();
-    clienteSelect.value = String(savedId);
-    selectCliente();
+    if(payload.requiere_factura){clienteSelect.value = String(savedId);selectCliente();}
     const saved = CLIENTES.find(c => String(c.id) === String(savedId)) || data.cliente || payload;
     const savedName = saved?.nombre || payload.nombre || 'cliente';
     const savedRfc = saved?.rfc || payload.rfc || '';
     clienteFormClientes.classList.add('hide');
     const actionLabel = data.message || (data.reused ? 'Cliente existente reutilizado' : (wasEdit ? 'Cliente actualizado' : 'Cliente guardado'));
-    setClientesFeedback(`${actionLabel} y seleccionado para facturar: ${savedName}${savedRfc ? ` · ${savedRfc}` : ''}.`);
-    setStatus('facturaMsg',`Cliente listo para facturar: ${savedName}.`);
+    setClientesFeedback(`${actionLabel}: ${savedName}${savedRfc ? ` · ${savedRfc}` : ''}.`);
+    if(payload.requiere_factura)setStatus('facturaMsg',`Cliente listo para facturar: ${savedName}.`);
   }catch(e){ setClientesFeedback(e.message,false); }
   finally{
     if(btnGuardarCliente){
@@ -440,6 +441,30 @@ function syncPaymentMethod(){
     if(formaPago.value === '99') formaPago.value = '01';
   }
 }
+function showCustomerPolicyBlock(message,client,field){
+  setStatus('facturaMsg',message,false);
+  if(!client?.id)return;
+  const button=document.createElement('button');
+  button.type='button';button.className='btn ghost sm';button.textContent=field==='cliCreditoHabilitado'?'Configurar crédito':field==='cliDescuentoActivo'?'Configurar descuento':'Editar cliente';
+  button.onclick=()=>{switchPortalTab('clientes','clientes');editCliente(Number(client.id));document.getElementById(field)?.focus()};
+  facturaMsg.append(' ',button);
+}
+function validateInvoiceCustomerPolicy(){
+  if(tipoOperacion.value!=='venta')return true;
+  const client=CLIENTES.find(c=>String(c.id)===String(clienteSelect.value));
+  if(!clienteSelect.value||String(client?.rfc||'').toUpperCase()==='XAXX010101000')return true;
+  if(!client){setStatus('facturaMsg','Cliente no encontrado. Actualiza Clientes y vuelve a seleccionarlo.',false);return false;}
+  if(metodoPago.value==='PPD'&&(!clienteCreditFields(client).credito_habilitado||clienteCreditFields(client).dias_credito<=0)){
+    showCustomerPolicyBlock('Cliente sin crédito configurado. Habilita Apto para crédito y captura los días de crédito.',client,'cliCreditoHabilitado');return false;
+  }
+  const policy=clienteDiscountFields(client),raw=Number(descuento.value||0),base=facilityUnitPrice(selectedFacility())||configuredUnitPrice(),price=effectiveUnitPrice();
+  const active=clienteHasActiveDiscount(client),mode=descuentoTipo.value;
+  const maximum=policy.tipo==='porcentaje'?price*Number(policy.valor||0)/100:Number(policy.valor||0);
+  const badDiscount=raw>0&&(!active||policy.tipo==='precio_especial'||(policy.tipo==='total_pesos'?mode!=='total_pesos':mode!=='por_litro')||raw>maximum+.00001);
+  const badPrice=base>0&&price<base-.00001&&(!active||policy.tipo!=='precio_especial'||Math.abs(price-Number(policy.precio_especial_litro||0))>.00001);
+  if(badDiscount||badPrice){showCustomerPolicyBlock('El descuento o precio no coincide con lo autorizado. Actualiza la ficha del cliente.',client,'cliDescuentoActivo');return false;}
+  return true;
+}
 async function crearFactura(){
   if(isStamping){
     setStatus('facturaMsg','Ya se está timbrando esta factura. Espera a que termine el proceso.',false);
@@ -455,6 +480,7 @@ async function crearFactura(){
   if(!facilitySelect.value){ setStatus('facturaMsg','Selecciona la instalación origen. Es obligatoria para control operativo GE Control.',false); facilitySelect.focus(); return; }
   if(!formStateMatches()){ setStatus('facturaMsg','Los datos del formulario no coinciden con la instalación u operación actual. Limpia y vuelve a capturar.',false); return; }
   const isTraspaso = tipoOperacion.value === 'traspaso';
+  if(!isTraspaso&&!validateInvoiceCustomerPolicy())return;
   const precioVal = effectiveOperationUnitPrice(isTraspaso);
   const invoicePreview = buildInvoicePreview(isTraspaso);
   const descuentoGrossVal = invoicePreview.descuento_total_aplicado;
@@ -700,7 +726,9 @@ async function crearFactura(){
       setStatus('facturaMsg',`${backendDetail.message || 'Esta factura ya existe.'}${uuid ? ` UUID: ${uuid}` : ''}${id ? ` Factura ID: ${id}` : ''}`, false);
       return;
     }
-    setStatus('facturaMsg', isTraspaso ? transferErrorText(backendDetail, e.message) : detailText(backendDetail, e.message), false);
+    if(!isTraspaso&&['gas_lp_cliente_credito_requerido','gas_lp_cliente_descuento_requerido'].includes(backendDetail?.code)){
+      showCustomerPolicyBlock(backendDetail.message,CLIENTES.find(c=>String(c.id)===String(clienteSelect.value)),backendDetail.code==='gas_lp_cliente_credito_requerido'?'cliCreditoHabilitado':'cliDescuentoActivo');
+    }else setStatus('facturaMsg', isTraspaso ? transferErrorText(backendDetail, e.message) : detailText(backendDetail, e.message), false);
   }
   finally{
     isStamping = false;
