@@ -1324,6 +1324,11 @@
 <div class="main-panel" id="mpanel-precios">
 <section class="card weekly-price-panel" id="weeklyPricePanel" aria-labelledby="weeklyPriceTitle">
   <h2 id="weeklyPriceTitle">Precios semanales de Gas LP</h2>
+  <details id="weeklyZones" class="weekly-price-help"><summary>Municipios atendidos por la empresa</summary>
+    <div id="weeklyZonesList" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:5px;margin:10px 0"></div>
+    <div class="weekly-price-form-actions"><button type="button" class="btn-save" id="weeklyZonesSave" disabled>Guardar municipios</button><button type="button" class="btn-save weekly-price-clear" id="weeklyZonesLoad">Actualizar</button></div>
+    <p id="weeklyZonesStatus" role="status"></p>
+  </details>
   <div class="weekly-price-search">
     <label for="weeklyPriceDate">¿Qué semana quieres consultar?</label>
     <div class="weekly-price-form-actions">
@@ -1355,6 +1360,7 @@
     <div class="weekly-price-result-actions">
       <a id="weeklyPriceSource" target="_blank" rel="noopener" hidden>Ver PDF oficial</a>
       <button type="button" class="btn-save" id="weeklyPriceShare" hidden>Compartir imagen</button>
+      <button type="button" class="btn-save" id="weeklyPricePublish">Publicar precios para ventas</button>
       <button type="button" class="btn-save" id="weeklyPriceDownload"><i class="fa-solid fa-download" aria-hidden="true"></i> Descargar PNG</button>
     </div>
     <table>

@@ -174,3 +174,52 @@ def fetch_weekly_prices(day: date) -> dict:
     if not available:
         raise httpx.RequestError("No se pudo consultar gob.mx.")
     raise LookupError("No encontramos un PDF de la CNE para esa fecha. Verifica la fecha o carga el PDF si ya lo tienes.")
+
+
+def sales_zone_catalog():
+    return [{"municipio": key, "estado": state, "nombre": name}
+            for key, state, name in MUNICIPIOS]
+
+
+def sales_zones(sb, owner_id, profile_id):
+    rows = sb.table("gas_lp_zonas_venta").select("municipios").eq("user_id", owner_id).eq("perfil_id", profile_id).limit(1).execute().data or []
+    return rows[0]["municipios"] if rows else []
+
+
+def sales_week(sb, owner_id, profile_id, day):
+    rows = (sb.table("gas_lp_precios_venta_semana").select("inicio,fin,filas")
+            .eq("user_id", owner_id).eq("perfil_id", profile_id)
+            .lte("inicio", str(day)).gte("fin", str(day)).order("inicio", desc=True)
+            .limit(1).execute().data or [])
+    return rows[0] if rows else None
+
+
+def sales_zone_price(week, municipality, product):
+    if not week:
+        return Decimal("0")
+    row = next((r for r in week["filas"] if r["municipio"] == municipality), None)
+    if not row:
+        return Decimal("0")
+    if product == "litros":
+        return Decimal(row["litro"])
+    if municipality in SIN_CILINDRO:
+        return Decimal("0")
+    if product in {"c10", "c20", "c30", "c45"}:
+        return Decimal(row["kilo"]) * int(product[1:])
+    return Decimal("0")
+
+
+def publish_sales_week(sb, owner_id, profile_id, result):
+    from datetime import datetime, timezone
+    span = _price_period(result["vigencia"])
+    if not span or (span[1] - span[0]).days != 6 or span[0].weekday() != 6:
+        raise ValueError("La vigencia debe ser de domingo a sábado.")
+    if not sales_zones(sb, owner_id, profile_id):
+        raise ValueError("Primero guarda los municipios atendidos por esta empresa.")
+    row = {"user_id": owner_id, "perfil_id": profile_id, "inicio": str(span[0]),
+           "fin": str(span[1]), "filas": result["filas"], "fuente_url": result.get("fuente_url"),
+           "published_at": datetime.now(timezone.utc).isoformat()}
+    saved = sb.table("gas_lp_precios_venta_semana").upsert(row, on_conflict="user_id,perfil_id,inicio").execute().data or []
+    if not saved:
+        raise RuntimeError("No se pudo publicar la semana.")
+    return {"inicio": row["inicio"], "fin": row["fin"]}

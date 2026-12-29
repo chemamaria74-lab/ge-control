@@ -1,13 +1,13 @@
 <section id="panel-ventas-dia" class="tab-panel">
   <div class="work-grid daily-sale-grid">
     <form class="card daily-sale-form" id="dailySaleForm">
-      <div class="section-title"><h2>Venta del día</h2><span class="pill" id="dailySaleDate"></span></div>
+      <div class="section-title"><h2>Venta del día</h2><div class="toolbar"><span class="pill" id="dailySaleDate"></span><button type="button" class="btn ghost sm" id="dailyClear">Limpiar captura</button></div></div>
       <p class="daily-pilot-note">Modo prueba · No modifica inventario fiscal ni timbra facturas.</p>
       <div class="form-grid">
         <div><label>Almacén / tipo</label><select id="dailySourceType"><option value="vehiculo">Vehículo / pipa / cilindrera</option><option value="instalacion">Estación / planta / bodega</option></select></div>
         <div><label>Unidad o instalación</label><select id="dailySource" required></select></div>
-        <div><label>Producto</label><select id="dailyProduct"><option value="litros">Gas LP (litros)</option><option value="c10">Cilindro 10 kg</option><option value="c20">Cilindro 20 kg</option><option value="c30">Cilindro 30 kg</option><option value="c45">Cilindro 45 kg</option></select></div>
-        <div><label>Precio registrado</label><input id="dailyPrice" readonly></div>
+        <div><label>Municipio / zona</label><select id="dailyZone" required><option value="">Cargando zonas…</option></select></div><div><label>Producto</label><select id="dailyProduct"><option value="litros">Gas LP (litros)</option><option value="c10">Cilindro 10 kg</option><option value="c20">Cilindro 20 kg</option><option value="c30">Cilindro 30 kg</option><option value="c45">Cilindro 45 kg</option></select></div>
+        <div><label>Precio vigente (IVA incluido)</label><input id="dailyPrice" readonly><small id="dailyPriceValidity" class="muted"></small> <button type="button" class="daily-link" id="dailyPriceReload">Actualizar precio</button></div><div id="dailyCatalogStatus" class="status" aria-live="polite"></div>
         <div><label>Vendedor</label><select id="dailySeller"></select></div>
         <div><label>Ayudante</label><select id="dailyHelper"></select></div>
         <div><label id="dailyStartLabel">Lectura inicial</label><input id="dailyStart" type="number" min="0" step=".0001" required></div>
@@ -17,17 +17,23 @@
         <div id="dailyEntriesWrap" class="hide"><label>Entradas de piezas</label><input id="dailyEntries" type="number" min="0" step="1" value="0"></div>
       </div>
       <div id="dailyOpeningHint" class="status"></div>
-      <div class="daily-summary"><div><small>Cantidad calculada</small><strong id="dailyQuantity">—</strong></div><div><small>Venta calculada</small><strong id="dailyTotal">—</strong></div></div>
+      <div id="dailyReadingError" class="status" aria-live="polite"></div>
+      <details class="daily-detail"><summary>Ajustes de despacho <span id="dailyAdjustSummary"></span></summary><div class="form-grid" id="dailyAdjustments"></div><small>Solo salidas incluidas en la lectura o existencias, que no fueron venta.</small></details>
+      <div class="daily-summary"><div><small>Cantidad vendida</small><strong id="dailyQuantity">—</strong><small id="dailyGrossQuantity"></small></div><div><small>Venta calculada</small><strong id="dailyTotal">—</strong></div></div>
       <h3>Rubros de venta</h3>
       <div id="dailySectors" class="daily-categories"></div>
       <div id="dailySectorCheck" class="muted"></div>
+      <details class="daily-detail"><summary>Descuentos de contado y crédito</summary><div class="form-grid" id="dailyDiscounts"></div></details>
+      <div class="daily-settlement-line"><span>Venta bruta: <b id="dailyGross">$0.00</b></span><span>Descuentos: <b id="dailyDiscountTotal">$0.00</b></span></div>
       <h3>Liquidación</h3>
       <div id="dailyMethods" class="form-grid"></div>
       <div class="daily-settlement-line"><span>Efectivo esperado: <b id="dailyExpectedCash">$0.00</b></span><span>Venta a crédito: <b id="dailyCreditTotal">$0.00</b></span></div>
       <div class="daily-summary"><div><small>Importe capturado</small><strong id="dailyCaptured">$0.00</strong></div><div><small>Diferencia por conciliar</small><strong id="dailyDifference">$0.00</strong></div></div>
-      <label class="checkline"><input type="checkbox" id="dailyConfirmed" required> Confirmo el desglose y la venta calculada.</label>
-      <div class="toolbar"><button class="btn" id="dailySave" type="submit" disabled>Guardar cierre de prueba</button><span id="dailySaleMsg" class="status"></span></div>
+      <details class="daily-detail"><summary>Depósitos y retiros de efectivo</summary><div class="form-grid" id="dailyDeposits"></div><div class="daily-settlement-line">Efectivo por depositar: <b id="dailyCashRemaining">$0.00</b></div></details>
+      <div id="dailyValidation" class="status" aria-live="polite"></div>
+      <div class="toolbar"><button class="btn" id="dailySave" type="submit" disabled>Revisar y guardar</button><span id="dailySaleMsg" class="status"></span></div>
     </form>
     <aside class="card"><div class="section-title"><h2>Ventas de hoy</h2><button class="btn ghost sm" type="button" onclick="loadDailySales()">Actualizar</button></div><div id="dailySalesRows" class="list"><div class="empty">Sin consulta.</div></div></aside>
   </div>
+  <dialog id="dailyConfirmDialog" class="daily-confirm"><h2>Confirmar cierre de venta</h2><div id="dailyConfirmContent"></div><div class="toolbar"><button class="btn ghost" type="button" id="dailyConfirmCancel">Regresar</button><button class="btn" type="button" id="dailyConfirmSave">Confirmar y guardar</button></div></dialog>
 </section>

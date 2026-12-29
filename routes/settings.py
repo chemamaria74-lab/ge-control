@@ -328,15 +328,18 @@ async def save_settings(
 @router.post("/settings/precios-gas-lp")
 def preview_weekly_gas_lp_prices(
     archivo: UploadFile = File(...),
+    publicar: bool = Form(False),
     authorization: str = Header(default=""),
     x_perfil_id: str = Header(default=""),
 ):
     from pypdf.errors import PdfReadError
-    from services.gas_lp_weekly_prices import calculate_weekly_prices
+    from services.gas_lp_weekly_prices import calculate_weekly_prices, publish_sales_week
+    from supabase_config import get_supabase_admin
 
     user_id, token = _auth(authorization)
     _deny_assistant_config(user_id, token)
-    _require_active_profile(user_id, _require_perfil_id(x_perfil_id))
+    perfil_id = _require_perfil_id(x_perfil_id)
+    _require_active_profile(user_id, perfil_id)
     limit = 8 * 1024 * 1024
     content = archivo.file.read(limit + 1)
     if len(content) > limit:
@@ -344,7 +347,10 @@ def preview_weekly_gas_lp_prices(
     if not content.startswith(b"%PDF-"):
         raise HTTPException(422, "Selecciona un archivo PDF válido.")
     try:
-        return calculate_weekly_prices(content)
+        result = calculate_weekly_prices(content)
+        if publicar is True:
+            result["publicado"] = publish_sales_week(get_supabase_admin(), user_id, perfil_id, result)
+        return result
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     except PdfReadError as exc:
@@ -354,18 +360,24 @@ def preview_weekly_gas_lp_prices(
 @router.post("/settings/precios-gas-lp/cne")
 def preview_cne_weekly_gas_lp_prices(
     fecha: date = Form(...),
+    publicar: bool = Form(False),
     authorization: str = Header(default=""),
     x_perfil_id: str = Header(default=""),
 ):
     import httpx
     from pypdf.errors import PdfReadError
-    from services.gas_lp_weekly_prices import fetch_weekly_prices
+    from services.gas_lp_weekly_prices import fetch_weekly_prices, publish_sales_week
+    from supabase_config import get_supabase_admin
 
     user_id, token = _auth(authorization)
     _deny_assistant_config(user_id, token)
-    _require_active_profile(user_id, _require_perfil_id(x_perfil_id))
+    perfil_id = _require_perfil_id(x_perfil_id)
+    _require_active_profile(user_id, perfil_id)
     try:
-        return fetch_weekly_prices(fecha)
+        result = fetch_weekly_prices(fecha)
+        if publicar is True:
+            result["publicado"] = publish_sales_week(get_supabase_admin(), user_id, perfil_id, result)
+        return result
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
     except httpx.HTTPError as exc:
@@ -374,3 +386,38 @@ def preview_cne_weekly_gas_lp_prices(
         raise HTTPException(422, str(exc)) from exc
     except PdfReadError as exc:
         raise HTTPException(422, "No se pudo leer el PDF publicado por la CNE.") from exc
+
+
+class SalesZonesPayload(BaseModel):
+    municipios: list[str]
+
+
+@router.get("/settings/precios-gas-lp/zonas")
+def read_sales_zones(authorization: str = Header(default=""), x_perfil_id: str = Header(default="")):
+    from services.gas_lp_weekly_prices import sales_zone_catalog, sales_zones
+    from supabase_config import get_supabase_admin
+    uid, token = _auth(authorization)
+    _deny_assistant_config(uid, token)
+    perfil = _require_perfil_id(x_perfil_id)
+    _require_active_profile(uid, perfil)
+    return {"catalogo": sales_zone_catalog(), "municipios": sales_zones(get_supabase_admin(), uid, perfil)}
+
+
+@router.put("/settings/precios-gas-lp/zonas")
+def save_sales_zones(payload: SalesZonesPayload, authorization: str = Header(default=""), x_perfil_id: str = Header(default="")):
+    from services.gas_lp_weekly_prices import sales_zone_catalog
+    from supabase_config import get_supabase_admin
+    uid, token = _auth(authorization)
+    _deny_assistant_config(uid, token)
+    perfil = _require_perfil_id(x_perfil_id)
+    _require_active_profile(uid, perfil)
+    allowed = {r["municipio"] for r in sales_zone_catalog()}
+    zones = sorted(set(payload.municipios))
+    if not set(zones) <= allowed:
+        raise HTTPException(400, "Selecciona municipios del catálogo disponible.")
+    saved = get_supabase_admin().table("gas_lp_zonas_venta").upsert(
+        {"user_id": uid, "perfil_id": perfil, "municipios": zones},
+        on_conflict="user_id,perfil_id").execute().data or []
+    if not saved:
+        raise HTTPException(500, "No se pudieron guardar las zonas.")
+    return {"municipios": zones}

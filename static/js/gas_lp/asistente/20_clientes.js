@@ -257,7 +257,7 @@ function editCliente(id){
   cliUso.value = c.uso_cfdi || 'S01';
   clienteFormClientes.classList.remove('hide');
   cliNombre.focus();
-  setClientesFeedback(`Editando cliente: ${c.nombre || c.rfc || id}`);
+  setClientesFeedback('');
 }
 
 function clienteFacturable(c){return c?.requiere_factura!==false && c?.metadata?.requiere_factura!==false;}
@@ -526,6 +526,7 @@ async function loadFacilities(){
   try{
     const data = await api('/api/internal-auth/gas-lp/facilities');
     FACILITIES = data.facilities || [];
+    if(typeof dailyFacilityState!=='undefined'){dailyFacilityState="Sin instalaciones registradas.";if(dailyMounted)dailyRefreshCatalogs();}
     const opts = FACILITIES.map(f=>`<option value="${esc(f.id)}">${esc(f.nombre)}${f.clave_instalacion ? ` [${esc(f.clave_instalacion)}]` : ''}</option>`).join('');
     facilitySelect.innerHTML = '<option value="">Selecciona instalación</option>' + opts;
     if(!(CATALOGOS.instalaciones || []).length) CATALOGOS.instalaciones = FACILITIES;
@@ -538,17 +539,18 @@ async function loadFacilities(){
     }
   }catch(e){
     FACILITIES = [];
+    if(typeof dailyFacilityState!=='undefined'){dailyFacilityState='No se pudieron cargar instalaciones. Actualiza la página.';if(dailyMounted)dailyRefreshCatalogs();}
     facilitySelect.innerHTML = '<option value="">No se pudieron cargar instalaciones</option>';
     renderDestinoFacilities();
     throw e;
   }
 }
 async function loadCatalogos(){
-  let data = {};
+  let data = {}, dailyCatalogFailed=false;
   try{
     data = await api('/api/internal-auth/gas-lp/catalogos?modulo=gas_lp');
   }catch(e){
-    data = {};
+    data = {};dailyCatalogFailed=true;
     if(document.getElementById('panel-carta-porte')?.classList.contains('active')){
       setStatus('cpMsg', e.message || 'No fue posible cargar catálogos de Carta Porte.', false);
     }
@@ -566,6 +568,7 @@ async function loadCatalogos(){
     instalaciones:catalogInstallations||[],
     mercancias:data.mercancias||[]
   };
+  if(typeof dailyCatalogState!=='undefined'){dailyCatalogState=dailyCatalogFailed?"No se pudieron cargar catálogos. Actualiza la página.":"Sin unidades registradas en Carta Porte.";if(dailyMounted)dailyRefreshCatalogs();}
   choferSelect.innerHTML = '<option value="">Selecciona chofer</option>' + CATALOGOS.choferes.map(c=>`<option value="${esc(c.id)}">${esc(c.nombre)}${c.rfc ? ` · ${esc(c.rfc)}` : ''}</option>`).join('');
   vehiculoSelect.innerHTML = '<option value="">Selecciona vehículo</option>' + CATALOGOS.vehiculos.map(v=>`<option value="${esc(v.id)}">${esc(v.placas)}${v.config_vehicular ? ` · ${esc(v.config_vehicular)}` : ''}</option>`).join('');
   filterRutasForTransfer();

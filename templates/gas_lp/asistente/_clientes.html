@@ -18,22 +18,22 @@
       </div>
       <div id="clientesNotice" class="status" aria-live="polite"></div>
       <div id="clienteFormClientes" class="card hide" style="box-shadow:none;margin-bottom:12px;background:#fbfaf8">
-        <h3 id="clienteFormTitle" class="client-form-title">Agregar cliente</h3>
-        <div class="form-grid client-compact-grid">
+        <h3 id="clienteFormTitle" class="client-form-title">Agregar cliente</h3><div class="client-group-title">Contacto y entrega</div>
+        <div class="form-grid client-compact-grid client-contact-grid">
           <div><label>Nombre / razón social</label><input id="cliNombre" autocomplete="organization"></div>
           <div><label>¿Requiere factura?</label><select id="cliRequiereFactura" onchange="updateClientFiscalForm()"><option value="1">Sí</option><option value="0">No</option></select></div>
           <div><label>Teléfono</label><input id="cliTelefono" type="tel" maxlength="40"></div>
           <div><label>Correo principal</label><input id="cliEmail" type="email"></div>
           <div class="client-full"><label>Dirección de entrega</label><input id="cliDireccion" maxlength="500" placeholder="Calle, número, colonia y municipio"></div>
         </div>
-        <div id="cliFiscalFields" class="form-grid client-compact-grid client-policy">
+        <div id="cliFiscalFields" class="form-grid client-compact-grid client-policy client-fiscal-grid"><div class="client-group-title client-full">Datos fiscales</div>
           <div><label>RFC</label><input id="cliRfc" maxlength="13" autocapitalize="characters" spellcheck="false" title="Se permiten letras, números, Ñ y &amp;, conforme al RFC del SAT." oninput="normalizeSatRfcInput(this)"></div>
           <div><label>CP fiscal</label><input id="cliCp" inputmode="numeric" maxlength="5"></div>
           <div><label>Régimen fiscal</label><select id="cliRegimen"></select></div>
           <div><label>Uso CFDI</label><select id="cliUso"></select></div>
-          <div class="client-full"><label>Correo adicional</label><input id="cliEmailAdicional1" type="email"></div>
+          <div class="client-email-extra"><label>Correo adicional</label><input id="cliEmailAdicional1" type="email"></div>
         </div>
-        <div class="client-policy">
+        <div class="client-policy client-commercial"><div class="client-group-title">Condiciones comerciales</div>
           <div class="client-policy-line">
             <label for="cliCreditoHabilitado">Apto para crédito</label><select id="cliCreditoHabilitado" onchange="updateClientCreditForm()"><option value="0">No</option><option value="1">Sí</option></select>
             <div id="cliCreditDetails" class="client-policy-details hide"><label>Días <input id="cliDiasCredito" type="number" min="1" max="365" step="1" value="0"></label><label>Límite (opcional) <input id="cliLimiteCredito" type="number" min="0" step="0.01" placeholder="Sin límite"></label></div>

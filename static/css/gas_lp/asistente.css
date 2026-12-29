@@ -59,3 +59,33 @@ main{padding-top:12px}
 .daily-sale-form .checkline{display:flex;margin:8px 0}
 @media(max-width:900px){.daily-sale-grid{grid-template-columns:1fr}.daily-categories{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .daily-settlement-line{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;margin-top:8px;color:var(--muted)}.daily-settlement-line b{color:var(--ink,#222)}
+
+/* Compact operational forms */
+#clienteFormClientes{background:#fff!important;max-width:1040px;padding:16px!important}
+#clienteFormClientes .client-group-title{font-size:12px;color:#742031;font-weight:700;margin:3px 0 7px}
+#clienteFormClientes .client-contact-grid{grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr)}
+#clienteFormClientes .client-contact-grid>div:nth-child(4){grid-column:1/2}
+#clienteFormClientes .client-contact-grid>div:nth-child(5){grid-column:2/-1}
+#clienteFormClientes .client-fiscal-grid{grid-template-columns:minmax(0,1fr) minmax(0,.65fr) minmax(0,1.4fr)}
+#clienteFormClientes .client-fiscal-grid>div:nth-child(4){grid-column:3}
+#clienteFormClientes .client-fiscal-grid>div:nth-child(5){grid-column:1/3}
+#clienteFormClientes .client-commercial{display:grid;gap:5px}
+#clienteFormClientes .client-policy-line{display:grid;grid-template-columns:155px 70px minmax(0,1fr);align-items:center;min-height:42px;border-bottom:1px solid #eeeae6;padding-bottom:5px}
+#clienteFormClientes .client-policy-line>label{min-width:0}
+#clienteFormClientes .client-policy-details{max-width:490px}
+#clienteFormClientes .client-policy-details input{font-weight:400}
+.daily-detail{border:1px solid #e2ded8;border-radius:7px;margin:8px 0;padding:9px 10px}
+.daily-detail summary{cursor:pointer;font-weight:650;font-size:13px}
+.daily-detail summary span{float:right;color:var(--muted)}
+.daily-detail[open] summary{margin-bottom:10px}
+.daily-detail small{font-size:11px;color:var(--muted)}
+.daily-confirm{width:min(460px,calc(100vw - 28px));border:1px solid #ded8d3;border-radius:12px;padding:20px;color:#262322;box-shadow:0 15px 55px #0003}
+.daily-confirm::backdrop{background:#20151a80}
+.daily-confirm h2{font-size:19px;margin:0 0 12px}
+.daily-confirm-row{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid #eeeae6;font-size:13px}
+.daily-confirm-row b{text-align:right}
+.daily-confirm .toolbar{justify-content:flex-end;margin-top:16px}
+#dailyReadingError,#dailyValidation{color:#a51d2d;font-size:12px}
+@media(max-width:740px){#clienteFormClientes .client-contact-grid,#clienteFormClientes .client-fiscal-grid{grid-template-columns:1fr 1fr}#clienteFormClientes .client-contact-grid>div:nth-child(n),#clienteFormClientes .client-fiscal-grid>div:nth-child(n){grid-column:auto}#clienteFormClientes .client-full,#clienteFormClientes .client-group-title{grid-column:1/-1!important}#clienteFormClientes .client-policy-line{grid-template-columns:1fr 75px}#clienteFormClientes .client-policy-details{grid-column:1/-1}}
+
+.daily-link{font:inherit;font-size:11px;border:0;background:none;color:#742031;text-decoration:underline;cursor:pointer;padding:3px 0}

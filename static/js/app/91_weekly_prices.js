@@ -12,6 +12,42 @@
 
   let ready = null;
   let revision = 0;
+  let zonesProfile=null,zonesRevision=0;
+  const zonesList=node('weeklyZonesList'),zonesStatus=node('weeklyZonesStatus'),zonesSave=node('weeklyZonesSave');
+  async function loadZones(){
+    const profile=perfilId(),version=++zonesRevision;
+    zonesProfile=null;zonesSave.disabled=true;zonesList.replaceChildren();zonesStatus.textContent='Cargando municipios…';
+    try{
+      const response=await fetch('/api/settings/precios-gas-lp/zonas',{headers:authHeader()});
+      const data=await response.json();
+      if(version!==zonesRevision||profile!==perfilId())return;
+      if(!response.ok)throw new Error(typeof data.detail==='string'?data.detail:'No se pudieron cargar los municipios.');
+      for(const zone of data.catalogo){
+        const label=document.createElement('label'),input=document.createElement('input');
+        input.type='checkbox';input.value=zone.municipio;input.checked=data.municipios.includes(zone.municipio);
+        label.style.cssText='display:flex;align-items:center;gap:6px;cursor:pointer';
+        input.style.cssText='width:auto;margin:0';label.append(input,document.createTextNode(zone.nombre+' · '+zone.estado));zonesList.append(label);
+      }
+      zonesProfile=profile;zonesSave.disabled=false;zonesStatus.textContent='';
+    }catch(e){if(version===zonesRevision)zonesStatus.textContent=e.message;}
+  }
+  node('weeklyZones').addEventListener('toggle',()=>{if(node('weeklyZones').open)loadZones()});
+  node('weeklyZonesLoad').onclick=loadZones;
+  zonesSave.onclick=async()=>{
+    if(zonesProfile!==perfilId()){await loadZones();return;}
+    const profile=perfilId();zonesSave.disabled=true;
+    try{
+      const response=await fetch('/api/settings/precios-gas-lp/zonas',{method:'PUT',headers:{...authHeader(),'Content-Type':'application/json'},body:JSON.stringify({municipios:[...zonesList.querySelectorAll('input:checked')].map(x=>x.value)})});
+      const data=await response.json();if(profile!==perfilId())return;
+      if(!response.ok)throw new Error(typeof data.detail==='string'?data.detail:'No se pudieron guardar los municipios.');
+      zonesStatus.textContent='Municipios guardados para esta empresa.';
+    }catch(e){if(profile===perfilId())zonesStatus.textContent=e.message;}finally{if(profile===perfilId())zonesSave.disabled=false;}
+  };
+  node('weeklyPricePublish').onclick=()=>{
+    const preview=currentPreview();if(!preview)return;
+    if(!confirm('¿Publicar estos precios para las ventas de la empresa seleccionada?'))return;
+    generate(preview.fromCne,true);
+  };
 
   function clearResult() {
     revision++;
@@ -71,18 +107,19 @@
     generate(false);
   });
 
-  async function generate(fromCne) {
+  async function generate(fromCne, publish=false) {
     if (search.disabled) return;
     const profile = perfilId();
     const selectedDate = dateInput.value;
     const file = node('weeklyPricePdf').files[0];
     const data = fromCne ? new FormData() : new FormData(form);
     if (fromCne) data.set('fecha', selectedDate);
+    if(publish)data.set('publicar','true');
     clearResult();
     const started = revision;
     const current = () => revision === started && profile === perfilId() && dateInput.value === selectedDate
       && node('weeklyPricePdf').files[0] === file;
-    search.disabled = upload.disabled = true;
+    search.disabled = upload.disabled = node('weeklyPricePublish').disabled = true;
     const progress = fromCne ? 'Buscando el PDF oficial de esa semana…' : 'Leyendo precios del PDF…';
     status.textContent = progress;
     try {
@@ -107,7 +144,7 @@
           }
         }
       }
-      const preview = {profile, image: renderPriceImage(output), shareData: null};
+      const preview = {profile, fromCne, image: renderPriceImage(output), shareData: null};
       ready = preview;
       if (typeof navigator.share === 'function' && typeof navigator.canShare === 'function') {
         preview.image.then(blob => {
@@ -120,11 +157,11 @@
         });
       }
       result.hidden = false;
-      status.textContent = `Tabla lista con ${output.filas.length} municipios.`;
+      status.textContent = output.publicado ? `Precios publicados: ${output.publicado.inicio} al ${output.publicado.fin}.` : `Tabla lista con ${output.filas.length} municipios.`;
     } catch (error) {
       if (current()) status.textContent = error.message;
     } finally {
-      search.disabled = upload.disabled = false;
+      search.disabled = upload.disabled = node('weeklyPricePublish').disabled = false;
       if (status.textContent === progress) status.textContent = '';
     }
   }

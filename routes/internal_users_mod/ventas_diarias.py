@@ -3,6 +3,7 @@ from .core import *
 from .catalogos_clientes import _internal_cp_company_rows
 from pydantic import Field
 from typing import Literal
+from services.gas_lp_weekly_prices import sales_zones, sales_week, sales_zone_price, sales_zone_catalog
 
 TABLE = "gas_lp_ventas_diarias_piloto"
 PAYMENT_KEYS = {"efectivo", "transferencia", "tarjeta", "cheque", "voucher", "credito"}
@@ -23,6 +24,11 @@ class DailySalePilot(BaseModel):
     rubros: dict[str, Decimal]
     pagos: dict[str, Decimal]
     confirmado: bool = False
+    municipio: str = ""
+    precio_confirmado: Decimal | None = None
+    ajustes: dict[str, Decimal] = Field(default_factory=dict)
+    descuentos: dict[str, Decimal] = Field(default_factory=dict)
+    depositos: dict[str, Decimal] = Field(default_factory=dict)
 
 
 def _pilot_query(user):
@@ -54,21 +60,6 @@ def _pilot_origin(user, kind, origin_id):
     return row
 
 
-def _pilot_price(user, origin, product):
-    settings = _gas_lp_settings(user["owner_user_id"], int(user["perfil_id"]))
-    md = origin.get("metadata") or {}
-    if product == "litros":
-        keys = ("precio_venta_litro", "precio_litro", "precio_default_litro", "tarifa_litro", "precio_unitario_con_iva")
-        values = [source.get(k) for source in (origin, md, settings) for k in keys]
-        values.append(settings.get("PrecioVentaLitro"))
-    else:
-        # No assumed litre-to-kg conversion or fabricated cylinder prices.
-        keys = (f"precio_{product}", f"precio_cilindro_{product[1:]}")
-        values = [source.get(k) for source in (origin, md, settings) for k in keys]
-    price = next((p for v in values if (p := _pilot_amount(v)) > 0), Decimal("0"))
-    return price.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP)
-
-
 def _pilot_previous(user, kind, origin_id, product, day):
     return (_pilot_query(user).eq("origen_tipo", kind).eq("origen_id", origin_id)
             .eq("producto", product).lt("fecha", day).order("fecha", desc=True)
@@ -78,6 +69,11 @@ def _pilot_previous(user, kind, origin_id, product, day):
 def _pilot_name(row):
     md = row.get("metadata") or {}
     return str(md.get("numero_economico") or row.get("numero_economico") or md.get("alias") or row.get("nombre") or row.get("placas") or row.get("id"))
+
+
+def _pilot_validate_values(values, allowed, precision):
+    if set(values) - allowed or any(not v.is_finite() or v < 0 or v != v.quantize(precision) for v in values.values()):
+        raise HTTPException(400, "Verifica los importes y cantidades capturados.")
 
 
 def _pilot_calculate(payload, previous, price):
@@ -97,15 +93,33 @@ def _pilot_calculate(payload, previous, price):
         if any(v != v.to_integral_value() for v in (payload.lectura_inicial, payload.lectura_final, payload.entradas)):
             raise HTTPException(400, "Captura piezas enteras de cilindros.")
         quantity = payload.lectura_inicial + payload.entradas - payload.lectura_final
+    _pilot_validate_values(payload.ajustes, {"otras_salidas", "pruebas", "autoconsumo", "traspasos"}, Decimal("0.0001") if payload.producto == "litros" else Decimal("1"))
+    quantity -= sum(payload.ajustes.values())
     if quantity <= 0:
         raise HTTPException(400, "La venta calculada debe ser mayor a cero. Revisa las lecturas o existencias.")
     if set(payload.rubros) - SECTOR_KEYS or set(payload.pagos) - PAYMENT_KEYS:
         raise HTTPException(400, "El rubro o método de pago no es válido.")
     if any(not v.is_finite() or v < 0 or v != v.quantize(Decimal("0.0001")) for v in payload.rubros.values()):
         raise HTTPException(400, "Verifica las cantidades por rubro.")
+    if payload.producto != "litros" and any(v != v.to_integral_value() for v in payload.rubros.values()):
+        raise HTTPException(400, "Clasifica piezas enteras de cilindros.")
     if sum(payload.rubros.values()) != quantity:
         raise HTTPException(400, "La suma de rubros debe coincidir con la cantidad vendida.")
-    total = _money(quantity * price)
+    _pilot_validate_values(payload.descuentos, {"contado_cantidad", "credito_cantidad", "contado_monto", "credito_monto"}, Decimal("0.0001"))
+    discount_qty = sum(payload.descuentos.get(f"{k}_cantidad", Decimal(0)) for k in ("contado", "credito"))
+    if discount_qty > quantity:
+        raise HTTPException(400, "La cantidad con descuento supera la venta.")
+    for kind in ("contado", "credito"):
+        units = payload.descuentos.get(f"{kind}_cantidad", Decimal(0))
+        amount = payload.descuentos.get(f"{kind}_monto", Decimal(0))
+        if amount != _money(amount) or amount > _money(units * price) or (payload.producto != "litros" and units != units.to_integral_value()):
+            raise HTTPException(400, "Revisa las cantidades y montos de descuentos.")
+    total = _money(quantity * price) - sum(payload.descuentos.get(f"{k}_monto", Decimal(0)) for k in ("contado", "credito"))
+    if total <= 0:
+        raise HTTPException(400, "La venta neta debe ser mayor a cero.")
+    _pilot_validate_values(payload.depositos, {"efectivo_depositado", "gastos", "vale_retiro"}, Decimal("0.01"))
+    if sum(payload.depositos.values()) > payload.pagos.get("efectivo", Decimal(0)):
+        raise HTTPException(400, "Depósitos, gastos y retiros no pueden superar el efectivo recibido.")
     if any(not v.is_finite() or v < 0 or v != _money(v) for v in payload.pagos.values()):
         raise HTTPException(400, "Verifica los importes por forma de pago.")
     if sum(payload.pagos.values()) != total:
@@ -120,6 +134,16 @@ async def gas_lp_daily_sales_pilot(token: str):
     return {"ventas": rows}
 
 
+@router.get("/internal-auth/gas-lp/ventas-diarias-piloto/zonas")
+async def gas_lp_daily_sales_zones(token: str):
+    user = _gas_lp_internal_context(token, write=True)["user"]
+    sb = get_supabase_admin()
+    owner, profile = user["owner_user_id"], user["perfil_id"]
+    allowed = sales_zones(sb, owner, profile)
+    week = sales_week(sb, owner, profile, _pilot_day())
+    return {"zonas": [{**z, "precios": {p: str(sales_zone_price(week, z["municipio"], p)) for p in ("litros","c10","c20","c30","c45")}} for z in sales_zone_catalog() if z["municipio"] in allowed], "inicio": week["inicio"] if week else None, "fin": week["fin"] if week else None}
+
+
 @router.get("/internal-auth/gas-lp/ventas-diarias-piloto/origen")
 async def gas_lp_daily_sales_origin(token: str, origen_tipo: Literal["vehiculo","instalacion"],
                                    origen_id: int, producto: Literal["litros","c10","c20","c30","c45"]="litros"):
@@ -127,7 +151,7 @@ async def gas_lp_daily_sales_origin(token: str, origen_tipo: Literal["vehiculo",
     origin = _pilot_origin(user, origen_tipo, origen_id)
     previous = _pilot_previous(user, origen_tipo, origen_id, producto, _pilot_day())
     md = origin.get("metadata") or {}
-    return {"precio": float(_pilot_price(user, origin, producto)),
+    return {
             "lectura_inicial": previous["lectura_final"] if previous else None,
             "porcentaje_inicial": previous.get("porcentaje_final") if previous else None,
             "fecha_anterior": previous.get("fecha") if previous else None,
@@ -141,18 +165,36 @@ async def gas_lp_daily_sales_save(payload: DailySalePilot, token: str):
     day = _pilot_day()
     origin = _pilot_origin(user, payload.origen_tipo, payload.origen_id)
     previous = _pilot_previous(user, payload.origen_tipo, payload.origen_id, payload.producto, day)
-    price = _pilot_price(user, origin, payload.producto)
+    sb = get_supabase_admin()
+    owner, profile = user["owner_user_id"], user["perfil_id"]
+    allowed = sales_zones(sb, owner, profile)
+    zone = next((z for z in sales_zone_catalog() if z["municipio"] == payload.municipio and z["municipio"] in allowed), None)
+    if not zone:
+        raise HTTPException(400, "Selecciona un municipio autorizado en Administración.")
+    week = sales_week(sb, owner, profile, day)
+    price = sales_zone_price(week, payload.municipio, payload.producto)
+    if price <= 0:
+        raise HTTPException(400, "No hay precio vigente para este municipio y producto. Solicita su publicación en Administración.")
+    if payload.precio_confirmado != price:
+        raise HTTPException(409, "El precio vigente cambió. Actualiza la captura y confirma nuevamente.")
     quantity, total = _pilot_calculate(payload, previous, price)
+    names = {}
     for key, table in (("chofer_id", "gas_lp_choferes"), ("ayudante_id","gas_lp_ayudantes_carta_porte")):
         selected = getattr(payload, key)
-        if selected and not any(str(r.get("id")) == str(selected) for r in _internal_cp_company_rows(table, user)):
-            raise HTTPException(400, "El vendedor o ayudante no pertenece al catálogo de esta empresa.")
+        if selected:
+            person = next((r for r in _internal_cp_company_rows(table, user) if str(r.get("id")) == str(selected)), None)
+            if not person:
+                raise HTTPException(400, "El vendedor o ayudante no pertenece al catálogo de esta empresa.")
+            names[key] = person.get("nombre") or ""
     if payload.origen_tipo == "vehiculo" and not payload.chofer_id:
         raise HTTPException(400, "Selecciona al vendedor de la unidad.")
-    row = {**payload.model_dump(mode="json"), "tenant_id": user["tenant_id"], "perfil_id": user["perfil_id"],
+    row = {**payload.model_dump(mode="json", exclude={"precio_confirmado"}), "tenant_id": user["tenant_id"], "perfil_id": user["perfil_id"],
            "fecha": day, "origen_nombre": _pilot_name(origin), "precio": str(price), "cantidad": str(quantity),
            "total": str(total), "capturado_por": str(user["id"]), "capturado_nombre": user.get("display_name") or "",
-           "base_inicial_manual": not bool(previous)}
+           "base_inicial_manual": not bool(previous), "estado": zone["estado"],
+           "precio_vigencia_inicio": week["inicio"], "precio_vigencia_fin": week["fin"],
+           "venta_bruta": str(_money(quantity*price)), "vendedor_nombre": names.get("chofer_id"),
+           "ayudante_nombre": names.get("ayudante_id")}
     try:
         saved = get_supabase_admin().table(TABLE).insert(row).execute().data or []
     except Exception as exc:
