@@ -603,19 +603,43 @@
       <button class="trv2-subtab" type="button" data-report-tab="trimestrales" onclick="trv2SetReportSubtab('trimestrales')"><i class="fa-solid fa-file-excel"></i> Trimestrales</button>
     </nav>
     <div class="trv2-report-panel" data-report-panel="diarios" hidden>
-      <section class="trv2-panel">
-        <div class="trv2-table-head"><div><h2>Reportes diarios · revisión documental</h2><p class="trv2-muted">Consulta las fechas y volúmenes de las Cartas Ingreso antes de conciliar las mediciones reales.</p></div></div>
-        <div class="trv2-form trv2-form-cv">
-          <label>Periodo <input type="month" id="trv2-daily-period" onchange="trv2DailyInvalidate()"></label>
-          <div class="trv2-form-actions"><button class="trv2-btn trv2-btn-primary" id="trv2-daily-review" type="button" onclick="trv2ReviewDaily()">Revisar días</button></div>
+      <section class="trv2-panel trv2-daily-panel">
+        <div class="trv2-daily-toolbar">
+          <div><h2>Revisar día</h2><p class="trv2-muted">Entradas y salidas documentadas por fecha de operación.</p></div>
+          <div class="trv2-daily-date-controls">
+            <button class="trv2-btn trv2-btn-ghost" type="button" aria-label="Día anterior" onclick="trv2DailyShift(-1)"><i class="fa-solid fa-chevron-left"></i></button>
+            <label for="trv2-daily-period">Fecha <input type="date" id="trv2-daily-period" min="2024-01-01" max="2100-12-31" onchange="trv2DailyInvalidate()"></label>
+            <button class="trv2-btn trv2-btn-ghost" type="button" aria-label="Día siguiente" onclick="trv2DailyShift(1)"><i class="fa-solid fa-chevron-right"></i></button>
+            <button class="trv2-btn trv2-btn-primary" id="trv2-daily-review" type="button" onclick="trv2ReviewDaily()"><i class="fa-solid fa-magnifying-glass"></i> Buscar</button>
+          </div>
         </div>
-        <div id="trv2-daily-status" role="status"></div>
+        <div id="trv2-daily-status" class="trv2-muted" role="status"></div>
         <div id="trv2-daily-results" hidden>
-          <p id="trv2-daily-equipment"></p><ul id="trv2-daily-equipment-list"></ul>
-          <p class="trv2-muted">Formato de nombre del futuro ZIP fiscal: <code id="trv2-daily-name" style="overflow-wrap:anywhere"></code></p>
-          <div class="trv2-alert trv2-alert-warn" id="trv2-daily-blocks"></div>
-          <div class="trv2-alert trv2-alert-warn" id="trv2-daily-issues" hidden></div>
-          <div class="trv2-table-wrap"><table><thead><tr><th>Día</th><th>Cargas</th><th>Litros documentados de carga</th><th>Entregas</th><th>Litros documentados de entrega</th><th>Estado</th><th>Productos</th><th>Descarga no fiscal</th></tr></thead><tbody id="trv2-daily-rows"></tbody></table></div>
+          <div class="trv2-daily-result-head"><div><h3 id="trv2-daily-date-label"></h3><small class="trv2-muted" id="trv2-daily-equipment"></small></div><button type="button" class="trv2-btn trv2-btn-ghost" id="trv2-daily-download"><i class="fa-solid fa-download"></i> JSON de revisión</button></div>
+          <div class="trv2-daily-kpis">
+            <article class="trv2-daily-kpi trv2-daily-kpi-in"><span><i class="fa-solid fa-arrow-down"></i> Entradas</span><strong id="trv2-daily-in-liters">—</strong><small id="trv2-daily-in-count"></small></article>
+            <article class="trv2-daily-kpi trv2-daily-kpi-out"><span><i class="fa-solid fa-arrow-up"></i> Salidas</span><strong id="trv2-daily-out-liters">—</strong><small id="trv2-daily-out-count"></small></article>
+            <article class="trv2-daily-kpi"><span>Existencia inicial</span><strong id="trv2-daily-opening">—</strong><small>Medición pendiente</small></article>
+            <article class="trv2-daily-kpi"><span>Existencia final</span><strong id="trv2-daily-closing">—</strong><small>Medición pendiente</small></article>
+          </div>
+          <div class="trv2-daily-section">
+            <h3>Por producto</h3>
+            <div class="trv2-table-wrap"><table><thead><tr><th>Producto</th><th>Entradas (L)</th><th>Salidas (L)</th></tr></thead><tbody id="trv2-daily-products"></tbody></table></div>
+          </div>
+          <div class="trv2-daily-section">
+            <h3>Movimientos del día</h3>
+            <div class="trv2-table-wrap"><table><thead><tr><th>Hora documentada</th><th>Producto</th><th>Entrada (L)</th><th>Salida (L)</th><th>UUID CFDI</th><th>Origen del registro</th></tr></thead><tbody id="trv2-daily-rows"></tbody></table></div>
+          </div>
+          <details class="trv2-daily-validation">
+            <summary><i class="fa-solid fa-circle-exclamation"></i> <span id="trv2-daily-validation-label">Pendientes para el reporte fiscal</span></summary>
+            <div class="trv2-daily-validation-content">
+              <p class="trv2-muted">La descarga de revisión no es un archivo fiscal del SAT.</p>
+              <div id="trv2-daily-blocks"></div>
+              <ul id="trv2-daily-equipment-list"></ul>
+              <div id="trv2-daily-issues" hidden></div>
+              <p class="trv2-muted">Nombre del ZIP fiscal: <code id="trv2-daily-name" style="overflow-wrap:anywhere"></code></p>
+            </div>
+          </details>
         </div>
       </section>
     </div>
@@ -847,22 +871,26 @@
           </div>
         </form>
         <div id="trv2-permisos-list" class="trv2-access-list"></div>
-        <form class="trv2-form trv2-form-admin trv2-permiso-editor" id="trv2-lpg-composition-form" onsubmit="trv2SaveLpgComposition(event)" hidden>
+        <form class="trv2-form trv2-permiso-editor trv2-lpg-editor" id="trv2-lpg-composition-form" onsubmit="trv2SaveLpgComposition(event)" hidden>
           <input type="hidden" id="trv2-lpg-permit-id">
-          <div class="trv2-form-title"><strong>Composición Gas LP · PR12</strong><span id="trv2-lpg-permit-label"></span></div>
-          <label>Periodos guardados <select id="trv2-lpg-saved-month" onchange="trv2ChooseLpgSavedMonth(this.value)"></select></label>
-          <label>Mes inicial * <input type="month" id="trv2-lpg-desde" required></label>
-          <label>Mes final * <input type="month" id="trv2-lpg-hasta" required></label>
-          <label>Propano (%) * <input type="number" min="0.01" max="99.99" step="0.01" id="trv2-lpg-propano" required></label>
-          <label>Butano (%) * <input type="number" min="0.01" max="99.99" step="0.01" id="trv2-lpg-butano" required></label>
-          <label>Identificador completo del dictamen * <input id="trv2-lpg-dictamen" maxlength="160" required></label>
-          <label>RFC del cliente del dictamen * <input id="trv2-lpg-rfc_dictamen" maxlength="13" required></label>
-          <label>Fecha de emisión * <input type="date" id="trv2-lpg-fecha_emision" required></label>
-          <label><input type="checkbox" id="trv2-lpg-confirmado" required> Confirmo que el dictamen respalda esta composición para el permiso y todos los meses seleccionados.</label>
-          <p class="trv2-muted">Valores iniciales sugeridos: 73.7% y 26.3%; confirma o corrige con el dictamen aplicable antes de guardar. Los porcentajes deben sumar 100%. Al guardar se actualizan únicamente los meses seleccionados. No uses valores aproximados ni dictámenes de otra operación sin respaldo.</p>
-          <div class="trv2-form-actions"><button type="submit" class="trv2-btn trv2-btn-primary">Guardar composición</button><button type="button" class="trv2-btn trv2-btn-ghost" onclick="document.getElementById('trv2-lpg-composition-form').hidden=true">Cancelar</button></div>
-        </form>
-      </section>
+          <div class="trv2-lpg-heading"><div><h3>Composición Gas LP · PR12</h3><p class="trv2-muted" id="trv2-lpg-permit-label"></p></div><label>Periodos guardados <select id="trv2-lpg-saved-month" onchange="trv2ChooseLpgSavedMonth(this.value)"></select></label></div>
+          <div class="trv2-lpg-percent">
+            <label>Propano (%) <input type="number" min="0.01" max="99.99" step="0.01" id="trv2-lpg-propano" oninput="trv2UpdateLpgTotal()" required></label>
+            <label>Butano (%) <input type="number" min="0.01" max="99.99" step="0.01" id="trv2-lpg-butano" oninput="trv2UpdateLpgTotal()" required></label>
+            <div class="trv2-lpg-total"><span>Total</span><strong id="trv2-lpg-total">100%</strong></div>
+          </div>
+          <div class="trv2-lpg-section"><h4>Periodo de aplicación</h4><div class="trv2-lpg-grid">
+            <label>Desde <input type="month" id="trv2-lpg-desde" required></label>
+            <label>Hasta <input type="month" id="trv2-lpg-hasta" required></label>
+          </div></div>
+          <div class="trv2-lpg-section"><h4>Respaldo del producto</h4><p class="trv2-muted">Usa el dictamen propio o la información del proveedor correspondiente al mismo lote.</p><div class="trv2-lpg-grid trv2-lpg-evidence">
+            <label>Identificador del dictamen <input id="trv2-lpg-dictamen" maxlength="160" required></label>
+            <label>RFC del titular (referencia interna) <input id="trv2-lpg-rfc_dictamen" maxlength="13" required></label>
+            <label>Fecha de emisión <input type="date" id="trv2-lpg-fecha_emision" required></label>
+          </div></div>
+          <label class="trv2-lpg-confirm"><input type="checkbox" id="trv2-lpg-confirmado" required><span>Confirmo que el respaldo corresponde al producto, lote y periodos seleccionados.</span></label>
+          <div class="trv2-form-actions"><button type="button" class="trv2-btn trv2-btn-ghost" onclick="document.getElementById('trv2-lpg-composition-form').hidden=true">Cancelar</button><button type="submit" class="trv2-btn trv2-btn-primary">Guardar composición</button></div>
+        </form>      </section>
     </div>
   </section>
 </main>

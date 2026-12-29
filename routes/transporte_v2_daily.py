@@ -26,6 +26,7 @@ def review_transport_daily(
     anio: int = Query(..., ge=2024, le=2100),
     mes: int = Query(..., ge=1, le=12),
     num_permiso_cne: str = Query(...),
+    dia: int | None = Query(default=None, ge=1, le=31),
     authorization: str = Header(default=""),
     x_perfil_id: str = Header(default=""),
 ):
@@ -45,6 +46,10 @@ def review_transport_daily(
     if not permit_rows:
         raise HTTPException(404, "Permiso activo no encontrado en esta empresa.")
     period = f"{anio:04d}-{mes:02d}"
+    try:
+        selected_day = date(anio, mes, dia).isoformat() if dia is not None else None
+    except ValueError as exc:
+        raise HTTPException(422, "Fecha inválida para el periodo.") from exc
     movements, issues = [], []
 
     # Review historical CFDI because issuance period is not necessarily movement period.
@@ -125,10 +130,13 @@ def review_transport_daily(
         except ValueError as exc:
             issues.append(str(exc))
     equipment = tr._covol_equipment_from_catalog(sb, uid, pid, permit)
-    return {"ok": True, "periodo": period, "permiso": permit,
+    summary = summarize_days(anio, mes, movements, issues, modalidad=modality)
+    if selected_day:
+        summary["dias"] = [item for item in summary["dias"] if item["fecha"] == selected_day]
+    return {"ok": True, "periodo": period, "fecha": selected_day, "permiso": permit,
             "modalidad": modality, "clave_instalacion": installation,
             "descripcion_instalacion": description,
-            "equipo": equipment, **summarize_days(anio, mes, movements, issues, modalidad=modality),
+            "equipo": equipment, **summary,
             "patron_nombre_sat": f"D_{{GUID}}_{{RFC_CONTRIBUYENTE}}_{{RFC_PROVEEDOR}}_AAAA-MM-DD_{installation}_TRA_JSON.zip",
             "tipo_revision": "documental_no_fiscal",
             "composicion_gas_lp": composition,

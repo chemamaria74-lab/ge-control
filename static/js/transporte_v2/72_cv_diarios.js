@@ -23,9 +23,11 @@ function trv2DailyInvalidate() {
   const results = document.getElementById('trv2-daily-results');
   if (results) results.hidden = true;
   const status = document.getElementById('trv2-daily-status');
-  if (status) status.textContent = 'Selecciona el periodo y revisa sus documentos.';
+  if (status) status.textContent = 'Selecciona una fecha y busca sus movimientos.';
   const button = document.getElementById('trv2-daily-review');
   if (button) button.disabled = false;
+  const download = document.getElementById('trv2-daily-download');
+  if (download) { download.disabled = true; download.onclick = null; }
 }
 
 function trv2DailyInit() {
@@ -33,7 +35,7 @@ function trv2DailyInit() {
   if (!period) return;
   if (!period.value) {
     const now = new Date();
-    period.value = now.getFullYear() + '-' + String(now.getMonth()+1).padStart(2,'0');
+    period.value = now.getFullYear() + '-' + String(now.getMonth()+1).padStart(2,'0') + '-' + String(now.getDate()).padStart(2,'0');
   }
   const permit = document.getElementById('trv2-cv-permiso');
   if (permit && !permit.dataset.dailyListener) {
@@ -43,31 +45,67 @@ function trv2DailyInit() {
   trv2DailyInvalidate();
 }
 
+function trv2DailyShift(offset) {
+  const input = document.getElementById('trv2-daily-period');
+  if (!input?.value) return;
+  const date = new Date(input.value + 'T12:00:00Z');
+  if (Number.isNaN(date.getTime())) return;
+  date.setUTCDate(date.getUTCDate() + offset);
+  const next = date.toISOString().slice(0,10);
+  if (next < input.min || next > input.max) return;
+  input.value = next;
+  trv2DailyInvalidate();
+  trv2ReviewDaily();
+}
+
+function trv2DailyAddRow(tbody, values, empty = false) {
+  const row = document.createElement('tr');
+  for (const value of values) {
+    const cell = document.createElement('td');
+    cell.textContent = String(value ?? '—');
+    if (empty) cell.colSpan = Number(tbody.dataset.columns || 1);
+    row.appendChild(cell);
+  }
+  tbody.appendChild(row);
+}
+
 async function trv2ReviewDaily() {
   const permit = trv2CvSelectedPermitValue();
-  const period = document.getElementById('trv2-daily-period')?.value || '';
+  const date = document.getElementById('trv2-daily-period')?.value || '';
   const status = document.getElementById('trv2-daily-status');
   const results = document.getElementById('trv2-daily-results');
   const button = document.getElementById('trv2-daily-review');
-  if (!permit || !/^\d{4}-\d{2}$/.test(period)) {
-    status.textContent = 'Selecciona permiso y periodo.';
+  if (!permit || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    status.textContent = 'Selecciona permiso y fecha.';
     return;
   }
   const request = ++trv2DailyRequest;
   const oldProfile = TRV2_PERFIL?.id;
+  const current = () => request === trv2DailyRequest && oldProfile === TRV2_PERFIL?.id && permit === trv2CvSelectedPermitValue() && date === document.getElementById('trv2-daily-period')?.value;
   results.hidden = true;
   button.disabled = true;
-  status.textContent = 'Consultando Cartas Ingreso y movimientos externos…';
-  const [anio, mes] = period.split('-');
-  const query = new URLSearchParams({anio, mes, num_permiso_cne: permit});
+  status.textContent = 'Consultando entradas y salidas…';
+  const [anio, mes, dia] = date.split('-');
+  const query = new URLSearchParams({anio, mes, dia, num_permiso_cne: permit});
   try {
     const data = await trv2Api('GET', '/api/tr-v2/control-volumetrico/diarios/revisar?' + query.toString(), undefined, {force:true, silent:true, allowError:true});
-    if (request !== trv2DailyRequest || oldProfile !== TRV2_PERFIL?.id || permit !== trv2CvSelectedPermitValue()) return;
-    if (!data?.ok) throw new Error(trv2MessageText(data?.detail || data?.message || 'No se pudo consultar el periodo.'));
+    if (!current()) return;
+    if (!data?.ok) throw new Error(trv2MessageText(data?.detail || data?.message || 'No se pudo consultar la fecha.'));
+    const day = (data.dias || []).find(row => row.fecha === date);
+    if (!day) throw new Error('No se recibió la información de la fecha seleccionada.');
     const fmt = v => Number(v || 0).toLocaleString('es-MX',{maximumFractionDigits:5});
-    document.getElementById('trv2-daily-equipment').textContent = 'Instalación ' + data.clave_instalacion + ' · ' + (data.equipo?.numero_autotanques || 0) + ' equipos clasificados.';
-    document.getElementById('trv2-daily-blocks').textContent = (data.bloqueos || []).join(' ');
-    document.getElementById('trv2-daily-name').textContent = data.patron_nombre_sat || '';
+    const set = (id, value) => { document.getElementById(id).textContent = String(value); };
+    const label = new Date(date + 'T12:00:00Z').toLocaleDateString('es-MX',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
+    set('trv2-daily-date-label',label);
+    set('trv2-daily-equipment','Instalación ' + data.clave_instalacion + ' · ' + (data.equipo?.numero_autotanques || 0) + ' equipos clasificados');
+    set('trv2-daily-in-liters',fmt(day.litros_recepcion_documental) + ' L');
+    set('trv2-daily-out-liters',fmt(day.litros_entrega_documental) + ' L');
+    set('trv2-daily-in-count',day.recepciones_documentales + ' cargas documentadas');
+    set('trv2-daily-out-count',day.entregas_documentales + ' entregas documentadas');
+    set('trv2-daily-opening',day.existencias_iniciales_medidas == null ? '—' : fmt(day.existencias_iniciales_medidas)+' L');
+    set('trv2-daily-closing',day.existencias_finales_medidas == null ? '—' : fmt(day.existencias_finales_medidas)+' L');
+    set('trv2-daily-blocks',(data.bloqueos || []).join(' '));
+    set('trv2-daily-name',data.patron_nombre_sat || '');
     const equipment = document.getElementById('trv2-daily-equipment-list');
     equipment.replaceChildren();
     for (const item of data.equipo?.pendientes || []) {
@@ -78,38 +116,28 @@ async function trv2ReviewDaily() {
     const issues = document.getElementById('trv2-daily-issues');
     issues.textContent = (data.incidencias || []).join(' · ');
     issues.hidden = !(data.incidencias || []).length;
+    set('trv2-daily-validation-label','Pendientes fiscales · ' + (data.equipo?.pendientes || []).length + ' equipos por confirmar');
+    const products = document.getElementById('trv2-daily-products');
+    products.replaceChildren();
+    products.dataset.columns = '3';
+    for (const p of day.productos || []) trv2DailyAddRow(products,[p.clave_producto+' · '+(p.descripciones || []).join(' / '),fmt(p.litros_recepcion_documental),fmt(p.litros_entrega_documental)]);
+    if (!products.children.length) trv2DailyAddRow(products,['Sin productos documentados'],true);
     const tbody = document.getElementById('trv2-daily-rows');
     tbody.replaceChildren();
-    for (const day of data.dias || []) {
-      const row = document.createElement('tr');
-      for (const value of [day.fecha, day.recepciones_documentales, fmt(day.litros_recepcion_documental), day.entregas_documentales, fmt(day.litros_entrega_documental), day.estado === 'sin_documentos' ? 'Sin documentos localizados' : 'Pendiente de medición']) {
-        const td = document.createElement('td');
-        td.textContent = String(value);
-        row.appendChild(td);
-      }
-      const productCell = document.createElement('td');
-      for (const product of day.productos || []) {
-        const line = document.createElement('div');
-        line.textContent = product.clave_producto + ' · Carga ' + fmt(product.litros_recepcion_documental) + ' L · Entrega ' + fmt(product.litros_entrega_documental) + ' L';
-        productCell.appendChild(line);
-      }
-      row.appendChild(productCell);
-      const action = document.createElement('td');
-      const download = document.createElement('button');
-      download.type = 'button';
-      download.className = 'trv2-btn trv2-btn-ghost';
-      download.textContent = 'JSON de revisión';
-      download.addEventListener('click', () => {
-        if (request === trv2DailyRequest && oldProfile === TRV2_PERFIL?.id && permit === trv2CvSelectedPermitValue()) trv2DailyDownloadDocumentary(data, day);
-      });
-      action.appendChild(download);
-      row.appendChild(action);
-      tbody.appendChild(row);
+    tbody.dataset.columns = '6';
+    const movements = [...(day.movimientos || [])].sort((a,b)=>String(a.fecha_hora).localeCompare(String(b.fecha_hora)));
+    for (const m of movements) {
+      const time = String(m.fecha_hora || '').split('T')[1] || String(m.fecha_hora || '');
+      trv2DailyAddRow(tbody,[time,m.clave_producto+' · '+m.producto,m.tipo==='carga'?fmt(m.litros):'—',m.tipo==='descarga'?fmt(m.litros):'—',m.uuid,m.fuente]);
     }
+    if (!movements.length) trv2DailyAddRow(tbody,['Sin movimientos documentados para esta fecha'],true);
+    const download = document.getElementById('trv2-daily-download');
+    download.disabled = false;
+    download.onclick = () => { if (current()) trv2DailyDownloadDocumentary(data,day); };
     results.hidden = false;
-    status.textContent = 'Revisión documental completada. Los litros no constituyen lecturas de los medidores.';
+    status.textContent = 'Revisión documental · Los volúmenes no son lecturas de medidores.';
   } catch (error) {
-    if (request === trv2DailyRequest) status.textContent = error.message;
+    if (current()) status.textContent = error.message;
   } finally {
     if (request === trv2DailyRequest) button.disabled = false;
   }

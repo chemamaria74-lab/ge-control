@@ -758,6 +758,16 @@ function trv2OpenLpgComposition(itemId) {
   form.scrollIntoView({behavior:'smooth', block:'start'});
 }
 
+function trv2UpdateLpgTotal() {
+  const p = Number(document.getElementById('trv2-lpg-propano')?.value || 0);
+  const b = Number(document.getElementById('trv2-lpg-butano')?.value || 0);
+  const total = document.getElementById('trv2-lpg-total');
+  if (!total) return;
+  const value = Math.round((p+b)*100)/100;
+  total.textContent = value.toLocaleString('es-MX',{maximumFractionDigits:2}) + '%';
+  total.closest('.trv2-lpg-total')?.classList.toggle('is-valid', value === 100 && p > 0 && b > 0);
+}
+
 function trv2FillLpgComposition(month) {
   const itemId = document.getElementById('trv2-lpg-permit-id').value;
   const item = (window.TRV2_PERMISOS_RFC || []).find(row => Number(row.id) === Number(itemId));
@@ -766,6 +776,7 @@ function trv2FillLpgComposition(month) {
     document.getElementById('trv2-lpg-' + key).value = entry[key] ?? '';
   }
   document.getElementById('trv2-lpg-confirmado').checked = false;
+  trv2UpdateLpgTotal();
 }
 
 function trv2ChooseLpgSavedMonth(month) {

@@ -602,3 +602,47 @@ tbody tr:last-child td{border-bottom:0}
   .trv2-cp-share-latest .trv2-form-actions { flex-wrap: wrap; justify-content: flex-start; }
   .trv2-cp-share-latest button { min-height: 44px; }
 }
+
+/* Daily transport documentary review and LPG composition editor */
+.trv2-daily-panel [hidden],.trv2-lpg-editor[hidden]{display:none!important}
+.trv2-daily-toolbar,.trv2-daily-result-head,.trv2-lpg-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.trv2-daily-toolbar h2,.trv2-daily-result-head h3,.trv2-lpg-heading h3,.trv2-lpg-section h4,.trv2-daily-section h3{margin:0 0 5px}
+.trv2-daily-toolbar p,.trv2-lpg-heading p{margin:0}
+.trv2-daily-date-controls{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap}
+.trv2-daily-date-controls label{display:grid;gap:5px;font-weight:700;font-size:.85rem}
+.trv2-daily-date-controls input{min-height:42px;padding:8px 12px;border:1px solid var(--trv2-line,#d6d3d1);border-radius:8px;background:#fff;color:inherit;font:inherit}
+#trv2-daily-status{margin:14px 0 10px}
+.trv2-daily-result-head{padding:12px 0;border-top:1px solid var(--trv2-line,#dedbd4)}
+.trv2-daily-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:8px 0 20px}
+.trv2-daily-kpi,.trv2-lpg-total{border:1px solid var(--trv2-line,#dedbd4);border-radius:10px;padding:14px;background:#fff;display:grid;gap:6px;min-width:0}
+.trv2-daily-kpi span,.trv2-lpg-total span{font-size:.81rem;font-weight:700;color:#666}
+.trv2-daily-kpi strong{font-size:clamp(1rem,2vw,1.45rem);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.trv2-daily-kpi small{font-size:.78rem;color:#666}
+.trv2-daily-kpi-in{background:#eff8f3;border-color:#c6dfce}
+.trv2-daily-kpi-in strong{color:#216344}
+.trv2-daily-kpi-out{background:#fdf4f2;border-color:#eacbc4}
+.trv2-daily-kpi-out strong{color:#8b2832}
+.trv2-daily-section{margin:18px 0}
+.trv2-daily-section td{font-variant-numeric:tabular-nums}
+.trv2-daily-section td:nth-child(5){font-size:.78rem;overflow-wrap:anywhere;max-width:240px}
+.trv2-daily-validation{margin-top:16px;border:1px solid #e5d3a1;background:#fdf9ec;border-radius:8px;padding:12px;color:#775619;font-size:.88rem}
+.trv2-daily-validation summary{cursor:pointer;font-weight:700}
+.trv2-daily-validation-content{padding:8px 0 0}
+.trv2-daily-validation-content p{margin:8px 0}
+.trv2-lpg-editor{display:block;max-width:1000px}
+.trv2-lpg-heading{margin-bottom:16px}
+.trv2-lpg-heading label{min-width:190px;max-width:100%}
+.trv2-lpg-percent{display:grid;grid-template-columns:1fr 1fr .65fr;gap:12px;align-items:end;margin-bottom:16px}
+.trv2-lpg-percent input{font-size:1.15rem;font-variant-numeric:tabular-nums}
+.trv2-lpg-total{background:#faf9f6;padding:9px 14px;gap:3px}
+.trv2-lpg-total strong{font-size:1.25rem;color:#88333b}
+.trv2-lpg-total.is-valid{background:#eff8f3;border-color:#c6dfce}
+.trv2-lpg-total.is-valid strong{color:#216344}
+.trv2-lpg-section{border-top:1px solid var(--trv2-line,#dedbd4);padding-top:14px;margin:14px 0}
+.trv2-lpg-section p{margin:0 0 10px}
+.trv2-lpg-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.trv2-lpg-evidence{grid-template-columns:1.5fr 1fr 1fr}
+.trv2-lpg-editor .trv2-lpg-confirm{display:flex;align-items:flex-start;gap:10px;line-height:1.4;font-weight:500;font-size:.87rem;margin:14px 0}
+.trv2-lpg-editor .trv2-lpg-confirm input[type=checkbox]{width:17px;height:17px;min-height:17px;min-width:17px;flex:0 0 17px;padding:0;margin:2px 0 0;accent-color:#781d32}
+@media(max-width:760px){.trv2-daily-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.trv2-daily-date-controls{width:100%}.trv2-lpg-evidence{grid-template-columns:1fr}.trv2-lpg-percent{grid-template-columns:1fr 1fr}.trv2-lpg-total{grid-column:1/-1}}
+@media(max-width:420px){.trv2-lpg-grid{grid-template-columns:1fr}.trv2-daily-date-controls input{width:100%;min-width:0}.trv2-daily-date-controls label{flex:1;min-width:100px}.trv2-daily-date-controls #trv2-daily-review{width:100%}}
