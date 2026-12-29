@@ -446,6 +446,8 @@ def build_transport_covol(
         for prod in productos_viaje:
             descripcion = prod.get("descripcion") or prod.get("producto") or ""
             clave_pr = transport_covol_product_key(prod.get("clave_producto") or prod.get("clave_sat") or "", descripcion)
+            if expected_modality in {"PER48", "PER51"} and clave_pr == "PR14":
+                raise ValueError("El permiso de Gas LP contiene un registro PR14 (propano). Confirma la descripción del producto original antes de generar el reporte.")
             clave_sp = transport_covol_subproduct_key(clave_pr, prod.get("clave_subproducto") or "", descripcion)
             vol      = float(prod.get("volumen_litros") or prod.get("cantidad_litros") or prod.get("cantidad") or 0)
             imp      = float(prod.get("importe") or prod.get("valor_mercancia") or 0)
