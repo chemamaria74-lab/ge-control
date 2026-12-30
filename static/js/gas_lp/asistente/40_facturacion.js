@@ -367,11 +367,14 @@ function confirmInvoiceStamp(summary){
 }
 function resetFacturaFormAfterSuccess(opts={}){
   if(isStamping)return;
-  invoiceStampOutcome='';
-  invoiceStampRequestId='';
+  if(!opts.preserveStampOutcome){
+    invoiceStampOutcome='';
+    invoiceStampRequestId='';
+  }
   policyEditClientId='';
   INVOICE_FINAL_PAYLOAD = null;
   clienteSelect.value = '';
+  syncClienteComboboxSelection();
   litros.value = '0';
   descuento.value = '0';
   if(descuentoTipo) descuentoTipo.value = 'sin_descuento';
@@ -415,6 +418,20 @@ function resetFacturaFormAfterSuccess(opts={}){
   updateTotals();
   stampFormSignature();
 }
+function completeStampedInvoice(successfulStamp){
+  // Keep the stamped draft locked until all old values have been cleared.
+  // A subsequent invoice is a fresh draft with a fresh request ID.
+  try {
+    resetFacturaFormAfterSuccess({preserveStampOutcome:true,silent:true});
+    invoiceStampRequestId='';
+    invoiceStampOutcome='';
+  } catch(e){
+    console.warn('CFDI timbrado; no se pudo terminar de limpiar la captura',e);
+    invoiceStampOutcome='stamped';
+    btnTimbrar.disabled=true;
+  }
+  renderFacturaSuccess(successfulStamp.data,successfulStamp.emailMsg);
+}
 function clearFacturaForm(){
   if(isStamping)return;
   if(invoiceStampOutcome==='uncertain'&&!confirm('El resultado del timbrado anterior no está confirmado. Revisa Facturas y el PAC con oficina central antes de capturar otra factura. ¿Ya lo verificaste?'))return;
@@ -441,7 +458,7 @@ function renderFacturaSuccess(data, emailMsg=''){
   facturaMsg.innerHTML = `
     <span><b>${esc(title)}</b><br>UUID: <code>${esc(uuid)}</code>${emailMsg ? `<br>${esc(emailMsg.replace(/^ · /,''))}` : ''}</span>
     <span class="toolbar" style="margin-top:8px">
-      <button class="btn ghost" type="button" onclick="resetFacturaFormAfterSuccess()"><i class="fa-solid fa-plus"></i> ${isCarta ? 'Nueva Carta Porte' : 'Nueva factura'}</button>
+      <button class="btn ghost" type="button" onclick="clearFacturaForm()"><i class="fa-solid fa-plus"></i> ${isCarta ? 'Nueva Carta Porte' : 'Nueva factura'}</button>
       ${viewButton}
       ${xmlButton}
       ${emailButton}
@@ -649,6 +666,7 @@ async function crearFactura(){
     if(!confirmed) return;
   }
   isStamping = true;
+  let successfulStamp = null;
   try{
     setStampingButton(true);
     setStatus('facturaMsg','Timbrando con PAC...');
@@ -748,9 +766,14 @@ async function crearFactura(){
       return;
     }
     invoiceStampOutcome='stamped';
+    successfulStamp={data,emailMsg};
     mergeFacturaFromResponse(data.factura);
-    renderFacturaSuccess(data, emailMsg);
   }catch(e){
+    if(successfulStamp){
+      // A local rendering/list error must not downgrade a confirmed PAC UUID.
+      console.warn('CFDI timbrado; error al actualizar el listado local',e);
+      return;
+    }
     if(isTraspaso) transferDebug('timbrar error', {status:e.status, message:e.message, response:e.response, responseText:e.responseText});
     const backendDetail = e.response?.detail || e.response?.message;
     if(e.status === 409 && backendDetail?.code === 'gas_lp_invoice_duplicate'){
@@ -769,6 +792,9 @@ async function crearFactura(){
   }
   finally{
     isStamping = false;
+    if(successfulStamp){
+      completeStampedInvoice(successfulStamp);
+    }
     setStampingButton(false);
   }
 }
