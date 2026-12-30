@@ -126,7 +126,15 @@ th,td{font-size:14px;padding:10px 11px}th{font-size:11px}
 
 /* Captura por lote: cada factura puede tener su propio proveedor. */
 .batch-supplier-mode{margin:10px 0;flex-wrap:wrap}
-.batch-invoice-fields.multiple-suppliers > .table-wrap{overflow:visible}
+/* The cards must remain in normal flow, even beyond the shared table height limit. */
+.batch-invoice-fields.multiple-suppliers{min-width:0;container-type:inline-size}
+.batch-invoice-fields.multiple-suppliers > .table-wrap{max-height:none;overflow:visible;margin-inline:0;padding-inline:0}
+.batch-invoice-fields.multiple-suppliers .batch-summary{flex-wrap:wrap}
+@media(max-width:900px){
+  .capture-layout:has(#batchInvoiceFields.multiple-suppliers:not([hidden])){flex-direction:column;align-items:stretch}
+  .capture-layout:has(#batchInvoiceFields.multiple-suppliers:not([hidden]))>.card{width:100%;min-width:0}
+  .capture-layout:has(#batchInvoiceFields.multiple-suppliers:not([hidden]))>.today-card{position:static;max-height:none}
+}
 .batch-supplier-cell .expense-combobox-option{overflow-wrap:anywhere}
 .batch-supplier-cell .expense-combobox-options[hidden]{display:none}
 .batch-invoice-fields.multiple-suppliers .batch-invoice-table{min-width:0;display:block}
@@ -137,7 +145,10 @@ th,td{font-size:14px;padding:10px 11px}th{font-size:11px}
 .batch-invoice-fields.multiple-suppliers td.batch-supplier-cell{grid-column:1/-1}
 .batch-invoice-fields.multiple-suppliers td[data-field]::before{content:attr(data-field);display:block;font-size:10px;font-weight:800;color:var(--muted);margin-bottom:4px}
 .batch-invoice-fields.multiple-suppliers input{min-width:0;padding:8px}
-@media(max-width:480px){.batch-invoice-fields.multiple-suppliers tr{grid-template-columns:1fr 1fr}.batch-invoice-fields.multiple-suppliers td:last-child{justify-self:end}}
+@container (max-width:460px){
+  .batch-invoice-fields.multiple-suppliers tr{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .batch-invoice-fields.multiple-suppliers td:last-child{justify-self:end}
+}
 
 #directMsg.status.success {
   flex: 1 1 100%;
