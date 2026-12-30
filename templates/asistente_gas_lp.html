@@ -8,6 +8,32 @@
   <link rel="stylesheet" href="/static/css/ge-brand.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <link rel="stylesheet" href="/static/css/gas_lp/asistente.css?v=ventas-zonas-20261228-2">
+  <style>
+    /* The fiscal preview scrolls within the available mobile viewport.
+       The header and confirmation actions remain visible. */
+    #invoiceConfirmModal{padding:12px;overflow:auto}
+    #invoiceConfirmModal > .modal{box-sizing:border-box;display:flex;flex-direction:column;min-height:0;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow:hidden}
+    #invoiceConfirmModal .modal-head,#invoiceConfirmModal .modal-actions{flex:0 0 auto}
+    #invoiceConfirmModal .modal-head > div{min-width:0;flex:1 1 auto}
+    #invoiceConfirmModal .modal-head .icon-btn{width:40px;min-width:40px;height:40px;flex:0 0 40px}
+    #invoiceConfirmBody{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+    #invoiceConfirmBody > div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);align-items:start}
+    #invoiceConfirmBody > div > b{text-align:right;overflow-wrap:anywhere;min-width:0}
+    #invoiceConfirmBody > div > span{overflow-wrap:anywhere;min-width:0}
+    @media(max-width:900px){
+      #invoiceConfirmModal .modal{padding:12px}
+      #invoiceConfirmModal .modal-head{margin-bottom:8px}
+      #invoiceConfirmModal .modal-head h2{font-size:16px;line-height:1.3}
+      #invoiceConfirmModal .modal-head p,#invoiceConfirmBody > p{font-size:13px;line-height:1.35}
+      #invoiceConfirmBody{padding:10px;gap:8px;font-size:13px}
+      #invoiceConfirmBody b{font-size:14px;line-height:1.35}
+      #invoiceConfirmModal .modal-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:8px;margin-top:10px}
+      #invoiceConfirmModal .modal-actions .btn{width:100%;min-height:44px;white-space:normal;padding:8px}
+      #facturacion .form-grid > div{min-width:0}
+      #facturacion .form-grid input,#facturacion .form-grid select,#facturacion .form-grid textarea{min-width:0;max-width:100%;box-sizing:border-box}
+    }
+    @media(max-width:340px){#invoiceConfirmModal .modal-actions{grid-template-columns:1fr}}
+  </style>
 </head>
 <body>
   <header class="top">
@@ -46,7 +72,7 @@
 <script src="/static/js/gas_lp/asistente/10_utils.js?v=timbrado-zona-mx-20261103-inventory-20261201b-clientes-politicas-20261228"></script>
   <script src="/static/js/gas_lp/asistente/20_clientes.js?v=ventas-zonas-20261228-2"></script>
   <script src="/static/js/gas_lp/asistente/30_carta_porte.js?v=cp-gaslp-catalogos-ayudantes-folio-20260716"></script>
-  <script src="/static/js/gas_lp/asistente/40_facturacion.js?v=mayoreo-lux-20261223-clientes-politicas-20261228-conservar-captura"></script>
+  <script src="/static/js/gas_lp/asistente/40_facturacion.js?v=mayoreo-lux-20261223-clientes-politicas-20261228-limpiar-despues-timbrado-20261230"></script>
   <script src="/static/js/gas_lp/asistente/45_autoconsumo.js?v=autoconsumos-uniformes-20261104"></script>
   <script src="/static/js/gas_lp/asistente/50_facturas_pagos.js?v=estacion-20261210"></script>
   <script src="/static/js/gas_lp/asistente/55_ventas_diarias.js?v=auto-zonas-20261228-3"></script>
