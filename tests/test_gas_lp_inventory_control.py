@@ -158,3 +158,15 @@ def test_transfer_capacity_blocks_overflow_and_missing_inventory(monkeypatch):
 
     opening["pending"] = True
     assert not core._gas_lp_transfer_inventory_check(object(), {}, station, 1)["ok"]
+
+
+def test_assistant_transfer_theoretical_over_capacity_is_warning_only():
+    from routes.internal_users_mod.timbrado import _assistant_transfer_inventory_warning
+
+    over_capacity = {"ok": False, "code": "gas_lp_inventory_over_capacity", "current": 10176.18, "capacity": 5000, "available": 0}
+    warning = _assistant_transfer_inventory_warning("asistente_facturacion", over_capacity)
+    assert warning == {**over_capacity, "policy": "warning_only"}
+    assert over_capacity["ok"] is False
+    assert not _assistant_transfer_inventory_warning("admin", over_capacity)
+    for code in ("gas_lp_inventory_initial_pending", "gas_lp_inventory_unavailable", "gas_lp_inventory_ok"):
+        assert not _assistant_transfer_inventory_warning("asistente_facturacion", {"code": code})

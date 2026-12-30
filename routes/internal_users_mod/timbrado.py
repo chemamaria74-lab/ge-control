@@ -2,6 +2,13 @@ from .core import *
 from uuid import UUID
 
 
+def _assistant_transfer_inventory_warning(role, inventory_check):
+    """Theoretical excess is an accounting warning, not a physical unloading authorization."""
+    if role == "asistente_facturacion" and inventory_check.get("code") == "gas_lp_inventory_over_capacity":
+        return {**inventory_check, "policy": "warning_only"}
+    return {}
+
+
 def _reserve_sale_stamp_attempt(sb, user, request_id):
     """Reserve a draft ID atomically before calling the PAC. Fail closed."""
     try:
@@ -186,6 +193,7 @@ async def _gas_lp_internal_crear_factura_impl(payload: GasLpInternalFacturaPaylo
         folio_factura = _gas_lp_next_invoice_folio(sb, user, serie_factura)
     destino = facilities_by_id.get(int(payload.destino_facility_id or 0), {})
     transfer_physical_control = {}
+    transfer_inventory_warning = {}
     if is_transfer:
         operation_date_text = str(payload.fecha_operacion or "").strip()
         if not operation_date_text:
@@ -216,7 +224,13 @@ async def _gas_lp_internal_crear_factura_impl(payload: GasLpInternalFacturaPaylo
                 },
             })
         inventory_check = _gas_lp_transfer_inventory_check(sb, user, destino, payload.litros)
-        if not inventory_check.get("ok"):
+        transfer_inventory_warning = _assistant_transfer_inventory_warning(role, inventory_check)
+        if transfer_inventory_warning:
+            logger.warning(
+                "gas_lp_transfer_theoretical_capacity_warning perfil=%s destino=%s inventory=%s",
+                user.get("perfil_id"), destino.get("id"), transfer_inventory_warning,
+            )
+        if not inventory_check.get("ok") and not transfer_inventory_warning:
             raise HTTPException(400, {
                 "message": (
                     "El traspaso supera la capacidad operativa de la estación. Revisa el saldo y los litros antes de timbrar."
@@ -787,6 +801,7 @@ async def _gas_lp_internal_crear_factura_impl(payload: GasLpInternalFacturaPaylo
             "destino_facility_name": destino.get("nombre") or "",
             "destino_nombre": destino.get("nombre") or "",
             "transfer_physical_control": transfer_physical_control,
+            **({"transfer_inventory_warning": transfer_inventory_warning} if transfer_inventory_warning else {}),
             "transfer_email": transfer_recipient_text,
             "created_from": created_from,
             **({"compra_uuid": wholesale_purchase_uuid, "created_by_area": "conciliacion"}
