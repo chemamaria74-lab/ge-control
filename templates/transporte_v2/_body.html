@@ -783,11 +783,22 @@
           <div>
             <h2>Perfil fiscal</h2>
             <p class="trv2-muted" id="trv2-settings-summary" hidden></p>
+            <p class="trv2-muted" id="trv2-product-scope-summary" hidden></p>
           </div>
           <button class="trv2-btn trv2-btn-ghost" type="button" id="trv2-settings-edit" aria-expanded="false" aria-controls="trv2-admin-settings-form" onclick="trv2ToggleSettingsEditor()">Editar configuración</button>
         </div>
         <form id="trv2-admin-settings-form" onsubmit="trv2SaveSettings(event)" hidden>
           <fieldset class="trv2-form" id="trv2-settings-fields" style="border:0;padding:0;margin:0;min-width:0" disabled>
+          <div class="trv2-form-wide" id="trv2-product-scope-fields">
+            <strong>Productos que transporta</strong>
+            <p class="trv2-muted">Solo los productos seleccionados aparecerán en catálogos y permisos.</p>
+            <div style="display:flex;flex-wrap:wrap;gap:12px 24px;margin:12px 0">
+              <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" value="gas_lp" disabled> Gas LP</label>
+              <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" value="magna" disabled> Magna</label>
+              <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" value="premium" disabled> Premium</label>
+              <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" value="diesel" disabled> Diésel</label>
+            </div>
+          </div>
           <label>RFC del contribuyente * <input id="trv2-set-rfc" data-rfc-field placeholder="RFC de la empresa" required></label>
           <label>Nombre fiscal / razón social * <input id="trv2-set-nombre" placeholder="Razón social de la empresa" required></label>
           <label>CP fiscal / lugar expedición * <input id="trv2-set-cp" placeholder="00000" required></label>
@@ -847,19 +858,6 @@
           </fieldset>
         </form>
         <div id="trv2-settings-status" class="trv2-muted" role="status"></div>
-      </section>
-      <section class="trv2-panel">
-        <h2>Productos que transporta</h2>
-        <p class="trv2-muted">Selecciona los productos de esta empresa. Solo estas familias aparecerán en sus catálogos y permisos. Puedes modificarlos después.</p>
-        <form id="trv2-product-scope-form" onsubmit="trv2SaveProductScope(event)">
-          <div style="display:flex;flex-wrap:wrap;gap:12px 24px;margin:16px 0">
-            <label><input type="checkbox" value="gas_lp" disabled> Gas LP</label>
-            <label><input type="checkbox" value="magna" disabled> Magna</label>
-            <label><input type="checkbox" value="premium" disabled> Premium</label>
-            <label><input type="checkbox" value="diesel" disabled> Diésel</label>
-          </div>
-          <button class="trv2-btn trv2-btn-primary" type="submit" disabled>Guardar productos</button>
-        </form>
       </section>
       <section class="trv2-panel">
         <div class="trv2-table-head">

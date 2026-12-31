@@ -17,15 +17,18 @@ function trv2EnabledFamilyOptions() {
 }
 
 function trv2RenderProductScope() {
-  const form = document.getElementById('trv2-product-scope-form');
+  const form = document.getElementById('trv2-product-scope-fields');
   if (!form) return;
   const loaded = Number(TRV2_PERFIL?.id || 0) === TRV2_PRODUCT_SCOPE_PROFILE;
   form.querySelectorAll('input[type="checkbox"]').forEach(input => {
     input.disabled = !loaded;
     input.checked = loaded && window.TRV2_TRANSPORTE_SETTINGS?.productos_habilitados?.[input.value] === true;
   });
-  const save = form.querySelector('button[type="submit"]');
-  if (save) save.disabled = !loaded;
+  const summary = document.getElementById('trv2-product-scope-summary');
+  if (summary) {
+    summary.textContent = loaded ? 'Productos: ' + (trv2EnabledProductOptions().map(([, label]) => label).join(', ') || 'Sin productos') : '';
+    summary.hidden = !loaded;
+  }
 }
 
 function trv2ApplyProductScope(data, profileId) {
@@ -52,23 +55,6 @@ async function trv2EnsureProductScope() {
     trv2RenderProductScope();
     if (typeof trv2SyncOperatorTariffFamily === 'function') trv2SyncOperatorTariffFamily();
   }
-}
-
-async function trv2SaveProductScope(event) {
-  event.preventDefault();
-  const profileId = Number(TRV2_PERFIL?.id || 0);
-  if (!profileId || TRV2_PRODUCT_SCOPE_PROFILE !== profileId) return;
-  const flags = Object.fromEntries(TRV2_PRODUCT_SCOPE_OPTIONS.map(([key]) => [
-    key, Boolean(event.target.querySelector('input[value="' + key + '"]')?.checked),
-  ]));
-  if (!Object.values(flags).some(Boolean)) return trv2Toast('Selecciona al menos un producto.', 'error');
-  const response = await trv2Api('POST', '/api/tr-v2/admin/settings', {
-    perfil_id: profileId, data: {productos_habilitados: flags},
-  }, {allowError: true});
-  if (Number(TRV2_PERFIL?.id || 0) !== profileId) return;
-  if (!response?.ok) return trv2Toast(trv2MessageText(response?.detail || 'No se pudo guardar el alcance.'), 'error');
-  trv2ApplyProductScope(response.data, profileId);
-  trv2Toast('Productos de transporte actualizados.', 'success');
 }
 
 function trv2PopulateOperatorAdminSelects() {
@@ -580,6 +566,11 @@ async function trv2LoadSettings() {
 async function trv2SaveSettings(event) {
   event.preventDefault();
   if (document.getElementById('trv2-settings-fields')?.disabled) return;
+  const profileId = Number(TRV2_PERFIL?.id || 0);
+  if (!profileId || TRV2_PRODUCT_SCOPE_PROFILE !== profileId) return trv2Toast('Espera a que se cargue la configuración.', 'error');
+  const scope = document.getElementById('trv2-product-scope-fields');
+  const flags = Object.fromEntries(TRV2_PRODUCT_SCOPE_OPTIONS.map(([key]) => [key, Boolean(scope?.querySelector('input[value="' + key + '"]')?.checked)]));
+  if (!Object.values(flags).some(Boolean)) return trv2Toast('Selecciona al menos un producto.', 'error');
   const invalidRfc = [...event.target.querySelectorAll('[data-rfc-field]')].find(input => input.value.trim() && !trv2ValidRfc(input.value));
   if (invalidRfc) {
     invalidRfc.focus();
@@ -587,9 +578,10 @@ async function trv2SaveSettings(event) {
     return;
   }
   const data = await trv2Api('POST', '/api/tr-v2/admin/settings', {
-    perfil_id: TRV2_PERFIL?.id || null,
-    data: trv2SettingsPayloadFromForm(),
+    perfil_id: profileId,
+    data: {...trv2SettingsPayloadFromForm(), productos_habilitados: flags},
   }, {allowError: true});
+  if (Number(TRV2_PERFIL?.id || 0) !== profileId) return;
   if (data?.ok) {
     trv2Toast('Configuración Transporte guardada.', 'success');
     trv2FillSettingsForm(data.data || {});

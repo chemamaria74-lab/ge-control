@@ -1162,7 +1162,8 @@ function trv2CatalogConfigPlaceholder() {
 }
 
 function trv2RenderCatalogFields(name) {
-  return (TRV2_CATALOG_FORMS[name] || []).map(([field, label, type]) => {
+  const fields = TRV2_CATALOG_FORMS[name] || [];
+  const rendered = fields.map(([field, label, type]) => {
     const required = (TRV2_REQUIRED_FIELDS[name] || []).includes(field);
     const labelText = `${label}${required ? ' *' : ''}`;
     if (type === 'checkbox') {
@@ -1171,7 +1172,7 @@ function trv2RenderCatalogFields(name) {
     }
     if (type === 'covol-equipment') {
       const tank = name === 'vehiculos' ? ['ATQ', 'Autotanque'] : ['SMR', 'Semirremolque tanque'];
-      return `<label>${trv2Esc(labelText)}<select data-field="${field}" onchange="trv2ToggleCovolFields()"><option value="">Sin clasificar</option><option value="${tank[0]}">${tank[1]}</option><option value="NO_APLICA">Sin tanque de producto (no cuenta)</option></select>${name === 'vehiculos' ? '<small class="trv2-field-help">Si es un tractocamión sin tanque propio, selecciona Sin tanque de producto. Configura el tanque en Remolques.</small>' : ''}</label>`;
+      return `<label>${trv2Esc(labelText)}<select data-field="${field}" onchange="trv2ToggleCovolFields()"><option value="">Sin clasificar</option><option value="${tank[0]}">${tank[1]}</option><option value="NO_APLICA">Sin tanque de producto (no cuenta)</option></select></label>`;
     }
     if (type === 'covol-permit') {
       const permits = typeof trv2CvTransportPermits === 'function' ? trv2CvTransportPermits() : [];
@@ -1179,10 +1180,10 @@ function trv2RenderCatalogFields(name) {
     }
     if (type === 'covol-key') {
       const prefix = name === 'vehiculos' ? 'ATQ' : 'SMR';
-      return `<label>${trv2Esc(labelText)}<input data-field="${field}" placeholder="${prefix}-TRA-0001"><small class="trv2-field-help">Consecutivo único asignado por el contribuyente; no es el ID CRE.</small></label>`;
+      return `<label>${trv2Esc(labelText)}<input data-field="${field}" placeholder="${prefix}-TRA-0001"><small class="trv2-field-help">Clave única del tanque; distinta del ID CRE.</small></label>`;
     }
     if (type === 'covol-ducts') {
-      return `<label>${trv2Esc(labelText)}<input data-field="${field}" inputmode="numeric" placeholder="Cantidad confirmada"><small class="trv2-field-help">Conductos físicos usados para cargar o descargar producto; confirma según la instalación de cada tanque, no por número de viajes o compartimentos.</small></label>`;
+      return `<label>${trv2Esc(labelText)}<input data-field="${field}" inputmode="numeric" placeholder="Cantidad confirmada"><small class="trv2-field-help">Conductos físicos de carga/descarga del tanque (no viajes ni compartimentos).</small></label>`;
     }
     if (type === 'origen-select' || type === 'destino-select') {
       const catalog = type === 'origen-select' ? 'origenes' : 'destinos';
@@ -1258,7 +1259,7 @@ function trv2RenderCatalogFields(name) {
     if (type === 'remolque-select') {
       return `<label data-remolque-field>${trv2Esc(labelText)}<select data-field="${field}" ${required ? 'required' : ''}>
         ${trv2CatalogOptions('remolques', 'Asignar después (opcional)')}
-      </select><small class="trv2-field-help">Puedes guardar el vehículo primero. Da de alta el semirremolque en Vehículos → Remolques y asígnalo antes de timbrar.</small></label>`;
+      </select></label>`;
     }
     if (type === 'cp-location-type') {
       return `<label data-installation-type>${trv2Esc(labelText)}<select data-field="${field}" ${required ? 'required' : ''} onchange="trv2ToggleInstallationRelationFields()">
@@ -1371,7 +1372,29 @@ function trv2RenderCatalogFields(name) {
     const rfcAttr = type === 'rfc' ? 'data-rfc-field' : '';
     const trailerAttr = field.includes('remolque') ? 'data-remolque-field' : '';
     return `<label ${trailerAttr}>${trv2Esc(labelText)}<input data-field="${field}" ${rfcAttr} ${required ? 'required' : ''} type="${inputType}" step="0.001"></label>`;
-  }).join('');
+  });
+  const groups = name === 'vehiculos' ? [
+    ['Datos del vehículo', ['alias','placas','config_vehicular','modelo','vin','numero_motor','anio']],
+    ['Permisos', ['permiso_sct','num_permiso_sct','id_cre']],
+    ['Seguros', ['aseguradora_rc','poliza_rc','aseguradora_medio_ambiente','poliza_medio_ambiente']],
+    ['Peso y capacidad', ['peso_bruto_vehicular','capacidad_litros']],
+    ['Remolques', ['remolque_id','remolque2_id'], 'Puedes asignarlos después, antes de timbrar.'],
+    ['Controles volumétricos', ['covol_tipo','covol_permiso','covol_clave','covol_capacidad_total_litros','covol_ductos']],
+    ['Estado', ['activo']],
+  ] : name === 'remolques' ? [
+    ['Identificación del remolque', ['alias','placas','subtipo_remolque','fabricante','modelo','anio','numero_serie']],
+    ['Permisos y seguro', ['id_cre','permiso','aseguradora','poliza']],
+    ['Peso y capacidad', ['capacidad_litros','peso_bruto']],
+    ['Controles volumétricos', ['covol_tipo','covol_permiso','covol_clave','covol_capacidad_total_litros','covol_ductos']],
+    ['Estado', ['activo']],
+  ] : null;
+  if (!groups) return rendered.join('');
+  const byField = new Map(fields.map(([field], index) => [field, rendered[index]]));
+  const sections = groups.map(([title, keys, hint]) => {
+    const controls = keys.map(key => { const html = byField.get(key) || ''; byField.delete(key); return html; }).join('');
+    return '<section class="trv2-fleet-section"' + (title === 'Remolques' ? ' data-remolque-field' : '') + '><header><h3>' + title + '</h3>' + (hint ? '<p>' + hint + '</p>' : '') + '</header>' + controls + (title === 'Controles volumétricos' ? '<p data-covol-hint class="trv2-fleet-hint" role="status"></p>' : '') + '</section>';
+  });
+  return sections.join('') + [...byField.values()].join('');
 }
 
 function trv2VehicleConfigRequiresTrailer(config) {
@@ -1385,16 +1408,28 @@ function trv2VehicleConfigRequiresSecondTrailer(config) {
 function trv2ToggleCovolFields() {
   const form = document.getElementById('trv2-catalog-modal-form');
   if (!form || !['vehiculos', 'remolques'].includes(form.dataset.catalog)) return;
-  const noAplica = form.querySelector('[data-field="covol_tipo"]')?.value === 'NO_APLICA';
-  for (const key of ['covol_permiso', 'covol_clave', 'covol_ductos']) {
+  const type = form.querySelector('[data-field="covol_tipo"]');
+  if (!type) return;
+  const tractor = form.dataset.catalog === 'vehiculos' && /^T[0-9]/i.test(form.querySelector('[data-field="config_vehicular"]')?.value || '');
+  const tankOption = type.querySelector('option[value="ATQ"]');
+  if (tankOption) tankOption.disabled = tractor;
+  if (tractor && !type.value) type.value = 'NO_APLICA';
+  const expected = form.dataset.catalog === 'vehiculos' ? 'ATQ' : 'SMR';
+  const enabled = type.value === expected && !tractor;
+  for (const key of ['covol_permiso', 'covol_clave', 'covol_ductos', 'covol_capacidad_total_litros']) {
     const input = form.querySelector(`[data-field="${key}"]`);
     if (input) {
-      input.disabled = noAplica;
-      if (input.tagName === 'INPUT') {
-        if (!input.dataset.originalPlaceholder) input.dataset.originalPlaceholder = input.placeholder;
-        input.placeholder = noAplica ? 'No aplica' : input.dataset.originalPlaceholder;
-      }
+      input.disabled = !enabled;
+      const label = input.closest('label');
+      if (label) label.hidden = !enabled;
     }
+  }
+  const hint = form.querySelector('[data-covol-hint]');
+  if (hint) {
+    hint.textContent = tractor ? 'El tanque y su clave SAT se registran en Remolques, no en el tractocamión.' :
+      type.value === 'NO_APLICA' ? 'Este equipo no tiene tanque de producto; no necesita clave SAT volumétrica.' :
+      !type.value ? 'Selecciona el tipo de equipo para capturar su permiso, clave SAT y datos del tanque.' : '';
+    hint.hidden = !hint.textContent;
   }
 }
 
@@ -1409,6 +1444,7 @@ function trv2ToggleVehicleTrailerFields() {
     const isSecond = field.startsWith('remolque2_');
     label.hidden = !needsTrailer || (isSecond && !needsSecond);
   });
+  trv2ToggleCovolFields();
 }
 
 function trv2ToggleInstallationRelationFields() {
@@ -1637,7 +1673,7 @@ function trv2OpenCatalogModal(name = TRV2_ACTIVE_CATALOG, itemId = 0) {
   const ui = TRV2_CATALOG_UI[TRV2_ACTIVE_CATALOG] || {};
   const item = itemId ? trv2FindCatalog(TRV2_ACTIVE_CATALOG, itemId) : null;
   if (!modal || !form) return;
-  if (title) title.textContent = `${item ? 'Editar' : 'Nuevo'} ${ui.title || TRV2_CATALOG_LABELS[TRV2_ACTIVE_CATALOG]}`;
+  if (title) title.textContent = `${item ? 'Editar' : 'Nuevo'} ${{vehiculos: 'vehículo', remolques: 'remolque'}[TRV2_ACTIVE_CATALOG] || ui.title || TRV2_CATALOG_LABELS[TRV2_ACTIVE_CATALOG]}`;
   if (subtitle) subtitle.textContent = item ? 'Actualización limitada al perfil activo.' : (ui.subtitle || 'Alta rápida de Transporte v2.');
   form.dataset.catalog = TRV2_ACTIVE_CATALOG;
   form.dataset.itemId = item?.id || '';
@@ -1859,6 +1895,10 @@ async function trv2CreateCatalogItem(event, explicitName = '') {
     const permit = String(data.covol_permiso || '').trim().toUpperCase();
     const ducts = String(data.covol_ductos || '').trim();
     const expected = name === 'vehiculos' ? 'ATQ' : 'SMR';
+    if (name === 'vehiculos' && /^T[0-9]/i.test(data.config_vehicular || '') && kind === 'ATQ') {
+      trv2Toast('El tractocamión no es el tanque. Selecciona Sin tanque de producto y registra la clave en Remolques.', 'error');
+      return;
+    }
     const totalCapacity = Number(data.covol_capacidad_total_litros || 0);
     const operatingCapacity = Number(data.capacidad_litros || 0);
     if (![totalCapacity, operatingCapacity].every(value => Number.isFinite(value) && value >= 0) || (totalCapacity > 0 && operatingCapacity > totalCapacity)) {
