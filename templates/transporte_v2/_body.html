@@ -900,12 +900,12 @@
             <label>Desde <input type="month" id="trv2-lpg-desde" required></label>
             <label>Hasta <input type="month" id="trv2-lpg-hasta" required></label>
           </div></div>
-          <div class="trv2-lpg-section"><h4>Respaldo del producto</h4><p class="trv2-muted">Usa el dictamen propio o la información del proveedor correspondiente al mismo lote.</p><div class="trv2-lpg-grid trv2-lpg-evidence">
-            <label>Identificador del dictamen <input id="trv2-lpg-dictamen" maxlength="160" required></label>
-            <label>RFC del titular (referencia interna) <input id="trv2-lpg-rfc_dictamen" maxlength="13" required></label>
-            <label>Fecha de emisión <input type="date" id="trv2-lpg-fecha_emision" required></label>
+          <div class="trv2-lpg-section"><h4>Respaldo del producto</h4><p class="trv2-muted">Puedes guardar los porcentajes sin respaldo por ahora. Para el JSON definitivo, completa y confirma el dictamen propio o del proveedor del mismo lote.</p><div class="trv2-lpg-grid trv2-lpg-evidence">
+            <label>Identificador del dictamen <input id="trv2-lpg-dictamen" maxlength="160"></label>
+            <label>RFC del emisor del dictamen <input id="trv2-lpg-rfc_dictamen" maxlength="13"></label>
+            <label>Fecha de emisión <input type="date" id="trv2-lpg-fecha_emision"></label>
           </div></div>
-          <label class="trv2-lpg-confirm"><input type="checkbox" id="trv2-lpg-confirmado" required><span>Confirmo que el respaldo corresponde al producto, lote y periodos seleccionados.</span></label>
+          <label class="trv2-lpg-confirm"><input type="checkbox" id="trv2-lpg-confirmado"><span>Confirmo que el respaldo corresponde al producto, lote y periodos seleccionados.</span></label>
           <div class="trv2-form-actions"><button type="button" class="trv2-btn trv2-btn-ghost" onclick="document.getElementById('trv2-lpg-composition-form').hidden=true">Cancelar</button><button type="submit" class="trv2-btn trv2-btn-primary">Guardar composición</button></div>
         </form>      </section>
     </div>

@@ -804,7 +804,10 @@ function trv2OpenLpgComposition(itemId) {
   const month = months.includes(period) ? period : (months[months.length-1] || period);
   const select = document.getElementById('trv2-lpg-saved-month');
   select.replaceChildren(new Option('Elegir otro periodo', ''));
-  for (const saved of months) select.add(new Option(saved, saved));
+  for (const saved of months) {
+    const verified = item.metadata.covol_composiciones_gas_lp[saved]?.confirmado === true;
+    select.add(new Option(saved + (verified ? ' · respaldada' : ' · pendiente'), saved));
+  }
   select.value = months.includes(month) ? month : '';
   document.getElementById('trv2-lpg-desde').value = month;
   document.getElementById('trv2-lpg-hasta').value = month;
@@ -826,7 +829,7 @@ function trv2UpdateLpgTotal() {
 function trv2FillLpgComposition(month) {
   const itemId = document.getElementById('trv2-lpg-permit-id').value;
   const item = (window.TRV2_PERMISOS_RFC || []).find(row => Number(row.id) === Number(itemId));
-  const entry = item?.metadata?.covol_composiciones_gas_lp?.[month] || {propano:'73.7', butano:'26.3'};
+  const entry = item?.metadata?.covol_composiciones_gas_lp?.[month] || {};
   for (const key of ['propano','butano','dictamen','rfc_dictamen','fecha_emision']) {
     document.getElementById('trv2-lpg-' + key).value = entry[key] ?? '';
   }
@@ -864,7 +867,7 @@ async function trv2SaveLpgComposition(event) {
       return;
     }
     form.hidden = true;
-    trv2Toast('Composición guardada para los meses seleccionados.', 'success');
+    trv2Toast(data.confirmado ? 'Composición respaldada guardada.' : 'Composición guardada: pendiente de respaldo.', 'success');
     await trv2LoadPermisosRfc({force:true});
   } finally { button.disabled = false; }
 }
@@ -879,14 +882,16 @@ function trv2RenderPermisoCards(items = [], emptyText = '') {
     const isTransportista = trv2IsTransportistaPermiso(item);
     const permisoLabel = isTransportista ? 'Permiso CRE transportista' : 'Permiso proveedor';
     const canComposition = isTransportista && item.activo !== false && trv2AdminNormalizeProduct(item.producto) === 'gas_lp';
-    const compositionMonths = Object.keys(item.metadata?.covol_composiciones_gas_lp || {}).length;
+    const compositions = Object.values(item.metadata?.covol_composiciones_gas_lp || {});
+    const verifiedMonths = compositions.filter(entry => entry?.confirmado === true).length;
+    const pendingMonths = compositions.length - verifiedMonths;
     return `
       <article class="trv2-access-card">
         <div>
           <strong>${trv2Esc(item.nombre || 'Sin nombre')}</strong>
           <span>${trv2Esc(item.rfc || 'RFC pendiente')} · ${trv2Esc(item.tipo || 'Proveedor')}</span>
           <span>${trv2Esc(item.producto || 'Producto pendiente')} · ${permisoLabel}: ${trv2Esc(item.permiso_cre || item.permiso || 'Pendiente')}</span>
-          ${canComposition ? `<span>Composición Gas LP: ${compositionMonths ? compositionMonths + ' mes(es) configurados' : 'pendiente de dictamen'}</span>` : ''}
+          ${canComposition ? `<span>Composición Gas LP: ${compositions.length ? `${verifiedMonths} mes(es) respaldados · ${pendingMonths} pendiente(s) de respaldo` : 'pendiente de dictamen'}</span>` : ''}
           ${item.permiso_almacenamiento_terminal ? `<span>Terminal/almacenamiento: ${trv2Esc(item.permiso_almacenamiento_terminal)}</span>` : ''}
         </div>
         <em class="${item.activo === false ? '' : 'active'}">${item.activo === false ? 'Inactivo' : 'Activo'}</em>

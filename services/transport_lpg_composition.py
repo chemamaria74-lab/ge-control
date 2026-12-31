@@ -1,4 +1,4 @@
-"""Persist verified LPG composition by permit and calendar month (not an estimate)."""
+"""Persist LPG composition drafts and verified records by permit and month."""
 from datetime import date
 from decimal import Decimal, InvalidOperation
 import re
@@ -24,42 +24,49 @@ def _percent(value):
     return v
 
 
-def validate_record(data):
+def validate_record(data, *, require_verified=True):
     propano, butano = _percent(data.get("propano")), _percent(data.get("butano"))
     if propano + butano != Decimal("100"):
         raise ValueError("Propano y butano deben sumar 100%.")
     informe = str(data.get("dictamen") or "").strip()
     rfc = str(data.get("rfc_dictamen") or "").strip().upper()
     fecha = str(data.get("fecha_emision") or "")
-    if not informe or len(informe) > 160 or not re.fullmatch(r"[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}", rfc):
-        raise ValueError("Captura el identificador completo y RFC del dictamen.")
-    try:
-        if date.fromisoformat(fecha).isoformat() != fecha:
-            raise ValueError
-    except ValueError:
-        raise ValueError("Captura la fecha de emisión del dictamen.") from None
-    if data.get("confirmado") is not True:
-        raise ValueError("Confirma que el dictamen respalda el producto y periodo del permiso.")
+    confirmado = data.get("confirmado") is True
+    if len(informe) > 160 or (rfc and not re.fullmatch(r"[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}", rfc)):
+        raise ValueError("Revisa el identificador y RFC del dictamen.")
+    if fecha:
+        try:
+            if date.fromisoformat(fecha).isoformat() != fecha:
+                raise ValueError
+        except ValueError:
+            raise ValueError("Captura una fecha de emisión válida.") from None
+    if confirmado and not (informe and rfc and fecha):
+        raise ValueError("Para confirmar el respaldo, captura folio, RFC y fecha; o guarda sin confirmar como pendiente.")
+    if require_verified and not confirmado:
+        raise ValueError("Composición Gas LP pendiente de respaldo. Completa y confirma el dictamen antes de generar el JSON definitivo.")
     return {"propano": str(propano), "butano": str(butano), "dictamen": informe,
-            "rfc_dictamen": rfc, "fecha_emision": fecha, "confirmado": True}
+            "rfc_dictamen": rfc, "fecha_emision": fecha, "confirmado": confirmado}
 
 
 def save_composition(metadata, data):
     start, end = _month(data.get("desde")), _month(data.get("hasta"))
     if end < start:
         raise ValueError("El periodo final no puede preceder al inicial.")
-    record = validate_record(data)
+    record = validate_record(data, require_verified=False)
     year, month = map(int, start.split("-"))
     last_y, last_m = map(int, end.split("-"))
     if (last_y - year) * 12 + last_m - month >= 24:
-        raise ValueError("Selecciona como máximo 24 meses respaldados por el dictamen.")
-    if record["fecha_emision"][:7] > end:
+        raise ValueError("Selecciona como máximo 24 meses.")
+    if record["fecha_emision"] and record["fecha_emision"][:7] > end:
         raise ValueError("El dictamen no puede emitirse después de todos los periodos seleccionados.")
     result = dict(metadata or {})
     current = result.get(KEY)
     entries = dict(current) if isinstance(current, dict) else {}
     while (year, month) <= (last_y, last_m):
         key = f"{year:04d}-{month:02d}"
+        previous = entries.get(key)
+        if isinstance(previous, dict) and previous.get("confirmado") is True and not record["confirmado"]:
+            raise ValueError(f"{key} ya tiene composición confirmada; no se puede sustituir por un respaldo pendiente.")
         entries[key] = dict(record)
         if month == 12:
             year, month = year + 1, 1
