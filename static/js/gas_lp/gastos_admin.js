@@ -69,22 +69,23 @@
   function clearHistoricalLookup(){clearTimeout(lookupTimer);lookupVersion++;const box=$('historicalLookup');if(box){box.hidden=true;box.innerHTML=''}}
   function scheduleHistoricalLookup(immediate=false){
     clearHistoricalLookup();
+    if(state.reviewStatus!=='paid')return;
     const term=String($('paymentSearch').value||'').trim(),box=$('historicalLookup');
     if(term.length<2||!box)return;
     const version=lookupVersion,scopes=ids();
-    box.hidden=false;box.innerHTML='<div class="status">Buscando folio o ID de pago en el historial completo…</div>';
+    box.hidden=false;box.innerHTML='<div class="status">Buscando pagos realizados de todos los meses…</div>';
     const run=async()=>{
       try{
         const results=await Promise.all(scopes.map(async profile=>({profile,data:await api('/invoices/lookup?search='+encodeURIComponent(term),{},profile)})));
-        if(version!==lookupVersion)return;
-        const rows=results.flatMap(({profile,data})=>scopedRows(data.items,profile));
-        if(!rows.length){box.innerHTML='<div class="status">No se encontró ese folio o ID de pago en todo el historial de la empresa seleccionada. La lista de abajo sigue buscando por proveedor o referencia.</div>';return;}
+        if(version!==lookupVersion||state.reviewStatus!=='paid')return;
+        const rows=results.flatMap(({profile,data})=>scopedRows(data.items,profile)).filter(x=>x.status==='paid'||Number(x.paid_amount_mxn)>0||(x.payments||[]).length>0);
+        if(!rows.length){box.innerHTML='<div class="status">No se encontró ese folio entre los pagos realizados de la empresa seleccionada. La lista de abajo sigue buscando por proveedor o referencia.</div>';return;}
         const cards=rows.map(x=>{
           const payments=(x.payments||[]).map(p=>'P-'+esc(p.id)+' · '+esc(p.paid_on||'Sin fecha')+' · '+money(p.amount_mxn)).join('<br>');
           const status=x.status==='paid'?'Pagada':x.status==='cancelled'?'Cancelada':x.status==='rejected'?'Rechazada':Number(x.paid_amount_mxn)>0&&Number(x.balance_mxn)>0?'Pago parcial':label(x.status);
           return '<div class="payment-group" style="padding:12px"><div class="paid-party"><strong>Factura '+esc(x.invoice_number||'Sin folio')+' · '+esc(status)+'</strong><small>'+esc(profileName(x.profile_id))+' · '+esc(x.supplier_name||'Sin proveedor')+'</small><small>Fecha factura: '+esc(x.invoice_date||'Sin fecha')+'</small></div><div class="table-wrap"><table><thead><tr><th>Total factura</th><th>Pagado</th><th>Saldo</th></tr></thead><tbody><tr><td>'+money(x.total_mxn)+'</td><td>'+money(x.paid_amount_mxn)+'</td><td>'+money(x.balance_mxn)+'</td></tr></tbody></table></div><div class="status">'+(payments||('Fecha de pago: '+esc(x.paid_on||'Sin fecha registrada')))+'</div></div>';
         }).join('');
-        box.innerHTML='<h4>Resultados en todo el historial ('+rows.length+')</h4>'+cards+(results.some(r=>r.data.truncated)?'<div class="status">Hay más coincidencias; escribe el folio completo para acotar la búsqueda.</div>':'');
+        box.innerHTML='<h4>Resultados en el historial de pagos ('+rows.length+')</h4>'+cards+(results.some(r=>r.data.truncated)?'<div class="status">Hay más coincidencias; escribe el folio completo para acotar la búsqueda.</div>':'');
       }catch(e){if(version===lookupVersion)box.innerHTML='<div class="status">No fue posible consultar el historial: '+esc(e.message)+'</div>';}
     };
     if(immediate)run();else lookupTimer=setTimeout(run,350);
@@ -377,7 +378,7 @@
   $('companyFiscalTab').hidden=EXPENSE_MODULE!=='control_administrativo';
   document.querySelectorAll('[data-panel]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-panel]').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('[data-content]').forEach(x=>x.classList.toggle('active',x.dataset.content===b.dataset.panel));if(b.dataset.panel==='company')loadCompany().catch(e=>{$('companyFiscalEmpty').hidden=false;$('companyFiscalEmpty').textContent=e.message;$('companyFiscalDetails').hidden=true})});
   document.querySelectorAll('[data-subpanel]').forEach(b=>b.onclick=()=>{const panel=b.closest('.panel'),name=b.dataset.subpanel;b.parentElement.querySelectorAll('[data-subpanel]').forEach(x=>x.classList.toggle('active',x===b));panel.querySelectorAll('[data-subcontent]').forEach(x=>x.classList.toggle('active',x.dataset.subcontent===name));if(name==='advances'&&!state.loaded.advances)loadAdvances().catch(e=>{$('advanceRows').innerHTML=`<div class="empty">${esc(e.message)}</div>`});if(name==='credit-notes'&&!state.loaded.queue)loadInvoices('',false).catch(e=>{$('expenseCreditRows').innerHTML=`<div class="empty">${esc(e.message)}</div>`});else if(name==='credit-notes')renderCreditNotes()});
-  document.querySelectorAll('[data-review-filter]').forEach(b=>b.onclick=()=>{state.reviewStatus=b.dataset.reviewFilter;document.querySelectorAll('[data-review-filter]').forEach(x=>x.classList.toggle('active',x===b));$('paidMonthFilter').hidden=state.reviewStatus!=='paid';$('searchReview').textContent=state.reviewStatus==='paid'?'Cargar pagados':'Cargar pendientes';selectedPayments().forEach(x=>x.checked=false);renderPaymentSelection();(state.reviewStatus==='paid'?loadPayments():loadInvoices('',false)).then(()=>{$('reviewLoadStatus').textContent='Pagos actualizados.'}).catch(e=>alert(e.message))});
+  document.querySelectorAll('[data-review-filter]').forEach(b=>b.onclick=()=>{state.reviewStatus=b.dataset.reviewFilter;$('paymentSearch').placeholder=state.reviewStatus==='paid'?'Buscar proveedor, folio o ID de pago (P-1860)':'Buscar proveedor, persona o folio pendiente';scheduleHistoricalLookup();document.querySelectorAll('[data-review-filter]').forEach(x=>x.classList.toggle('active',x===b));$('paidMonthFilter').hidden=state.reviewStatus!=='paid';$('searchReview').textContent=state.reviewStatus==='paid'?'Cargar pagados':'Cargar pendientes';selectedPayments().forEach(x=>x.checked=false);renderPaymentSelection();(state.reviewStatus==='paid'?loadPayments():loadInvoices('',false)).then(()=>{$('reviewLoadStatus').textContent='Pagos actualizados.'}).catch(e=>alert(e.message))});
   $('expenseTypeFilter').onchange=renderTables;$('expenseMonthFilter').onchange=()=>{if($('expenseMonthFilter').value)$('expenseSpecificDate').value=''};$('expenseSpecificDate').onchange=()=>{if($('expenseSpecificDate').value)$('expenseMonthFilter').value=''};$('paymentExportMonth').onchange=()=>{state.loaded.payments=false;if(state.reviewStatus==='paid'){$('reviewLoadStatus').textContent='Mes cambiado. Presiona Cargar pagados.';$('reviewRows').innerHTML='<div class="empty">Presiona Cargar pagados para consultar este mes.</div>'}};$('supplierSearch').oninput=$('recipientSearch').oninput=$('conceptSearch').oninput=renderCatalogs;$('paymentSearch').oninput=()=>{renderTables();scheduleHistoricalLookup()};$('paymentSearch').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();scheduleHistoricalLookup(true)}};$('creditNoteSearch').oninput=renderCreditNotes;
   $('searchExpenses').onclick=()=>loadInvoices().then(()=>{$('queueLoadStatus').textContent='Gastos actualizados.'}).catch(e=>{$('queueLoadStatus').textContent=e.message});
   $('searchReview').onclick=()=>(state.reviewStatus==='paid'?loadPayments():loadInvoices('',false)).then(()=>{$('reviewLoadStatus').textContent='Pagos actualizados.'}).catch(e=>{$('reviewLoadStatus').textContent=e.message});
