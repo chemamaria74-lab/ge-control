@@ -1172,7 +1172,7 @@ function trv2RenderCatalogFields(name) {
     }
     if (type === 'covol-equipment') {
       const tank = name === 'vehiculos' ? ['ATQ', 'Autotanque'] : ['SMR', 'Semirremolque tanque'];
-      return `<label>${trv2Esc(labelText)}<select data-field="${field}" onchange="trv2ToggleCovolFields()"><option value="">Sin clasificar</option><option value="${tank[0]}">${tank[1]}</option><option value="NO_APLICA">Sin tanque de producto (no cuenta)</option></select></label>`;
+      return `<label>${trv2Esc(labelText)}<select data-field="${field}" onchange="trv2ToggleCovolFields()"><option value="">Sin clasificar</option><option value="${tank[0]}">${tank[1]}</option><option value="NO_APLICA">Sin tanque de producto (no cuenta)</option></select><small data-covol-hint class="trv2-field-help" role="status" hidden></small></label>`;
     }
     if (type === 'covol-permit') {
       const permits = typeof trv2CvTransportPermits === 'function' ? trv2CvTransportPermits() : [];
@@ -1373,28 +1373,7 @@ function trv2RenderCatalogFields(name) {
     const trailerAttr = field.includes('remolque') ? 'data-remolque-field' : '';
     return `<label ${trailerAttr}>${trv2Esc(labelText)}<input data-field="${field}" ${rfcAttr} ${required ? 'required' : ''} type="${inputType}" step="0.001"></label>`;
   });
-  const groups = name === 'vehiculos' ? [
-    ['Datos del vehículo', ['alias','placas','config_vehicular','modelo','vin','numero_motor','anio']],
-    ['Permisos', ['permiso_sct','num_permiso_sct','id_cre']],
-    ['Seguros', ['aseguradora_rc','poliza_rc','aseguradora_medio_ambiente','poliza_medio_ambiente']],
-    ['Peso y capacidad', ['peso_bruto_vehicular','capacidad_litros']],
-    ['Remolques', ['remolque_id','remolque2_id'], 'Puedes asignarlos después, antes de timbrar.'],
-    ['Controles volumétricos', ['covol_tipo','covol_permiso','covol_clave','covol_capacidad_total_litros','covol_ductos']],
-    ['Estado', ['activo']],
-  ] : name === 'remolques' ? [
-    ['Identificación del remolque', ['alias','placas','subtipo_remolque','fabricante','modelo','anio','numero_serie']],
-    ['Permisos y seguro', ['id_cre','permiso','aseguradora','poliza']],
-    ['Peso y capacidad', ['capacidad_litros','peso_bruto']],
-    ['Controles volumétricos', ['covol_tipo','covol_permiso','covol_clave','covol_capacidad_total_litros','covol_ductos']],
-    ['Estado', ['activo']],
-  ] : null;
-  if (!groups) return rendered.join('');
-  const byField = new Map(fields.map(([field], index) => [field, rendered[index]]));
-  const sections = groups.map(([title, keys, hint]) => {
-    const controls = keys.map(key => { const html = byField.get(key) || ''; byField.delete(key); return html; }).join('');
-    return '<section class="trv2-fleet-section"' + (title === 'Remolques' ? ' data-remolque-field' : '') + '><header><h3>' + title + '</h3>' + (hint ? '<p>' + hint + '</p>' : '') + '</header>' + controls + (title === 'Controles volumétricos' ? '<p data-covol-hint class="trv2-fleet-hint" role="status"></p>' : '') + '</section>';
-  });
-  return sections.join('') + [...byField.values()].join('');
+  return rendered.join('');
 }
 
 function trv2VehicleConfigRequiresTrailer(config) {
