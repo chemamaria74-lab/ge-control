@@ -1968,6 +1968,84 @@ def list_invoices(status: str = Query(default=""), search: str = Query(default="
     return {"items": items}
 
 
+
+@router.get("/gastos/invoices/lookup")
+def lookup_expense_invoices(search: str = Query(min_length=2, max_length=100),
+                            token: str = Query(default=""), authorization: str = Header(default=""),
+                            x_flotilla_access: str = Header(default="", alias="X-Flotilla-Access"),
+                            x_perfil_id: str = Header(default="", alias="X-Perfil-ID")):
+    """Read-only historical lookup, independent of the current payment tab/month."""
+    ctx = _ctx(authorization, x_flotilla_access, token, x_perfil_id)
+    if not ctx["is_admin"]:
+        raise HTTPException(403, "Solo Gastos y pagos puede consultar el historial.")
+    term = search.strip()
+    if len(term) < 2:
+        return {"items": [], "truncated": False}
+    cap = 50
+    # Escape LIKE metacharacters so a folio is treated as literal text.
+    pattern = "%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_").replace("*", "\\*") + "%"
+    payment_match = re.fullmatch(r"[Pp]\s*-\s*(\d{1,18})", term)
+    query = _base_query(ctx, "gas_lp_expense_invoices")
+    if payment_match:
+        pid = int(payment_match.group(1))
+        payments = _base_query(ctx, "gas_lp_expense_payments").eq("id", pid).limit(1).execute().data or []
+        if not payments:
+            return {"items": [], "truncated": False}
+        links = (ctx["sb"].table("gas_lp_expense_payment_allocations")
+                 .select("invoice_id").eq("payment_id", pid).execute().data or [])
+        invoice_ids = list({int(row["invoice_id"]) for row in links})
+        if not invoice_ids:
+            return {"items": [], "truncated": False}
+        query = query.in_("id", invoice_ids)
+    else:
+        query = query.ilike("invoice_number", pattern)
+    rows = query.order("created_at", desc=True).order("id", desc=True).limit(cap + 1).execute().data or []
+    truncated = len(rows) > cap
+    rows = rows[:cap]
+    if not rows:
+        return {"items": [], "truncated": False}
+    ids = [int(row["id"]) for row in rows]
+    supplier_ids = sorted({int(row["supplier_id"]) for row in rows if row.get("supplier_id")})
+    suppliers = (_base_query(ctx, "gas_lp_expense_suppliers").in_("id", supplier_ids)
+                 .execute().data or []) if supplier_ids else []
+    supplier_names = {int(row["id"]): row.get("commercial_name") or row.get("legal_name") or "" for row in suppliers}
+    links = (ctx["sb"].table("gas_lp_expense_payment_allocations")
+             .select("invoice_id,payment_id,amount_mxn").in_("invoice_id", ids).execute().data or [])
+    pids = sorted({int(row["payment_id"]) for row in links})
+    payments = (_base_query(ctx, "gas_lp_expense_payments").in_("id", pids)
+                .execute().data or []) if pids else []
+    payments_by_id = {int(row["id"]): row for row in payments}
+    by_invoice = defaultdict(list)
+    for link in links:
+        payment = payments_by_id.get(int(link["payment_id"]))
+        if payment:
+            by_invoice[int(link["invoice_id"])].append({
+                "id": payment["id"], "paid_on": payment.get("paid_on"),
+                "amount_mxn": link.get("amount_mxn"), "reference": payment.get("reference"),
+            })
+    advance_links = (ctx["sb"].table("gas_lp_expense_advance_applications")
+                     .select("invoice_id,amount_mxn").in_("invoice_id", ids).execute().data or [])
+    advance_paid = defaultdict(float)
+    for link in advance_links:
+        advance_paid[int(link["invoice_id"])] += float(link.get("amount_mxn") or 0)
+    items = []
+    for row in rows:
+        iid = int(row["id"])
+        related = sorted(by_invoice[iid], key=lambda p: (str(p.get("paid_on") or ""), p["id"]), reverse=True)
+        applied = sum(float(p.get("amount_mxn") or 0) for p in related) + advance_paid.get(iid, 0)
+        paid = round(applied if related or iid in advance_paid else float(row.get("paid_amount_mxn") or 0), 2)
+        residual = float(row.get("total_mxn") or 0) - paid
+        balance = 0.0 if abs(residual) < PAYMENT_BALANCE_TOLERANCE else round(max(0, residual), 2)
+        items.append({
+            "id": iid, "profile_id": row["profile_id"], "invoice_number": row.get("invoice_number"),
+            "invoice_date": row.get("invoice_date"), "status": row.get("status"),
+            "expense_type": row.get("expense_type"), "supplier_name": supplier_names.get(int(row.get("supplier_id") or 0), ""),
+            "total_mxn": row.get("total_mxn"), "paid_amount_mxn": paid, "balance_mxn": balance,
+            "paid_on": row.get("paid_on"), "payments": related,
+        })
+    return {"items": items, "truncated": truncated}
+
+
 @router.post("/gastos/payments", status_code=201)
 def create_expense_payment(payload: ExpensePaymentCreate, token: str = Query(default=""),
                            authorization: str = Header(default=""),
