@@ -890,7 +890,7 @@ async function trv2CreateTripFromDocument(scope = TRV2_DOCUMENT_SCOPE || 'carga'
           }, {allowError: true, silent: true});
           await trv2LoadTrips();
           await trv2LoadDashboard();
-          trv2Toast('No se timbró Carta Porte; se eliminó el borrador del viaje.', 'info');
+          // El aviso de timbrado ya fue mostrado por el flujo de Carta Porte.
         }
       } else if (typeof trv2SetCartaPorteWorkflow === 'function') {
         trv2SetCartaPorteWorkflow('pendientes');

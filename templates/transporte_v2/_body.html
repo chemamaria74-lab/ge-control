@@ -493,8 +493,8 @@
     <div class="trv2-payment-panel" data-payment-panel="tarifas">
     <section class="trv2-panel trv2-operator-tariffs-panel">
       <div class="trv2-table-head">
-        <div><h2>Catálogo de tarifas de operador</h2><p class="trv2-muted">Estas tarifas son exclusivas para pagar operadores y no modifican las tarifas de Cartas Ingreso.</p></div>
-        <button class="trv2-btn trv2-btn-primary" type="button" onclick="trv2OpenOperatorTariffForm()"><i class="fa-solid fa-plus"></i> Nueva tarifa</button>
+        <div><h2>Catálogo de tarifas de operador</h2><p class="trv2-muted">Configura la tarifa general de cada ruta. Las tarifas por operador son excepciones y no modifican las de Cartas Ingreso.</p></div>
+        <div class="trv2-row-actions"><button class="trv2-btn trv2-btn-ghost" type="button" onclick="trv2LoadOperatorTariffs({force:true,refreshCatalogs:true})"><i class="fa-solid fa-rotate"></i> Actualizar</button><button class="trv2-btn trv2-btn-primary" type="button" onclick="trv2OpenOperatorTariffForm()"><i class="fa-solid fa-plus"></i> Nueva tarifa</button></div>
       </div>
       <form class="trv2-form trv2-form-admin trv2-tariff-editor" id="trv2-operator-tariff-form" onsubmit="trv2SaveOperatorTariff(event)" hidden>
         <input id="trv2-operator-tariff-id" type="hidden">
@@ -512,6 +512,7 @@
         <button class="trv2-subtab active" type="button" data-operator-tariff-family="gas_lp" onclick="trv2SetOperatorTariffFamily('gas_lp')">Gas LP</button>
         <button class="trv2-subtab" type="button" data-operator-tariff-family="petroliferos" onclick="trv2SetOperatorTariffFamily('petroliferos')">Petrolíferos</button>
       </div>
+      <div class="trv2-operator-tariff-coverage-bar"><div id="trv2-operator-tariff-coverage" class="trv2-operator-tariff-coverage" aria-live="polite"></div><label class="trv2-check"><input type="checkbox" id="trv2-operator-tariff-missing-only" onchange="trv2SetOperatorTariffMissingOnly(this.checked)"> Solo rutas sin tarifa general</label></div>
       <div class="trv2-table-wrap"><table class="trv2-service-generated-table trv2-operator-tariff-table"><thead><tr><th>Ruta</th><th>Aplica a</th><th>Forma de pago</th><th>Tarifa</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="trv2-operator-tariffs-table"></tbody></table></div>
     </section>
     </div>

@@ -1,5 +1,8 @@
 let TRV2_OPERATOR_PAYMENT_ITEMS = [];
 let TRV2_OPERATOR_TARIFFS = [];
+let TRV2_OPERATOR_TARIFFS_PROFILE = 0;
+let TRV2_OPERATOR_TARIFFS_STATUS = 'idle';
+let TRV2_OPERATOR_TARIFF_MISSING_ONLY = false;
 let TRV2_OPERATOR_PAYMENT_SELECTED = 0;
 let TRV2_OPERATOR_PAYMENT_INITIALIZED = false;
 let TRV2_OPERATOR_PAYMENT_VIEW = 'liquidaciones';
@@ -35,8 +38,13 @@ async function trv2LoadOperatorPaymentCatalogs(options = {}) {
       trv2Api('GET', '/api/tr-v2/catalogos/operadores', undefined, requestOptions),
       trv2Api('GET', '/api/tr-v2/catalogos/rutas', undefined, requestOptions),
     ]);
-    TRV2_CATALOGS.operadores = operatorsData?.items || [];
-    TRV2_CATALOGS.rutas = routesData?.items || [];
+    if (Number(TRV2_PERFIL?.id || 0) !== profileId) return;
+    if (!Array.isArray(operatorsData?.items) || !Array.isArray(routesData?.items)) {
+      TRV2_OPERATOR_PAYMENT_CATALOGS_PROFILE = 0;
+      return;
+    }
+    TRV2_CATALOGS.operadores = operatorsData.items;
+    TRV2_CATALOGS.rutas = routesData.items;
     TRV2_OPERATOR_PAYMENT_CATALOGS_PROFILE = profileId;
     trv2OperatorPaymentCatalogOptions();
     trv2RenderOperatorPayrollBases();
@@ -62,8 +70,9 @@ function trv2SetPayrollWorkspace(workspace = 'pending') {
     trv2SetOperatorPaymentView('liquidaciones');
     trv2SetPaymentPeriodView('historial');
   } else if (TRV2_PAYROLL_WORKSPACE === 'config') {
+    const alreadyReady = TRV2_OPERATOR_TARIFFS_PROFILE === Number(TRV2_PERFIL?.id || 0) && TRV2_OPERATOR_TARIFFS_STATUS === 'ready';
     trv2SetOperatorPaymentView('tarifas');
-    trv2LoadOperatorTariffs();
+    if (alreadyReady) trv2LoadOperatorTariffs({force: true, refreshCatalogs: true});
   } else {
     trv2SetOperatorPaymentView('liquidaciones');
     trv2SetPaymentPeriodView('pendientes');
@@ -94,7 +103,12 @@ function trv2SetOperatorPaymentView(view = 'liquidaciones') {
   });
   const exportButton = document.getElementById('trv2-payment-export');
   if (exportButton) exportButton.hidden = TRV2_OPERATOR_PAYMENT_VIEW !== 'liquidaciones';
-  if (TRV2_OPERATOR_PAYMENT_VIEW === 'tarifas') trv2RenderOperatorTariffs();
+  if (TRV2_OPERATOR_PAYMENT_VIEW === 'tarifas') {
+    trv2RenderOperatorTariffs();
+    if (TRV2_OPERATOR_TARIFFS_PROFILE !== Number(TRV2_PERFIL?.id || 0) || TRV2_OPERATOR_TARIFFS_STATUS !== 'ready') {
+      if (TRV2_OPERATOR_TARIFFS_STATUS !== 'loading' || TRV2_OPERATOR_TARIFFS_PROFILE !== Number(TRV2_PERFIL?.id || 0)) trv2LoadOperatorTariffs();
+    }
+  }
   if (TRV2_OPERATOR_PAYMENT_VIEW === 'bases') trv2RenderOperatorPayrollBases();
 }
 
@@ -424,6 +438,7 @@ function trv2SyncOperatorTariffFamily() {
   if (!families.includes(TRV2_OPERATOR_TARIFF_FAMILY)) TRV2_OPERATOR_TARIFF_FAMILY = families[0] || 'gas_lp';
   document.querySelectorAll('[data-operator-tariff-family]').forEach(button => {
     button.hidden = !families.includes(button.dataset.operatorTariffFamily);
+    button.style.display = button.hidden ? 'none' : '';
     button.classList.toggle('active', button.dataset.operatorTariffFamily === TRV2_OPERATOR_TARIFF_FAMILY);
   });
 }
@@ -467,8 +482,22 @@ async function trv2SearchOperatorPayments() {
 }
 
 async function trv2LoadOperatorTariffs(options = {}) {
-  const data = await trv2Api('GET', '/api/tr-v2/operator-payments/tariffs', undefined, {silent: true, allowError: true, force: Boolean(options.force)});
-  TRV2_OPERATOR_TARIFFS = data?.ok && Array.isArray(data.items) ? data.items : [];
+  const profileId = Number(TRV2_PERFIL?.id || 0);
+  if (!profileId) return [];
+  TRV2_OPERATOR_TARIFFS_PROFILE = profileId;
+  TRV2_OPERATOR_TARIFFS_STATUS = 'loading';
+  trv2RenderOperatorTariffs();
+  try {
+    await trv2LoadOperatorPaymentCatalogs({force: Boolean(options.refreshCatalogs)});
+    const data = await trv2Api('GET', '/api/tr-v2/operator-payments/tariffs', undefined, {silent: true, allowError: true, force: Boolean(options.force)});
+    if (Number(TRV2_PERFIL?.id || 0) !== profileId || TRV2_OPERATOR_TARIFFS_PROFILE !== profileId) return [];
+    const ok = data?.ok && Array.isArray(data.items) && TRV2_OPERATOR_PAYMENT_CATALOGS_PROFILE === profileId;
+    TRV2_OPERATOR_TARIFFS = ok ? data.items : [];
+    TRV2_OPERATOR_TARIFFS_STATUS = ok ? 'ready' : 'error';
+  } catch (_) {
+    if (Number(TRV2_PERFIL?.id || 0) !== profileId || TRV2_OPERATOR_TARIFFS_PROFILE !== profileId) return [];
+    TRV2_OPERATOR_TARIFFS_STATUS = 'error';
+  }
   trv2RenderOperatorTariffs();
   return TRV2_OPERATOR_TARIFFS;
 }
@@ -816,16 +845,75 @@ async function trv2ExportOperatorPayments(includeSelected = false, consolidated 
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
+function trv2OperatorTariffCoverage(routes, tariffs, family) {
+  const byRoute = new Map();
+  for (const item of tariffs) {
+    const id = Number(item.ruta_id || 0);
+    if (!id) continue;
+    if (!byRoute.has(id)) byRoute.set(id, []);
+    byRoute.get(id).push(item);
+  }
+  return routes.filter(route => trv2OperatorTariffRouteFamily(route) === family).map(route => {
+    const items = byRoute.get(Number(route.id)) || [];
+    const general = items.filter(item => !Number(item.operador_id || 0));
+    const special = items.filter(item => Number(item.operador_id || 0));
+    const hasGeneral = general.some(item => item.activo !== false && Number(item.tarifa) > 0);
+    return {route, general, special, hasGeneral, missing: route.activo !== false && !hasGeneral};
+  }).sort((a, b) => Number(b.missing) - Number(a.missing) ||
+    Number(b.route.activo !== false) - Number(a.route.activo !== false) ||
+    trv2OperatorPaymentRouteLabel(a.route).localeCompare(trv2OperatorPaymentRouteLabel(b.route), 'es'));
+}
+
+function trv2SetOperatorTariffMissingOnly(checked) {
+  TRV2_OPERATOR_TARIFF_MISSING_ONLY = Boolean(checked);
+  trv2RenderOperatorTariffs();
+}
+
 function trv2RenderOperatorTariffs() {
   const body = document.getElementById('trv2-operator-tariffs-table');
   if (!body) return;
   trv2SyncOperatorTariffFamily();
-  const familyItems = TRV2_OPERATOR_TARIFFS.filter(item => trv2OperatorTariffRouteFamily(trv2FindCatalog('rutas', item.ruta_id) || {}) === TRV2_OPERATOR_TARIFF_FAMILY);
-  body.innerHTML = familyItems.length ? familyItems.map(item => {
-    const route = trv2FindCatalog('rutas', item.ruta_id) || {};
+  const summary = document.getElementById('trv2-operator-tariff-coverage');
+  const filter = document.getElementById('trv2-operator-tariff-missing-only');
+  if (filter) filter.checked = TRV2_OPERATOR_TARIFF_MISSING_ONLY;
+  const profileId = Number(TRV2_PERFIL?.id || 0);
+  if (TRV2_OPERATOR_TARIFFS_PROFILE !== profileId || TRV2_OPERATOR_TARIFFS_STATUS !== 'ready' || TRV2_OPERATOR_PAYMENT_CATALOGS_PROFILE !== profileId) {
+    if (summary) summary.textContent = '';
+    if (filter) filter.disabled = true;
+    const message = TRV2_OPERATOR_TARIFFS_PROFILE === profileId && TRV2_OPERATOR_TARIFFS_STATUS === 'error'
+      ? 'No se pudieron cargar las rutas o tarifas. Presiona Actualizar.' : 'Cargando rutas y tarifas…';
+    body.innerHTML = '<tr><td colspan="6"><div class="trv2-empty">' + trv2Esc(message) + '</div></td></tr>';
+    return;
+  }
+  if (filter) filter.disabled = false;
+  const coverage = trv2OperatorTariffCoverage(TRV2_CATALOGS.rutas || [], TRV2_OPERATOR_TARIFFS, TRV2_OPERATOR_TARIFF_FAMILY);
+  const active = coverage.filter(row => row.route.activo !== false);
+  const missing = active.filter(row => row.missing).length;
+  if (summary) summary.innerHTML = '<span>Rutas activas <strong>' + active.length + '</strong></span><span>Con tarifa general <strong>' + (active.length - missing) + '</strong></span><span class="trv2-status ' + (missing ? 'warning' : 'active') + '">Faltan ' + missing + '</span>';
+  const renderTariff = (item, route, isGeneral, hasGeneral) => {
     const operator = trv2FindCatalog('operadores', item.operador_id) || {};
-    return `<tr><td><strong>${trv2Esc(trv2OperatorPaymentRouteLabel(route))}</strong></td><td>${trv2Esc(operator.nombre || 'Todos los operadores')}</td><td>${trv2Esc(trv2OperatorPaymentModeLabel(item.modalidad))}</td><td class="trv2-num"><strong>${trv2ServiceMoney(item.tarifa)}</strong></td><td><span class="trv2-status ${item.activo === false ? 'inactive' : 'active'}">${item.activo === false ? 'Inactiva' : 'Activa'}</span></td><td><div class="trv2-row-actions"><button class="trv2-mini-btn" type="button" onclick="trv2EditOperatorTariff(${Number(item.id)})">Editar</button>${item.activo === false ? '' : `<button class="trv2-mini-btn trv2-mini-btn-danger" type="button" onclick="trv2DeactivateOperatorTariff(${Number(item.id)})">Desactivar</button>`}</div></td></tr>`;
-  }).join('') : '<tr><td colspan="6"><div class="trv2-empty"><strong>Sin tarifas dadas de alta</strong><span>Presiona “Nueva tarifa” para configurar el pago de una ruta.</span></div></td></tr>';
+    const applies = isGeneral ? 'Todos los operadores' : (operator.nombre || ('Operador #' + Number(item.operador_id)) ) + ' · especial';
+    const activeTariff = item.activo !== false && Number(item.tarifa) > 0;
+    const routeInactive = route.activo === false;
+    const status = routeInactive ? 'Ruta inactiva' : activeTariff ? 'Activa' : isGeneral && !hasGeneral ? 'Falta tarifa' : 'Inactiva';
+    return `<tr><td><strong>${trv2Esc(trv2OperatorPaymentRouteLabel(route))}</strong></td><td>${trv2Esc(applies)}</td><td>${trv2Esc(trv2OperatorPaymentModeLabel(item.modalidad))}</td><td class="trv2-num"><strong>${activeTariff ? trv2ServiceMoney(item.tarifa) : '—'}</strong></td><td><span class="trv2-status ${routeInactive ? 'inactive' : activeTariff ? 'active' : isGeneral && !hasGeneral ? 'warning' : 'inactive'}">${status}</span></td><td><div class="trv2-row-actions"><button class="trv2-mini-btn ${!activeTariff && isGeneral ? 'trv2-mini-btn-primary' : ''}" type="button" onclick="trv2EditOperatorTariff(${Number(item.id)})">${!activeTariff && isGeneral ? 'Configurar' : 'Editar'}</button>${activeTariff ? `<button class="trv2-mini-btn trv2-mini-btn-danger" type="button" onclick="trv2DeactivateOperatorTariff(${Number(item.id)})">Desactivar</button>` : ''}</div></td></tr>`;
+  };
+  const visible = coverage.filter(row => !TRV2_OPERATOR_TARIFF_MISSING_ONLY || row.missing);
+  body.innerHTML = visible.length ? visible.map(({route, general, special, missing, hasGeneral}) => {
+    const generalRows = general.length ? general.map(item => renderTariff(item, route, true, hasGeneral)).join('') :
+      `<tr><td><strong>${trv2Esc(trv2OperatorPaymentRouteLabel(route))}</strong></td><td>Todos los operadores</td><td>—</td><td class="trv2-num">—</td><td><span class="trv2-status ${missing ? 'warning' : 'inactive'}">${missing ? 'Falta tarifa' : 'Ruta inactiva'}</span></td><td>${missing ? `<button class="trv2-mini-btn trv2-mini-btn-primary" type="button" onclick="trv2ConfigureOperatorRouteTariff(${Number(route.id)})">Configurar</button>` : '—'}</td></tr>`;
+    return generalRows + special.map(item => renderTariff(item, route, false, hasGeneral)).join('');
+  }).join('') : '<tr><td colspan="6"><div class="trv2-empty">' + (TRV2_OPERATOR_TARIFF_MISSING_ONLY ? 'Todas las rutas activas tienen tarifa general.' : 'No hay rutas dadas de alta para este producto.') + '</div></td></tr>';
+}
+
+function trv2ConfigureOperatorRouteTariff(routeId) {
+  const route = trv2FindCatalog('rutas', routeId);
+  if (!route || route.activo === false) return trv2Toast('Selecciona una ruta activa.', 'error');
+  const existing = TRV2_OPERATOR_TARIFFS.find(item => Number(item.ruta_id) === Number(routeId) && !Number(item.operador_id || 0));
+  if (existing) return trv2EditOperatorTariff(existing.id);
+  TRV2_OPERATOR_TARIFF_FAMILY = trv2OperatorTariffRouteFamily(route);
+  trv2OperatorPaymentCatalogOptions();
+  trv2OpenOperatorTariffForm(null, {ruta_id: Number(routeId)}, '');
 }
 
 function trv2OpenOperatorTariffForm(item = null, defaults = {}, returnView = '') {
@@ -904,6 +992,8 @@ async function trv2SaveOperatorTariff(event) {
     notas: document.getElementById('trv2-operator-tariff-notes')?.value.trim() || '',
     activo: true,
   };
+  const duplicate = TRV2_OPERATOR_TARIFFS_PROFILE === Number(TRV2_PERFIL?.id || 0) && TRV2_OPERATOR_TARIFFS_STATUS === 'ready' && TRV2_OPERATOR_TARIFFS.find(item => Number(item.id) !== id && item.activo !== false && Number(item.ruta_id) === data.ruta_id && Number(item.operador_id || 0) === Number(data.operador_id || 0));
+  if (duplicate) return trv2Toast('Ya existe una tarifa activa con ese alcance para la ruta. Edita la tarifa existente.', 'error');
   const response = await trv2Api(id ? 'PUT' : 'POST', id ? `/api/tr-v2/operator-payments/tariffs/${id}` : '/api/tr-v2/operator-payments/tariffs', {perfil_id: TRV2_PERFIL?.id || null, data}, {allowError: true});
   if (!response?.ok) return trv2Toast(response?.detail || response?.message || 'No se pudo guardar la tarifa del operador.', 'error');
   trv2Toast('Tarifa de operador guardada.', 'success');

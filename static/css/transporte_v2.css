@@ -664,3 +664,12 @@ tbody tr:last-child td{border-bottom:0}
 #trv2-product-scope-fields input[type="checkbox"]{width:16px;min-height:16px;height:16px;margin:0;padding:0;accent-color:#781b2b}
 @media(max-width:760px){.trv2-fleet-section{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.trv2-fleet-section{grid-template-columns:minmax(0,1fr);padding:12px}.trv2-modal:has(#trv2-catalog-modal-form:is([data-catalog="vehiculos"],[data-catalog="remolques"])){max-height:100dvh}.trv2-fleet-section label:not(.trv2-check)>input,.trv2-fleet-section select{font-size:16px}.trv2-fleet-section .trv2-check{min-height:40px}#trv2-catalog-modal-form:is([data-catalog="vehiculos"],[data-catalog="remolques"])>.trv2-form-actions{bottom:-14px;display:flex}}
+
+/* Cobertura de tarifas generales de nómina por ruta. */
+.trv2-operator-tariff-coverage-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin:0 0 14px;padding:12px 14px;background:#faf8f5;border:1px solid var(--trv2-line);border-radius:8px}
+.trv2-operator-tariff-coverage{display:flex;align-items:center;flex-wrap:wrap;gap:10px 20px;font-size:13px;color:var(--trv2-muted)}
+.trv2-operator-tariff-coverage strong{color:var(--trv2-ink);margin-left:4px;font-size:16px}
+.trv2-operator-tariff-coverage-bar label{font-size:13px;font-weight:650;color:var(--trv2-ink);white-space:normal}
+.trv2-operator-tariff-coverage-bar input{accent-color:#781b2b;width:16px!important;height:16px}
+.trv2-operator-tariff-products [hidden]{display:none!important}
+@media(max-width:600px){.trv2-operator-tariff-coverage-bar{align-items:flex-start;flex-direction:column}.trv2-operator-tariff-coverage{gap:8px 14px}}

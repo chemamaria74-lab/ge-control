@@ -567,11 +567,24 @@ function trv2RenderCartaPorteDocument(preview = {}, data = {}) {
   `;
 }
 
+const TRV2_CP_MISSING_MESSAGE = 'No se pudo timbrar. Falta información. Contacta a soporte.';
+const TRV2_CP_FAILURE_MESSAGE = 'No se pudo timbrar. Contacta a soporte.';
+const TRV2_CP_UNCERTAIN_MESSAGE = 'No se pudo confirmar la Carta Porte. Contacta a soporte antes de volver a timbrar.';
+
+function trv2RenderCartaPorteFailure(message = TRV2_CP_MISSING_MESSAGE) {
+  const panel = document.getElementById('trv2-cp-preview-panel');
+  if (panel) panel.innerHTML = '<div class="trv2-alert trv2-alert-warn" role="alert"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> <strong>' + trv2Esc(message) + '</strong></div>';
+}
+
 function trv2RenderCartaPortePreview(data) {
   const panel = document.getElementById('trv2-cp-preview-panel');
   if (!panel) return;
   if (!data?.ok) {
-    panel.innerHTML = '<div class="trv2-empty">No fue posible generar el preview.</div>';
+    trv2RenderCartaPorteFailure(TRV2_CP_FAILURE_MESSAGE);
+    return;
+  }
+  if (!data.ready_to_stamp || !data.timbrado_habilitado) {
+    trv2RenderCartaPorteFailure(!data.ready_to_stamp ? TRV2_CP_MISSING_MESSAGE : TRV2_CP_FAILURE_MESSAGE);
     return;
   }
   const preview = data.preview || {};
@@ -690,54 +703,8 @@ function trv2PacErrorText(data = {}) {
 }
 
 function trv2RenderCartaPortePacError(data = {}) {
-  const panel = document.getElementById('trv2-cp-preview-panel');
-  if (!panel) return;
-  const detail = data.detail && typeof data.detail === 'object' ? data.detail : {};
-  const response = data.pac_response || detail.pac_response || data.raw?.pac_response || detail.raw?.pac_response || {};
-  const ubicacionesXml = data.ubicaciones_xml || detail.ubicaciones_xml || data.raw?.ubicaciones_xml || detail.raw?.ubicaciones_xml || [];
-  const status = response.status_code_sw ? `HTTP ${response.status_code_sw}` : 'Respuesta PAC';
-  const endpoint = response.endpoint_sw || '';
-  const ubicacionesHtml = Array.isArray(ubicacionesXml) && ubicacionesXml.length
-    ? `<section class="trv2-preview-block">
-        <h3>Ubicaciones enviadas</h3>
-        ${ubicacionesXml.map(ubicacion => `
-          <div class="trv2-preview-row">
-            <span>${trv2Esc(ubicacion.tipo || 'Ubicación')}</span>
-            <strong>${trv2Esc([
-              ubicacion.id_ubicacion,
-              ubicacion.nombre,
-              ubicacion.codigo_postal ? `CP ${ubicacion.codigo_postal}` : '',
-              ubicacion.estado ? `Estado ${ubicacion.estado}` : '',
-            ].filter(Boolean).join(' · '))}</strong>
-          </div>
-        `).join('')}
-      </section>`
-    : '';
-  panel.querySelector('#trv2-cp-confirm-stamp-btn')?.closest('.trv2-form-actions')?.remove();
-  panel.querySelectorAll('.trv2-alert-ok').forEach(node => {
-    if (/SW Sapiens listo|Resumen generado/i.test(node.textContent || '')) node.remove();
-  });
-  panel.querySelectorAll('[onclick="trv2ConfirmStampCartaPorte()"]').forEach(node => node.closest('.trv2-form-actions')?.remove());
-  panel.querySelectorAll('.trv2-pac-error-card').forEach(node => node.remove());
-  panel.insertAdjacentHTML('afterbegin', `
-    <section class="trv2-pac-error-card">
-      <div class="trv2-alert trv2-alert-warn">
-        <strong>SW Sapiens rechazó la Carta Porte</strong><br>
-        ${trv2Esc(trv2PacErrorText(data))}
-      </div>
-      <div class="trv2-alert trv2-alert-warn">
-        Este intento ya quedó cerrado. Corrige catálogo/ruta y vuelve a crear el viaje para timbrar una Carta Porte limpia.
-      </div>
-      <div class="trv2-preview-grid">
-        <section class="trv2-preview-block">
-          <h3>Detalle PAC</h3>
-          <div class="trv2-preview-row"><span>Estatus</span><strong>${trv2Esc(status)}</strong></div>
-          ${endpoint ? `<div class="trv2-preview-row"><span>Endpoint</span><strong>${trv2Esc(endpoint)}</strong></div>` : ''}
-        </section>
-        ${ubicacionesHtml}
-      </div>
-    </section>
-  `);
+  // El diagnóstico del proveedor se conserva en la auditoría de timbrado del backend.
+  trv2RenderCartaPorteFailure(TRV2_CP_FAILURE_MESSAGE);
 }
 
 async function trv2ConfirmStampCartaPorte() {
@@ -746,11 +713,15 @@ async function trv2ConfirmStampCartaPorte() {
     return 'busy';
   }
   if (!TRV2_CP_PREVIEW?.ready_to_stamp) {
-    trv2Toast('Corrige los errores del preview antes de timbrar.', 'error');
+    trv2RenderCartaPorteFailure(TRV2_CP_MISSING_MESSAGE);
+    trv2SetCartaPorteWorkflow('preview');
+    trv2Toast(TRV2_CP_MISSING_MESSAGE, 'error');
     return 'blocked';
   }
   if (!TRV2_CP_PREVIEW?.timbrado_habilitado) {
-    trv2Toast('Timbrado no habilitado por validaciones pendientes.', 'error');
+    trv2RenderCartaPorteFailure(TRV2_CP_FAILURE_MESSAGE);
+    trv2SetCartaPorteWorkflow('preview');
+    trv2Toast(TRV2_CP_FAILURE_MESSAGE, 'error');
     return 'blocked';
   }
   const viajeId = Number(TRV2_CP_PREVIEW?.viaje_id || TRV2_CP_PREVIEW?.resumen?.viaje_id || TRV2_SELECTED_CP_TRIP_ID || 0);
@@ -773,14 +744,7 @@ async function trv2ConfirmStampCartaPorte() {
     trv2SetCartaPorteStampBusy(false);
   }
   if (!data?.ok) {
-    const detail = data?.detail || data?.message || data?.error || 'No se pudo timbrar Carta Porte.';
-    const detailErrors = Array.isArray(detail?.errors) ? detail.errors : [];
-    const errors = (Array.isArray(data?.errors) ? data.errors : detailErrors)
-      .map(item => item.mensaje || item.message || item.campo)
-      .filter(Boolean)
-      .join(' · ');
-    const message = typeof detail === 'string' ? detail : (detail?.message || data?.message || 'No se pudo timbrar Carta Porte.');
-    trv2Toast(errors || message, 'error');
+    trv2Toast(TRV2_CP_FAILURE_MESSAGE, 'error');
     trv2RenderCartaPortePacError(data);
     trv2SetCartaPorteWorkflow('preview');
     return 'failed';
@@ -788,30 +752,9 @@ async function trv2ConfirmStampCartaPorte() {
   const cpValidation = data.validacion_carta_porte || {};
   const cpInvalid = data.status === 'ErrorValidacion' || cpValidation.ok === false || Boolean(data.warning);
   if (cpInvalid) {
-    const errors = Array.isArray(cpValidation.errors) ? cpValidation.errors.filter(Boolean) : [];
-    const warnings = Array.isArray(cpValidation.warnings) ? cpValidation.warnings.filter(Boolean) : [];
-    const detailHtml = [...errors, ...warnings].length
-      ? `<ul>${[...errors, ...warnings].map(item => `<li>${trv2Esc(item)}</li>`).join('')}</ul>`
-      : '<p>SW devolvió un CFDI timbrado, pero el XML no trae un Complemento Carta Porte válido.</p>';
-    trv2Toast(data.warning || 'CFDI timbrado, pero no validó como Carta Porte.', 'error');
-    const panel = document.getElementById('trv2-cp-preview-panel');
-    if (panel) {
-      panel.querySelectorAll('.trv2-pac-error-card').forEach(node => node.remove());
-      panel.insertAdjacentHTML('afterbegin', `
-        <section class="trv2-pac-error-card">
-          <div class="trv2-alert trv2-alert-warn">
-            <strong>SW timbró un CFDI, pero no quedó como Carta Porte válida.</strong><br>
-            ${trv2Esc(data.warning || 'SW devolvió un CFDI de ingreso/factura de flete, no una Carta Porte Traslado. No se guardó como Carta Porte.')}
-          </div>
-          <div class="trv2-preview-block">
-            <h3>UUID recibido</h3>
-            <div class="trv2-preview-row"><span>UUID CFDI</span><strong>${trv2Esc(data.uuid_sat || data.uuid_cfdi || '')}</strong></div>
-            <div class="trv2-preview-row"><span>Estatus</span><strong>${trv2Esc(data.status || 'ErrorValidacion')}</strong></div>
-          </div>
-          <div class="trv2-alert trv2-alert-warn">${detailHtml}</div>
-        </section>
-      `);
-    }
+    // Puede existir un UUID fiscal: no instruir al usuario a repetir el timbrado.
+    trv2Toast(TRV2_CP_UNCERTAIN_MESSAGE, 'error');
+    trv2RenderCartaPorteFailure(TRV2_CP_UNCERTAIN_MESSAGE);
     await trv2LoadTrips();
     trv2PopulateCartaPorteTrips();
     await trv2LoadStampedCartaPorte({silent: true, force: true});
@@ -859,7 +802,10 @@ async function trv2PreviewCartaPorte(viajeId, permisoId = 0, options = {}) {
     tipo_cfdi: 'T',
   }, {allowError: true});
   if (!data?.ok) {
-    trv2Toast(data?.detail || data?.message || 'No se pudo generar resumen Carta Porte.', 'error');
+    trv2SwitchTab('carta-porte');
+    trv2RenderCartaPorteFailure(TRV2_CP_FAILURE_MESSAGE);
+    trv2SetCartaPorteWorkflow('preview');
+    trv2Toast(TRV2_CP_FAILURE_MESSAGE, 'error');
     return false;
   }
   TRV2_CP_PREVIEW = data;
@@ -876,7 +822,7 @@ async function trv2PreviewCartaPorte(viajeId, permisoId = 0, options = {}) {
 async function trv2StartCartaPorteStamp(viajeId = 0, options = {}) {
   const previewOk = await trv2PreviewCartaPorte(viajeId || 0, 0, {internal: Boolean(options.autoStamp)});
   if (!previewOk) return 'blocked';
-  if (TRV2_CP_PREVIEW?.ready_to_stamp) {
+  if (TRV2_CP_PREVIEW?.ready_to_stamp && TRV2_CP_PREVIEW?.timbrado_habilitado) {
     if (options.autoStamp) {
       trv2Toast('Datos validados. Timbrando Carta Porte...', 'success');
       return await trv2ConfirmStampCartaPorte();
@@ -889,7 +835,7 @@ async function trv2StartCartaPorteStamp(viajeId = 0, options = {}) {
     trv2SwitchTab('carta-porte');
     trv2RenderCartaPortePreview(TRV2_CP_PREVIEW);
     trv2SetCartaPorteWorkflow('preview');
-    trv2Toast('Faltan datos para timbrar. Revisa las validaciones.', 'error');
+    trv2Toast(TRV2_CP_PREVIEW?.ready_to_stamp ? TRV2_CP_FAILURE_MESSAGE : TRV2_CP_MISSING_MESSAGE, 'error');
   }
   return 'blocked';
 }
