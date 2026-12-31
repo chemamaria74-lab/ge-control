@@ -285,6 +285,11 @@
           localStorage.setItem('sat_token',   data.token);
           localStorage.setItem('zc_token',    data.token);
           localStorage.setItem('sat_user_id', data.user_id);
+          if (data.modulo === 'transporte') {
+            if (sessionStorage.getItem('ge_tab_session_user_id') !== String(data.user_id)) sessionStorage.removeItem('zc_perfil_transporte_v2');
+            sessionStorage.setItem('ge_tab_session_user_id', String(data.user_id));
+            sessionStorage.setItem('trv2_tab_token', data.token);
+          }
           localStorage.setItem('sat_modulo',  modulo);
           if (data.display_name) localStorage.setItem('sat_display_name', data.display_name);
           if (IS_FLOTILLA_LOGIN) {

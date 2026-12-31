@@ -419,9 +419,18 @@ function trv2OperatorTariffRouteFamily(route = {}) {
   return /petrol|gasolina|magna|premium|diesel/.test(text) ? 'petroliferos' : 'gas_lp';
 }
 
+function trv2SyncOperatorTariffFamily() {
+  const families = typeof trv2EnabledFamilyOptions === 'function' ? trv2EnabledFamilyOptions().map(([key]) => key) : ['gas_lp','petroliferos'];
+  if (!families.includes(TRV2_OPERATOR_TARIFF_FAMILY)) TRV2_OPERATOR_TARIFF_FAMILY = families[0] || 'gas_lp';
+  document.querySelectorAll('[data-operator-tariff-family]').forEach(button => {
+    button.hidden = !families.includes(button.dataset.operatorTariffFamily);
+    button.classList.toggle('active', button.dataset.operatorTariffFamily === TRV2_OPERATOR_TARIFF_FAMILY);
+  });
+}
+
 function trv2SetOperatorTariffFamily(family = 'gas_lp') {
   TRV2_OPERATOR_TARIFF_FAMILY = family === 'petroliferos' ? 'petroliferos' : 'gas_lp';
-  document.querySelectorAll('[data-operator-tariff-family]').forEach(button => button.classList.toggle('active', button.dataset.operatorTariffFamily === TRV2_OPERATOR_TARIFF_FAMILY));
+  trv2SyncOperatorTariffFamily();
   trv2OperatorPaymentCatalogOptions();
   trv2RenderOperatorTariffs();
 }
@@ -810,7 +819,7 @@ async function trv2ExportOperatorPayments(includeSelected = false, consolidated 
 function trv2RenderOperatorTariffs() {
   const body = document.getElementById('trv2-operator-tariffs-table');
   if (!body) return;
-  document.querySelectorAll('[data-operator-tariff-family]').forEach(button => button.classList.toggle('active', button.dataset.operatorTariffFamily === TRV2_OPERATOR_TARIFF_FAMILY));
+  trv2SyncOperatorTariffFamily();
   const familyItems = TRV2_OPERATOR_TARIFFS.filter(item => trv2OperatorTariffRouteFamily(trv2FindCatalog('rutas', item.ruta_id) || {}) === TRV2_OPERATOR_TARIFF_FAMILY);
   body.innerHTML = familyItems.length ? familyItems.map(item => {
     const route = trv2FindCatalog('rutas', item.ruta_id) || {};

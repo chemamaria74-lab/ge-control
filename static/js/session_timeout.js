@@ -79,7 +79,22 @@
     return {tokenKeys: ['sat_token', 'zc_token'], login: '/choice', renewable: true};
   }
 
+  function isTransportAdmin() {
+    return /^\/transporte-v2(?:\/admin|\/login-admin)?\/?$/.test(location.pathname);
+  }
+  function getTransportToken() {
+    const pinned = sessionStorage.getItem(TAB_IDENTITY_KEY) || '';
+    const tabToken = sessionStorage.getItem('trv2_tab_token') || '';
+    const shared = localStorage.getItem('sat_token') || localStorage.getItem('zc_token') || '';
+    if (tabToken && (!pinned || jwtSubject(tabToken) === pinned)) {
+      if (shared && jwtSubject(shared) === jwtSubject(tabToken) && !jwtExpired(shared) && jwtExpiresSoon(tabToken)) return shared;
+      return tabToken;
+    }
+    if (shared && (!pinned || jwtSubject(shared) === pinned)) return shared;
+    return '';
+  }
   function activeToken() {
+    if (isTransportAdmin()) return getTransportToken();
     for (const key of portal().tokenKeys) {
       const value = localStorage.getItem(key);
       if (value) return value;
@@ -107,6 +122,14 @@
       localStorage.removeItem('trv2_operator_profile');
       localStorage.removeItem('ge_remember_transport_operator');
       return;
+    }
+    if (isTransportAdmin()) {
+      const tabUser = sessionStorage.getItem(TAB_IDENTITY_KEY);
+      const sharedUser = jwtSubject(localStorage.getItem('sat_token') || '');
+      sessionStorage.removeItem('trv2_tab_token');
+      sessionStorage.removeItem('zc_perfil_transporte_v2');
+      sessionStorage.removeItem(TAB_IDENTITY_KEY);
+      if (tabUser && sharedUser && tabUser !== sharedUser) return;
     }
     const isolatedFleetManager = (location.pathname.startsWith('/gas-lp/flotilla') || location.pathname.startsWith('/gas-lp/gerentes'))
       && (sessionStorage.getItem('ge_flotilla_auth_mode') === 'internal' || Boolean(sessionStorage.getItem('ge_flotilla_identity')));
@@ -203,7 +226,7 @@
 
   window.GESessionTimeout = {
     get timeoutMs() { return inactivityTimeout(); },
-    clear: clearStoredSession, enforce,
+    clear: clearStoredSession, enforce, getTransportToken,
     markLogin: () => markActivity(true), markActivity: () => markActivity(true),
     expire: logoutExpired,
   };
@@ -218,6 +241,14 @@
     const refreshedUser = jwtSubject(token);
     if (!expected || !refreshedUser || refreshedUser !== expected) return '';
     const currentPortal = portal();
+    if (isTransportAdmin()) {
+      sessionStorage.setItem('trv2_tab_token', token);
+      const sharedUser = jwtSubject(localStorage.getItem('sat_token') || '');
+      if (sharedUser && sharedUser !== refreshedUser) {
+        window.dispatchEvent(new CustomEvent('ge:token-refreshed', {detail: {token}}));
+        return token;
+      }
+    }
     currentPortal.tokenKeys.forEach(key => {
       if (localStorage.getItem(key)) localStorage.setItem(key, token);
     });
@@ -236,6 +267,11 @@
   }
 
   async function requestFreshToken() {
+    if (isTransportAdmin()) {
+      const sharedUser = jwtSubject(localStorage.getItem('sat_token') || '');
+      // La cookie de renovación es común al navegador. No renovar con otra cuenta.
+      if (sharedUser && sharedUser !== jwtSubject(activeToken())) { logoutExpired(); return ''; }
+    }
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     const timeout = controller ? setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS) : null;
     return nativeFetch('/api/auth/refresh', {

@@ -1,5 +1,75 @@
 let TRV2_PERMISO_PRODUCT_FILTER = '';
 let TRV2_OPERATOR_DASHBOARD_TIMER = null;
+let TRV2_PRODUCT_SCOPE_PROFILE = null;
+const TRV2_PRODUCT_SCOPE_OPTIONS = [['gas_lp', 'Gas LP'], ['magna', 'Magna'], ['premium', 'Premium'], ['diesel', 'Diésel']];
+
+function trv2EnabledProductOptions() {
+  const flags = Number(TRV2_PERFIL?.id || 0) === TRV2_PRODUCT_SCOPE_PROFILE
+    ? window.TRV2_TRANSPORTE_SETTINGS?.productos_habilitados : null;
+  // Si no se pudo leer configuración, no ocultar datos existentes.
+  return TRV2_PRODUCT_SCOPE_OPTIONS.filter(([key]) => !flags || flags[key] === true);
+}
+
+function trv2EnabledFamilyOptions() {
+  const keys = trv2EnabledProductOptions().map(([key]) => key);
+  return [['gas_lp', 'Gas LP'], ['petroliferos', 'Petrolíferos']].filter(([key]) =>
+    key === 'gas_lp' ? keys.includes('gas_lp') : keys.some(value => value !== 'gas_lp'));
+}
+
+function trv2RenderProductScope() {
+  const form = document.getElementById('trv2-product-scope-form');
+  if (!form) return;
+  const loaded = Number(TRV2_PERFIL?.id || 0) === TRV2_PRODUCT_SCOPE_PROFILE;
+  form.querySelectorAll('input[type="checkbox"]').forEach(input => {
+    input.disabled = !loaded;
+    input.checked = loaded && window.TRV2_TRANSPORTE_SETTINGS?.productos_habilitados?.[input.value] === true;
+  });
+  const save = form.querySelector('button[type="submit"]');
+  if (save) save.disabled = !loaded;
+}
+
+function trv2ApplyProductScope(data, profileId) {
+  if (Number(TRV2_PERFIL?.id || 0) !== profileId) return;
+  window.TRV2_TRANSPORTE_SETTINGS = data || {};
+  TRV2_PRODUCT_SCOPE_PROFILE = profileId;
+  trv2RenderProductScope();
+  trv2PopulatePermisoSelects();
+  if (typeof trv2RenderPermisosRfc === 'function') trv2RenderPermisosRfc(window.TRV2_PERMISOS_RFC || []);
+  if (typeof trv2RenderActiveCatalog === 'function') trv2RenderActiveCatalog();
+  if (typeof trv2SyncOperatorTariffFamily === 'function') trv2SyncOperatorTariffFamily();
+}
+
+async function trv2EnsureProductScope() {
+  const profileId = Number(TRV2_PERFIL?.id || 0);
+  if (!profileId || profileId === TRV2_PRODUCT_SCOPE_PROFILE) return;
+  TRV2_PRODUCT_SCOPE_PROFILE = null;
+  window.TRV2_TRANSPORTE_SETTINGS = null;
+  trv2RenderProductScope();
+  const response = await trv2Api('GET', '/api/tr-v2/admin/settings', undefined, {silent: true, allowError: true});
+  if (response?.ok && Number(TRV2_PERFIL?.id || 0) === profileId) {
+    window.TRV2_TRANSPORTE_SETTINGS = response.data || {};
+    TRV2_PRODUCT_SCOPE_PROFILE = profileId;
+    trv2RenderProductScope();
+    if (typeof trv2SyncOperatorTariffFamily === 'function') trv2SyncOperatorTariffFamily();
+  }
+}
+
+async function trv2SaveProductScope(event) {
+  event.preventDefault();
+  const profileId = Number(TRV2_PERFIL?.id || 0);
+  if (!profileId || TRV2_PRODUCT_SCOPE_PROFILE !== profileId) return;
+  const flags = Object.fromEntries(TRV2_PRODUCT_SCOPE_OPTIONS.map(([key]) => [
+    key, Boolean(event.target.querySelector('input[value="' + key + '"]')?.checked),
+  ]));
+  if (!Object.values(flags).some(Boolean)) return trv2Toast('Selecciona al menos un producto.', 'error');
+  const response = await trv2Api('POST', '/api/tr-v2/admin/settings', {
+    perfil_id: profileId, data: {productos_habilitados: flags},
+  }, {allowError: true});
+  if (Number(TRV2_PERFIL?.id || 0) !== profileId) return;
+  if (!response?.ok) return trv2Toast(trv2MessageText(response?.detail || 'No se pudo guardar el alcance.'), 'error');
+  trv2ApplyProductScope(response.data, profileId);
+  trv2Toast('Productos de transporte actualizados.', 'success');
+}
 
 function trv2PopulateOperatorAdminSelects() {
   const choferSelect = document.getElementById('trv2-admin-operator-chofer');
@@ -364,13 +434,6 @@ function trv2SettingsPayloadFromForm() {
       pdf_title_color: document.getElementById('trv2-set-pdf-title-color')?.value.trim() || '#4B5563',
       pdf_declaration_contact_phones: document.getElementById('trv2-set-pdf-declaration-phones')?.value.trim() || '',
     },
-    productos_habilitados: {
-      ...(window.TRV2_TRANSPORTE_SETTINGS?.productos_habilitados || {}),
-      gas_lp: true,
-      magna: true,
-      premium: true,
-      diesel: true,
-    },
     facturacion: {
       ...(window.TRV2_TRANSPORTE_SETTINGS?.facturacion || {}),
       clave_prodserv_carta_ingreso: document.getElementById('trv2-set-ci-clave-prodserv')?.value.trim() || '78101802',
@@ -405,7 +468,7 @@ function trv2ToggleSettingsEditor() {
 
 function trv2FillSettingsForm(data = {}) {
   trv2SetSettingsEditing(false);
-  window.TRV2_TRANSPORTE_SETTINGS = data || {};
+  trv2ApplyProductScope(data, Number(TRV2_PERFIL?.id || 0));
   const perfil = data.perfil_fiscal || {};
   const facturacion = data.facturacion || {};
   const summary = document.getElementById('trv2-settings-summary');
@@ -503,7 +566,9 @@ function trv2RemoveLogo() {
 
 async function trv2LoadSettings() {
   const status = document.getElementById('trv2-settings-status');
+  const profileId = Number(TRV2_PERFIL?.id || 0);
   const data = await trv2Api('GET', '/api/tr-v2/admin/settings', undefined, {allowError: true, silent: true});
+  if (Number(TRV2_PERFIL?.id || 0) !== profileId) return;
   if (data?.ok) {
     trv2FillSettingsForm(data.data || {});
     if (status) status.textContent = '';
@@ -544,7 +609,8 @@ function trv2PopulatePermisoSelects() {
     alcance.innerHTML = '<option value="">Seleccionar producto</option>' + trv2PermisoProductOptions().map(option => (
       `<option value="${trv2Esc(option.value)}">${trv2Esc(option.label)}</option>`
     )).join('');
-    if ([...alcance.options].some(option => option.value === current)) alcance.value = current;
+    if (current && [...alcance.options].some(option => option.value === current)) alcance.value = current;
+    else if (trv2PermisoProductOptions().length === 1) alcance.value = trv2PermisoProductOptions()[0].value;
   }
 }
 
@@ -638,10 +704,7 @@ function trv2AdminNormalizeProduct(value) {
 }
 
 function trv2PermisoProductOptions() {
-  return [
-    {value: 'Gas LP', label: 'Gas LP', key: 'gas_lp'},
-    {value: 'Petrolíferos', label: 'Petrolíferos', key: 'petroliferos'},
-  ];
+  return trv2EnabledFamilyOptions().map(([key, label]) => ({value: label, label, key}));
 }
 
 function trv2PermisoAllowedProductKeys(item = {}) {
@@ -695,7 +758,7 @@ function trv2SetPermisoProductFilter(value) {
 
 function trv2RenderPermisoProductTabs(items = []) {
   const options = trv2PermisoProductOptions();
-  if (!TRV2_PERMISO_PRODUCT_FILTER && options.length) TRV2_PERMISO_PRODUCT_FILTER = options[0].key;
+  if (!options.some(option => option.key === TRV2_PERMISO_PRODUCT_FILTER)) TRV2_PERMISO_PRODUCT_FILTER = options[0]?.key || '';
   return `
     <div class="trv2-inline-tabs" role="tablist" aria-label="Permisos por producto">
       ${options.map(option => {
@@ -853,7 +916,8 @@ function trv2RenderPermisosRfc(items = []) {
   const transportistas = unique.filter(trv2IsTransportistaPermiso);
   // Establecer la pestaña antes de filtrar evita que la primera pintura muestre
   // permisos de todas las familias mientras se inicializa la interfaz.
-  if (!TRV2_PERMISO_PRODUCT_FILTER) TRV2_PERMISO_PRODUCT_FILTER = 'gas_lp';
+  const options = trv2PermisoProductOptions();
+  if (!options.some(option => option.key === TRV2_PERMISO_PRODUCT_FILTER)) TRV2_PERMISO_PRODUCT_FILTER = options[0]?.key || '';
   const filtered = transportistas.filter(trv2PermisoMatchesProductFilter);
   list.innerHTML = `
     ${trv2RenderPermisoProductTabs(transportistas)}

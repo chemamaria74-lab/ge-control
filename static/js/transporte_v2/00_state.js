@@ -1,15 +1,37 @@
 const TRV2_API_BASE = '';
 const TRV2_PROFILE_KEY = 'zc_perfil_transporte_v2';
-let TRV2_TOKEN = localStorage.getItem('sat_token') || '';
+const TRV2_TAB_TOKEN_KEY = 'trv2_tab_token';
+const TRV2_TAB_USER_KEY = 'ge_tab_session_user_id';
+function trv2TokenSubject(token) {
+  try { return String(JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub || ''); }
+  catch (_err) { return ''; }
+}
+function trv2ReadStored(storage, key) {
+  try { return JSON.parse(storage.getItem(key) || 'null'); } catch (_err) { return null; }
+}
+let TRV2_TOKEN = window.GESessionTimeout?.getTransportToken?.() || '';
+if (!window.GESessionTimeout?.getTransportToken) {
+  const candidate = sessionStorage.getItem(TRV2_TAB_TOKEN_KEY) || localStorage.getItem('sat_token') || '';
+  const pinned = sessionStorage.getItem(TRV2_TAB_USER_KEY);
+  if (!pinned || trv2TokenSubject(candidate) === pinned) TRV2_TOKEN = candidate;
+}
+if (TRV2_TOKEN && trv2TokenSubject(TRV2_TOKEN)) {
+  sessionStorage.setItem(TRV2_TAB_TOKEN_KEY, TRV2_TOKEN);
+  sessionStorage.setItem(TRV2_TAB_USER_KEY, trv2TokenSubject(TRV2_TOKEN));
+}
 window.addEventListener('ge:token-refreshed', event => {
   const refreshed = String(event.detail?.token || '').trim();
-  if (refreshed.split('.').length === 3) {
+  if (refreshed.split('.').length === 3 && trv2TokenSubject(refreshed) === trv2TokenSubject(TRV2_TOKEN)) {
     TRV2_TOKEN = refreshed;
+    sessionStorage.setItem(TRV2_TAB_TOKEN_KEY, refreshed);
   }
 });
-let TRV2_USER = JSON.parse(localStorage.getItem('trv2_user') || 'null');
+let TRV2_USER = null;
 let TRV2_PERFILES = [];
-let TRV2_PERFIL = JSON.parse(localStorage.getItem(TRV2_PROFILE_KEY) || localStorage.getItem('trv2_perfil') || 'null');
+let TRV2_PERFIL = trv2ReadStored(sessionStorage, TRV2_PROFILE_KEY);
+if (!TRV2_PERFIL && TRV2_TOKEN && trv2TokenSubject(TRV2_TOKEN) === trv2TokenSubject(localStorage.getItem('sat_token') || '')) {
+  TRV2_PERFIL = trv2ReadStored(localStorage, TRV2_PROFILE_KEY) || trv2ReadStored(localStorage, 'trv2_perfil');
+}
 let TRV2_AUTH_MODE = TRV2_TOKEN ? 'checking' : 'required';
 let TRV2_ADMIN_READY = false;
 let TRV2_TRIPS = [];

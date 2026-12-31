@@ -1103,7 +1103,7 @@ def _render_transporte_v2_login(kind: str, title: str, subtitle: str, next_param
     </section>
   </main>
   <script src="/static/js/remember_session.js?v=20261128"></script>
-  <script src="/static/js/session_timeout.js?v=transport-remember-20261128"></script>
+  <script src="/static/js/session_timeout.js?v=transport-remember-20261128-perfil-tab-20261231"></script>
   <script>
     const LOGIN_NEXT = '__NEXT__';
     const IS_OPERATOR = __OPERATOR__;
@@ -1125,7 +1125,12 @@ def _render_transporte_v2_login(kind: str, title: str, subtitle: str, next_param
       if (!token) throw new Error('La respuesta no incluyó token de sesión.');
       localStorage.setItem('sat_token', token);
       localStorage.setItem('zc_token', token);
-      if (data.user_id) localStorage.setItem('sat_user_id', data.user_id);
+      if (data.user_id) {
+        localStorage.setItem('sat_user_id', data.user_id);
+        if (sessionStorage.getItem('ge_tab_session_user_id') !== String(data.user_id)) sessionStorage.removeItem(PROFILE_KEY);
+        sessionStorage.setItem('ge_tab_session_user_id', String(data.user_id));
+      }
+      sessionStorage.setItem('trv2_tab_token', token);
       if (data.email) localStorage.setItem('sat_email', data.email);
       localStorage.setItem('sat_modulo', 'transporte');
       window.GESessionTimeout?.markLogin();
@@ -1138,6 +1143,7 @@ def _render_transporte_v2_login(kind: str, title: str, subtitle: str, next_param
       return data;
     }
     function chooseProfile(profile) {
+      sessionStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
       localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
       localStorage.setItem('trv2_perfil', JSON.stringify(profile));
       window.location.href = LOGIN_NEXT;
@@ -1218,7 +1224,7 @@ def _render_transporte_v2_login(kind: str, title: str, subtitle: str, next_param
         const profilesData = await fetchJson('/api/perfiles?module=transporte&auto_create=false', token);
         const profiles = profilesData.perfiles || [];
         if (!profiles.length) throw new Error('No hay empresas activas para Transporte.');
-        const savedRaw = localStorage.getItem(PROFILE_KEY) || localStorage.getItem('trv2_perfil');
+        const savedRaw = sessionStorage.getItem(PROFILE_KEY) || localStorage.getItem(PROFILE_KEY) || localStorage.getItem('trv2_perfil');
         let saved = null;
         try { saved = savedRaw ? JSON.parse(savedRaw) : null; } catch (_err) { saved = null; }
         const accessPerfil = (me.accesos || []).find(access => access.section === 'transporte')?.perfil_id;

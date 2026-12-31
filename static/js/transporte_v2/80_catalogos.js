@@ -716,6 +716,7 @@ function trv2CatalogMatchesFamily(name, item) {
   const keys = name === 'rutas'
     ? trv2RouteProductKeys(item)
     : (name === 'clientes' ? trv2ClientProductKeys(item) : trv2CatalogProductKeys(item));
+  if (!keys.size && trv2CatalogProductFilterOptions().length === 1 && ['clientes','origenes','destinos','instalaciones'].includes(name)) return true;
   if (TRV2_CATALOG_FAMILY_FILTER === 'gas_lp') return keys.has('gas_lp');
   if (TRV2_CATALOG_FAMILY_FILTER === 'petroliferos') {
     return ['petroliferos', 'magna', 'premium', 'diesel'].some(key => keys.has(key));
@@ -731,9 +732,8 @@ function trv2SetCatalogFamilyFilter(value) {
 }
 
 function trv2CatalogProductFilterOptions() {
-  return [
-    ['gas_lp', 'Gas LP'],
-    ['petroliferos', 'Petrolíferos'],
+  return typeof trv2EnabledFamilyOptions === 'function' ? trv2EnabledFamilyOptions() : [
+    ['gas_lp', 'Gas LP'], ['petroliferos', 'Petrolíferos'],
   ];
 }
 
@@ -1171,11 +1171,11 @@ function trv2RenderCatalogFields(name) {
     }
     if (type === 'covol-equipment') {
       const tank = name === 'vehiculos' ? ['ATQ', 'Autotanque'] : ['SMR', 'Semirremolque tanque'];
-      return `<label>${trv2Esc(labelText)}<select data-field="${field}"><option value="">Sin clasificar</option><option value="${tank[0]}">${tank[1]}</option><option value="NO_APLICA">Sin tanque de producto (no cuenta)</option></select></label>`;
+      return `<label>${trv2Esc(labelText)}<select data-field="${field}" onchange="trv2ToggleCovolFields()"><option value="">Sin clasificar</option><option value="${tank[0]}">${tank[1]}</option><option value="NO_APLICA">Sin tanque de producto (no cuenta)</option></select>${name === 'vehiculos' ? '<small class="trv2-field-help">Si es un tractocamión sin tanque propio, selecciona Sin tanque de producto. Configura el tanque en Remolques.</small>' : ''}</label>`;
     }
     if (type === 'covol-permit') {
       const permits = typeof trv2CvTransportPermits === 'function' ? trv2CvTransportPermits() : [];
-      return `<label>${trv2Esc(labelText)}<select data-field="${field}"><option value="">Seleccionar permiso</option>${permits.map(p => `<option value="${trv2Esc(trv2CvPermitNumber(p))}">${trv2Esc(trv2CvPermitNumber(p))}</option>`).join('')}</select></label>`;
+      return `<label>${trv2Esc(labelText)}<select data-field="${field}"><option value="">Seleccionar permiso</option>${permits.map(p => `<option value="${trv2Esc(trv2CvPermitNumber(p))}">${trv2Esc(trv2CvPermitNumber(p))}</option>`).join('')}</select>${permits.length ? '' : '<small class="trv2-field-help">Primero registra el permiso del transportista en Administración → Configuración → Nuevo permiso. Puedes guardar el vehículo sin configurar el tanque todavía.</small>'}</label>`;
     }
     if (type === 'covol-key') {
       const prefix = name === 'vehiculos' ? 'ATQ' : 'SMR';
@@ -1223,12 +1223,12 @@ function trv2RenderCatalogFields(name) {
     }
     if (type === 'product-type') {
       return `<label>${trv2Esc(labelText)}<select data-field="${field}" ${required ? 'required' : ''} onchange="trv2RefreshProductSatDefaults()">
-        <option value="">Seleccionar</option><option>Gas LP</option><option>Magna</option><option>Premium</option><option>Diésel</option>
+        <option value="">Seleccionar</option>${trv2EnabledProductOptions().map(([key, label]) => `<option value="${trv2Esc(label)}">${trv2Esc(label)}</option>`).join('')}
       </select></label>`;
     }
     if (type === 'provider-product') {
       return `<label>${trv2Esc(labelText)}<select data-field="${field}" ${required ? 'required' : ''}>
-        <option value="">Seleccionar producto</option><option>Gas LP</option><option>Magna</option><option>Premium</option><option>Diésel</option>
+        <option value="">Seleccionar producto</option>${trv2EnabledProductOptions().map(([key, label]) => `<option value="${trv2Esc(label)}">${trv2Esc(label)}</option>`).join('')}${trv2EnabledFamilyOptions().some(([key]) => key === 'petroliferos') ? '<option>Petrolíferos</option>' : ''}
       </select></label>`;
     }
     if (type === 'license-type') {
@@ -1257,8 +1257,8 @@ function trv2RenderCatalogFields(name) {
     }
     if (type === 'remolque-select') {
       return `<label data-remolque-field>${trv2Esc(labelText)}<select data-field="${field}" ${required ? 'required' : ''}>
-        ${trv2CatalogOptions('remolques', field === 'remolque2_id' ? 'Seleccionar segundo remolque' : 'Seleccionar remolque')}
-      </select></label>`;
+        ${trv2CatalogOptions('remolques', 'Asignar después (opcional)')}
+      </select><small class="trv2-field-help">Puedes guardar el vehículo primero. Da de alta el semirremolque en Vehículos → Remolques y asígnalo antes de timbrar.</small></label>`;
     }
     if (type === 'cp-location-type') {
       return `<label data-installation-type>${trv2Esc(labelText)}<select data-field="${field}" ${required ? 'required' : ''} onchange="trv2ToggleInstallationRelationFields()">
@@ -1380,6 +1380,22 @@ function trv2VehicleConfigRequiresTrailer(config) {
 
 function trv2VehicleConfigRequiresSecondTrailer(config) {
   return /R/i.test(String(config || ''));
+}
+
+function trv2ToggleCovolFields() {
+  const form = document.getElementById('trv2-catalog-modal-form');
+  if (!form || !['vehiculos', 'remolques'].includes(form.dataset.catalog)) return;
+  const noAplica = form.querySelector('[data-field="covol_tipo"]')?.value === 'NO_APLICA';
+  for (const key of ['covol_permiso', 'covol_clave', 'covol_ductos']) {
+    const input = form.querySelector(`[data-field="${key}"]`);
+    if (input) {
+      input.disabled = noAplica;
+      if (input.tagName === 'INPUT') {
+        if (!input.dataset.originalPlaceholder) input.dataset.originalPlaceholder = input.placeholder;
+        input.placeholder = noAplica ? 'No aplica' : input.dataset.originalPlaceholder;
+      }
+    }
+  }
 }
 
 function trv2ToggleVehicleTrailerFields() {
@@ -1633,8 +1649,16 @@ function trv2OpenCatalogModal(name = TRV2_ACTIVE_CATALOG, itemId = 0) {
     </div>
   `;
   if (item) trv2FillCatalogModalForm(form, item);
+  else {
+    const select = form.querySelector('[data-field="tipo_producto"], [data-field="producto"]');
+    if (select?.tagName === 'SELECT' && select.options.length === 2) {
+      select.selectedIndex = 1;
+      trv2RefreshProductSatDefaults();
+    }
+  }
   trv2RefreshMunicipioSatOptions();
   trv2ToggleVehicleTrailerFields();
+  trv2ToggleCovolFields();
   trv2ToggleInstallationRelationFields();
   modal.hidden = false;
 }
@@ -1656,6 +1680,7 @@ function trv2FillCatalogModalForm(form, item) {
   });
   trv2RefreshProductSatDefaults();
   trv2ToggleVehicleTrailerFields();
+  trv2ToggleCovolFields();
   trv2ToggleInstallationRelationFields();
   trv2FillRouteTariffFields(form, item);
 }
@@ -1903,6 +1928,10 @@ async function trv2CreateCatalogItem(event, explicitName = '') {
       if (!tariffOk) return;
     }
     trv2Toast(`${TRV2_CATALOG_LABELS[name]} ${itemId ? 'actualizado' : 'guardado'}.`, 'success');
+    if (name === 'vehiculos' && trv2VehicleConfigRequiresTrailer(data.config_vehicular) &&
+        (!data.remolque_id || (trv2VehicleConfigRequiresSecondTrailer(data.config_vehicular) && !data.remolque2_id))) {
+      trv2Toast('Remolque pendiente. Regístralo en Vehículos → Remolques y asígnalo antes de timbrar.', 'info');
+    }
     trv2CloseCatalogModal();
     await trv2LoadCatalogs({silent: true});
   } else {
@@ -1937,8 +1966,8 @@ function trv2ValidateCatalogPayload(name, data) {
     if (['Magna', 'Premium', 'Diésel'].includes(data.tipo_producto) && !data.clave_subproducto) return `Mercancía ${data.tipo_producto} requiere subproducto HidroYPetro para preparar XML final de Carta Porte cuando aplique.`;
   }
   if (name === 'vehiculos' && trv2VehicleConfigRequiresTrailer(data.config_vehicular)) {
-    if (!data.remolque_id) return `El vehículo ${data.alias || data.placas || ''} requiere seleccionar remolque/semirremolque del catálogo.`;
-    if (trv2VehicleConfigRequiresSecondTrailer(data.config_vehicular) && !data.remolque2_id) return `El vehículo ${data.alias || data.placas || ''} requiere seleccionar segundo remolque.`;
+    if (data.remolque2_id && !data.remolque_id) return 'Asigna primero el remolque habitual o deja ambos pendientes.';
+    if (data.remolque_id && data.remolque2_id && Number(data.remolque_id) === Number(data.remolque2_id)) return 'Selecciona dos remolques distintos.';
   }
   if (name === 'proveedores') {
     if (!trv2ValidRfc(data.rfc)) return `Proveedor ${data.nombre || ''} tiene RFC inválido.`;

@@ -4030,6 +4030,11 @@ def _save_settings(token: str, uid: str, pid: Optional[int], data: dict[str, Any
     if not pid:
         raise HTTPException(400, "perfil_id requerido para guardar configuración.")
     settings = _deep_merge(_load_settings(token, uid, pid), data or {})
+    if "productos_habilitados" in (data or {}):
+        enabled = settings.get("productos_habilitados")
+        keys = ("gas_lp", "magna", "premium", "diesel")
+        if not isinstance(enabled, dict) or any(type(enabled.get(key)) is not bool for key in keys) or not any(enabled[key] for key in keys):
+            raise HTTPException(400, "Selecciona al menos un producto de transporte válido.")
     facturacion = settings.get("facturacion")
     if not isinstance(facturacion, dict):
         raise HTTPException(400, "Configuración de facturación inválida.")
@@ -5178,6 +5183,9 @@ def _build_carta_porte_preview(
     if _vehicle_config_requires_trailer(preview["autotransporte"]["config_vehicular"]):
         _req(validaciones, "vehiculo.remolque_subtipo", preview["autotransporte"].get("remolque_subtipo"), f"El vehículo {preview['autotransporte']['config_vehicular']} requiere subtipo de remolque/semirremolque.")
         _req(validaciones, "vehiculo.remolque_placas", preview["autotransporte"].get("remolque_placas"), f"El vehículo {preview['autotransporte']['config_vehicular']} requiere placas de remolque/semirremolque.")
+        if re.search(r"R", str(preview["autotransporte"]["config_vehicular"] or ""), re.I):
+            _req(validaciones, "vehiculo.remolque2_subtipo", _first_text(vehiculo.get("remolque2_subtipo"), vehiculo_meta.get("remolque2_subtipo"), meta.get("remolque2_subtipo")), "Falta subtipo del segundo remolque.")
+            _req(validaciones, "vehiculo.remolque2_placas", _first_text(vehiculo.get("remolque2_placas"), vehiculo_meta.get("remolque2_placas"), meta.get("remolque2_placas")), "Faltan placas del segundo remolque.")
 
     _req(validaciones, "operador.nombre", preview["figura_transporte"]["nombre"], "Falta nombre del operador.")
     _req(validaciones, "operador.rfc", preview["figura_transporte"]["rfc"], "Falta RFC Figura del operador.")

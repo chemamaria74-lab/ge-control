@@ -26,11 +26,13 @@ function trv2SaveProfile(profile) {
     }
   }
   if (TRV2_PERFIL?.id) {
-    localStorage.setItem(TRV2_PROFILE_KEY, JSON.stringify(TRV2_PERFIL));
-    localStorage.setItem('trv2_perfil', JSON.stringify(TRV2_PERFIL));
+    sessionStorage.setItem(TRV2_PROFILE_KEY, JSON.stringify(TRV2_PERFIL));
+    if (trv2TokenSubject(TRV2_TOKEN) === trv2TokenSubject(localStorage.getItem('sat_token') || '')) {
+      localStorage.setItem(TRV2_PROFILE_KEY, JSON.stringify(TRV2_PERFIL));
+      localStorage.setItem('trv2_perfil', JSON.stringify(TRV2_PERFIL));
+    }
   } else {
-    localStorage.removeItem(TRV2_PROFILE_KEY);
-    localStorage.removeItem('trv2_perfil');
+    sessionStorage.removeItem(TRV2_PROFILE_KEY);
   }
   trv2UpdateActiveCompany();
 }
@@ -336,16 +338,19 @@ async function trv2SelectCompany(profileId) {
 async function trv2LoadCompanyProfiles() {
   if (!TRV2_TOKEN) return [];
   try {
-    const response = await fetch('/api/perfiles?module=transporte&auto_create=false', {headers: trv2Headers()});
+    const response = await fetch('/api/perfiles?module=transporte&auto_create=false&include_subscription=false', {headers: trv2Headers(), cache: 'no-store'});
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.detail || data.message || `HTTP ${response.status}`);
     TRV2_PERFILES = data.perfiles || [];
     const saved = TRV2_PERFILES.find(item => Number(item.id) === Number(TRV2_PERFIL?.id));
     const fallbackId = TRV2_USER?.accesos?.find(item => item.section === 'transporte')?.perfil_id;
     const assigned = TRV2_PERFILES.find(item => Number(item.id) === Number(fallbackId));
-    const selected = saved || assigned || (TRV2_PERFILES.length === 1 ? TRV2_PERFILES[0] : null);
+    const pinnedId = trv2ReadStored(sessionStorage, TRV2_PROFILE_KEY)?.id;
+    // Una elección de esta pestaña nunca se reemplaza silenciosamente por otra empresa.
+    const selected = saved || (!pinnedId ? (assigned || (TRV2_PERFILES.length === 1 ? TRV2_PERFILES[0] : null)) : null);
     if (selected) trv2SaveProfile(selected);
-    trv2RenderCompanySelector(TRV2_PERFILES, TRV2_PERFILES.length > 1 && !saved && !assigned);
+    else { TRV2_PERFIL = null; trv2UpdateActiveCompany(); }
+    trv2RenderCompanySelector(TRV2_PERFILES, !selected);
     if (!TRV2_PERFILES.length) {
       TRV2_AUTH_MODE = 'required';
       trv2BlockAdmin('No hay empresa activa asignada para Transporte v2.');
@@ -371,6 +376,7 @@ async function trv2BootstrapAuth() {
     const response = await fetch('/api/auth/me', {headers: trv2Headers()});
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.detail || data.message || `HTTP ${response.status}`);
+    if (String(data.user_id || '') !== trv2TokenSubject(TRV2_TOKEN)) throw new Error('La identidad de la sesión cambió.');
     TRV2_USER = data;
     TRV2_AUTH_MODE = 'authenticated';
     const access = (data.accesos || []).find(item => item.section === 'transporte');
@@ -379,8 +385,8 @@ async function trv2BootstrapAuth() {
       trv2BlockAdmin('Tu sesión no tiene acceso activo al módulo Transporte.');
       return false;
     }
-    await trv2LoadCompanyProfiles();
-    if (!TRV2_PERFIL?.id) {
+    const profiles = await trv2LoadCompanyProfiles();
+    if (!profiles.some(profile => Number(profile.id) === Number(TRV2_PERFIL?.id))) {
       TRV2_AUTH_MODE = 'required';
       trv2BlockAdmin('Selecciona una empresa Transporte para continuar.');
       return false;
@@ -405,8 +411,13 @@ function trv2ShowSchemaWarning(message) {
 }
 
 async function trv2Logout() {
-  await fetch('/api/auth/logout', {method: 'POST', headers: trv2Headers()}).catch(() => {});
+  const sameGlobalUser = trv2TokenSubject(TRV2_TOKEN) === trv2TokenSubject(localStorage.getItem('sat_token') || '');
+  if (sameGlobalUser) await fetch('/api/auth/logout', {method: 'POST', headers: trv2Headers()}).catch(() => {});
   if (window.GESessionTimeout) window.GESessionTimeout.clear();
+  sessionStorage.removeItem(TRV2_TAB_TOKEN_KEY);
+  sessionStorage.removeItem(TRV2_TAB_USER_KEY);
+  sessionStorage.removeItem(TRV2_PROFILE_KEY);
+  if (sameGlobalUser) {
   localStorage.removeItem('sat_token');
   localStorage.removeItem('sat_user_id');
   localStorage.removeItem('sat_email');
@@ -417,6 +428,7 @@ async function trv2Logout() {
   localStorage.removeItem('trv2_user');
   localStorage.removeItem(TRV2_PROFILE_KEY);
   localStorage.removeItem('trv2_perfil');
+  }
   TRV2_TOKEN = '';
   TRV2_USER = null;
   TRV2_PERFIL = null;
@@ -430,6 +442,9 @@ async function trv2RefreshAll() {
 }
 
 async function trv2LoadActiveTab() {
+  const profileId = Number(TRV2_PERFIL?.id || 0);
+  if (typeof trv2EnsureProductScope === 'function') await trv2EnsureProductScope();
+  if (Number(TRV2_PERFIL?.id || 0) !== profileId) return;
   const tab = trv2InitialTab();
   trv2SwitchTab(tab);
 }
