@@ -317,7 +317,7 @@ function trv2RenderDocumentDetected(data, scope = TRV2_DOCUMENT_SCOPE || 'carga'
       <small class="trv2-route-hint" id="${scope === 'cp' ? 'trv2-cp-doc-route-hint' : 'trv2-doc-route-hint'}"></small>
     </label>
     <label>Operador
-      <select id="${scope === 'cp' ? 'trv2-cp-doc-operador-id' : 'trv2-doc-operador-id'}" required onchange="trv2ApplyOperatorVehicleDefault('${trv2Esc(scope)}')">${trv2CatalogOptions('operadores', 'Selecciona operador')}</select>
+      <select id="${scope === 'cp' ? 'trv2-cp-doc-operador-id' : 'trv2-doc-operador-id'}" required onchange="trv2ApplyOperatorVehicleDefault('${trv2Esc(scope)}', true)">${trv2CatalogOptions('operadores', 'Selecciona operador')}</select>
     </label>
     <label>Vehículo
       <select id="${scope === 'cp' ? 'trv2-cp-doc-vehiculo-id' : 'trv2-doc-vehiculo-id'}" required onchange="trv2UpdateDocumentPending('${trv2Esc(scope)}')">${trv2CatalogOptions('vehiculos', 'Selecciona vehículo')}</select>
@@ -478,13 +478,24 @@ function trv2ApplyClientRouteDefault(scope = TRV2_DOCUMENT_SCOPE || 'carga', man
   trv2UpdateDocumentPending(scope);
 }
 
-function trv2ApplyOperatorVehicleDefault(scope = 'doc') {
+function trv2ApplyOperatorVehicleDefault(scope = 'doc', manual = false) {
   const operador = trv2FindCatalog('operadores', document.getElementById(trv2DocFieldId(scope, 'operador-id'))?.value);
   const vehiculoSelect = document.getElementById(trv2DocFieldId(scope, 'vehiculo-id'));
-  const assignedVehicleId = operador?.vehiculo_frecuente_id || operador?.vehiculo_asignado_id || '';
-  if (vehiculoSelect && assignedVehicleId && !vehiculoSelect.value) {
-    vehiculoSelect.value = String(assignedVehicleId);
-    trv2Toast('Vehículo asignado del operador aplicado al viaje. Puedes cambiarlo manualmente si es necesario.', 'info');
+  const assignedVehicleId = operador?.vehiculo_frecuente_id || operador?.vehiculo_asignado_id
+    || operador?.metadata?.vehiculo_frecuente_id || operador?.metadata?.vehiculo_asignado_id || '';
+  // Al cambiar de operador manualmente, nunca conservar la unidad del anterior.
+  // Durante la detección inicial respetar una unidad ya identificada en el documento.
+  if (vehiculoSelect && (manual || !vehiculoSelect.value)) {
+    const assignedVehicle = assignedVehicleId ? trv2FindCatalog('vehiculos', assignedVehicleId) : null;
+    const available = assignedVehicle && assignedVehicle.activo !== false
+      && Array.from(vehiculoSelect.options).some(option => option.value === String(assignedVehicleId) && !option.disabled);
+    if (available) {
+      vehiculoSelect.value = String(assignedVehicleId);
+      trv2Toast('Vehículo asignado del operador aplicado al viaje. Puedes cambiarlo manualmente si es necesario.', 'info');
+    } else if (manual) {
+      vehiculoSelect.value = '';
+      if (operador) trv2Toast('El operador no tiene vehículo asignado disponible. Selecciona uno.', 'info');
+    }
   }
   trv2UpdateDocumentPending(scope);
 }
