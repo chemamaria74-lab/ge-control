@@ -1901,7 +1901,7 @@ def list_invoices(status: str = Query(default=""), search: str = Query(default="
                   limit: int = Query(default=200, ge=1, le=500), token: str = Query(default=""),
                   authorization: str = Header(default=""),
                   x_flotilla_access: str = Header(default="", alias="X-Flotilla-Access"),
-                  x_perfil_id: str = Header(default="", alias="X-Perfil-ID")):
+                  x_perfil_id: str = Header(default="", alias="X-Perfil-ID"), offset: int = 0):
     ctx = _ctx(authorization, x_flotilla_access, token, x_perfil_id)
     query = _base_query(ctx, "gas_lp_expense_invoices")
     if ctx["is_manager"]:
@@ -1920,7 +1920,10 @@ def list_invoices(status: str = Query(default=""), search: str = Query(default="
         query = query.lt("created_at", (capture_date_to + timedelta(days=1)).isoformat())
     if search.strip():
         query = query.ilike("invoice_number", f"%{search.strip()}%")
-    items = query.order("created_at", desc=True).limit(limit).execute().data or []
+    if offset < 0:
+        raise HTTPException(400, "El desplazamiento no puede ser negativo.")
+    ordered = query.order("created_at", desc=True).order("id", desc=True)
+    items = (ordered.range(offset, offset + limit - 1) if offset else ordered.limit(limit)).execute().data or []
     invoice_ids = [int(row["id"]) for row in items]
     if not invoice_ids:
         return {"items": items}
@@ -1967,83 +1970,6 @@ def list_invoices(status: str = Query(default=""), search: str = Query(default="
         item["balance_mxn"] = 0.0 if abs(raw_balance) < PAYMENT_BALANCE_TOLERANCE else round(max(0, raw_balance), 2)
     return {"items": items}
 
-
-
-@router.get("/gastos/invoices/lookup")
-def lookup_expense_invoices(search: str = Query(min_length=2, max_length=100),
-                            token: str = Query(default=""), authorization: str = Header(default=""),
-                            x_flotilla_access: str = Header(default="", alias="X-Flotilla-Access"),
-                            x_perfil_id: str = Header(default="", alias="X-Perfil-ID")):
-    """Read-only lookup of invoices with payments, independent of payment month."""
-    ctx = _ctx(authorization, x_flotilla_access, token, x_perfil_id)
-    if not ctx["is_admin"]:
-        raise HTTPException(403, "Solo Gastos y pagos puede consultar el historial.")
-    term = search.strip()
-    if len(term) < 2:
-        return {"items": [], "truncated": False}
-    cap = 50
-    # Escape LIKE metacharacters so a folio is treated as literal text.
-    pattern = "%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_").replace("*", "\\*") + "%"
-    payment_match = re.fullmatch(r"[Pp]\s*-\s*(\d{1,18})", term)
-    query = _base_query(ctx, "gas_lp_expense_invoices")
-    if payment_match:
-        pid = int(payment_match.group(1))
-        payments = _base_query(ctx, "gas_lp_expense_payments").eq("id", pid).limit(1).execute().data or []
-        if not payments:
-            return {"items": [], "truncated": False}
-        links = (ctx["sb"].table("gas_lp_expense_payment_allocations")
-                 .select("invoice_id").eq("payment_id", pid).execute().data or [])
-        invoice_ids = list({int(row["invoice_id"]) for row in links})
-        if not invoice_ids:
-            return {"items": [], "truncated": False}
-        query = query.in_("id", invoice_ids)
-    else:
-        query = query.ilike("invoice_number", pattern).or_("status.eq.paid,paid_amount_mxn.gt.0")
-    rows = query.order("created_at", desc=True).order("id", desc=True).limit(cap + 1).execute().data or []
-    truncated = len(rows) > cap
-    rows = rows[:cap]
-    if not rows:
-        return {"items": [], "truncated": False}
-    ids = [int(row["id"]) for row in rows]
-    supplier_ids = sorted({int(row["supplier_id"]) for row in rows if row.get("supplier_id")})
-    suppliers = (_base_query(ctx, "gas_lp_expense_suppliers").in_("id", supplier_ids)
-                 .execute().data or []) if supplier_ids else []
-    supplier_names = {int(row["id"]): row.get("commercial_name") or row.get("legal_name") or "" for row in suppliers}
-    links = (ctx["sb"].table("gas_lp_expense_payment_allocations")
-             .select("invoice_id,payment_id,amount_mxn").in_("invoice_id", ids).execute().data or [])
-    pids = sorted({int(row["payment_id"]) for row in links})
-    payments = (_base_query(ctx, "gas_lp_expense_payments").in_("id", pids)
-                .execute().data or []) if pids else []
-    payments_by_id = {int(row["id"]): row for row in payments}
-    by_invoice = defaultdict(list)
-    for link in links:
-        payment = payments_by_id.get(int(link["payment_id"]))
-        if payment:
-            by_invoice[int(link["invoice_id"])].append({
-                "id": payment["id"], "paid_on": payment.get("paid_on"),
-                "amount_mxn": link.get("amount_mxn"), "reference": payment.get("reference"),
-            })
-    advance_links = (ctx["sb"].table("gas_lp_expense_advance_applications")
-                     .select("invoice_id,amount_mxn").in_("invoice_id", ids).execute().data or [])
-    advance_paid = defaultdict(float)
-    for link in advance_links:
-        advance_paid[int(link["invoice_id"])] += float(link.get("amount_mxn") or 0)
-    items = []
-    for row in rows:
-        iid = int(row["id"])
-        related = sorted(by_invoice[iid], key=lambda p: (str(p.get("paid_on") or ""), p["id"]), reverse=True)
-        applied = sum(float(p.get("amount_mxn") or 0) for p in related) + advance_paid.get(iid, 0)
-        paid = round(applied if related or iid in advance_paid else float(row.get("paid_amount_mxn") or 0), 2)
-        residual = float(row.get("total_mxn") or 0) - paid
-        balance = 0.0 if abs(residual) < PAYMENT_BALANCE_TOLERANCE else round(max(0, residual), 2)
-        items.append({
-            "id": iid, "profile_id": row["profile_id"], "invoice_number": row.get("invoice_number"),
-            "invoice_date": row.get("invoice_date"), "status": row.get("status"),
-            "expense_type": row.get("expense_type"), "supplier_name": supplier_names.get(int(row.get("supplier_id") or 0), ""),
-            "total_mxn": row.get("total_mxn"), "paid_amount_mxn": paid, "balance_mxn": balance,
-            "paid_on": row.get("paid_on"), "payments": related,
-        })
-    return {"items": items, "truncated": truncated}
 
 
 @router.post("/gastos/payments", status_code=201)
@@ -2187,11 +2113,14 @@ def list_expense_payments(limit: int = Query(default=200, ge=1, le=500), month: 
                           token: str = Query(default=""),
                           authorization: str = Header(default=""),
                   x_flotilla_access: str = Header(default="", alias="X-Flotilla-Access"),
-                  x_perfil_id: str = Header(default="", alias="X-Perfil-ID")):
+                  x_perfil_id: str = Header(default="", alias="X-Perfil-ID"),
+                  payment_offset: int = 0, advance_offset: int = 0):
     ctx = _ctx(authorization, x_flotilla_access, token, x_perfil_id)
     if not ctx["is_admin"]:
         raise HTTPException(403, "Solo Gastos y pagos puede consultar pagos.")
-    if month and not re.fullmatch(r"\d{4}-\d{2}", month):
+    if payment_offset < 0 or advance_offset < 0:
+        raise HTTPException(400, "El desplazamiento no puede ser negativo.")
+    if month and not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
         raise HTTPException(400, "El mes debe tener formato AAAA-MM.")
     payment_query = _base_query(ctx, "gas_lp_expense_payments")
     advance_query = _base_query(ctx, "gas_lp_expense_advances")
@@ -2201,13 +2130,22 @@ def list_expense_payments(limit: int = Query(default=200, ge=1, le=500), month: 
         end = date(year + (month_number == 12), 1 if month_number == 12 else month_number + 1, 1)
         payment_query = payment_query.gte("paid_on", start.isoformat()).lt("paid_on", end.isoformat())
         advance_query = advance_query.gte("paid_on", start.isoformat()).lt("paid_on", end.isoformat())
-    payments = (payment_query.order("paid_on", desc=True).order("created_at", desc=True)
-                .limit(limit).execute().data or [])
-    # Un anticipo ya es una salida de dinero. Se integra al historial de pagos
-    # como movimiento de consulta, sin crear un segundo pago ni duplicar el egreso.
-    advances = (advance_query.in_("status", ["pending", "partial", "applied"])
-                .order("paid_on", desc=True).order("created_at", desc=True)
-                .limit(limit).execute().data or [])
+    payment_query = payment_query.order("paid_on", desc=True).order("created_at", desc=True).order("id", desc=True)
+    advance_query = (advance_query.in_("status", ["pending", "partial", "applied"])
+                     .order("paid_on", desc=True).order("created_at", desc=True).order("id", desc=True))
+    payment_rows = (payment_query.range(payment_offset, payment_offset + limit - 1) if payment_offset else payment_query.limit(limit)).execute().data or []
+    advance_rows = (advance_query.range(advance_offset, advance_offset + limit - 1) if advance_offset else advance_query.limit(limit)).execute().data or []
+    # Combine both streams before enriching; each cursor advances only for displayed movements.
+    merged_page = sorted(
+        [(row, False) for row in payment_rows] + [(row, True) for row in advance_rows],
+        key=lambda pair: (str(pair[0].get("paid_on") or ""), str(pair[0].get("created_at") or ""), int(pair[0]["id"]), pair[1]),
+        reverse=True,
+    )[:limit]
+    payments = [row for row, advance in merged_page if not advance]
+    advances = [row for row, advance in merged_page if advance]
+    page_info = {"payment_offset": payment_offset + len(payments),
+                 "advance_offset": advance_offset + len(advances),
+                 "has_more": len(payment_rows) + len(advance_rows) > len(merged_page) or len(payment_rows) == limit or len(advance_rows) == limit}
     advance_ids = [int(row["id"]) for row in advances]
     advance_applications = (ctx["sb"].table("gas_lp_expense_advance_applications")
                             .select("advance_id,amount_mxn").in_("advance_id", advance_ids)
@@ -2223,7 +2161,7 @@ def list_expense_payments(limit: int = Query(default=200, ge=1, le=500), month: 
         advance["allocations"] = []
     payment_ids = [int(row["id"]) for row in payments]
     if not payment_ids:
-        return {"items": advances[:limit]}
+        return {"items": advances, **page_info}
     allocations = (ctx["sb"].table("gas_lp_expense_payment_allocations")
                    .select("payment_id,invoice_id,amount_mxn")
                    .in_("payment_id", payment_ids).execute().data or [])
@@ -2257,10 +2195,10 @@ def list_expense_payments(limit: int = Query(default=200, ge=1, le=500), month: 
         )
     movements = sorted(
         [*payments, *advances],
-        key=lambda row: (str(row.get("paid_on") or ""), str(row.get("created_at") or "")),
+        key=lambda row: (str(row.get("paid_on") or ""), str(row.get("created_at") or ""), int(row["id"]), bool(row.get("is_advance"))),
         reverse=True,
     )
-    return {"items": movements[:limit]}
+    return {"items": movements, **page_info}
 
 
 @router.put("/gastos/payments/{payment_id}/paid-date")
