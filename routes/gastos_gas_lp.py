@@ -1141,6 +1141,10 @@ def list_reimbursement_recipients(limit: int = Query(default=300, ge=1, le=500),
                   x_flotilla_access: str = Header(default="", alias="X-Flotilla-Access"),
                   x_perfil_id: str = Header(default="", alias="X-Perfil-ID")):
     ctx = _ctx(authorization, x_flotilla_access, token, x_perfil_id)
+    return {"items": _expense_recipient_items(ctx, limit)}
+
+
+def _expense_recipient_items(ctx: dict[str, Any], limit: int) -> list[dict[str, Any]]:
     items = _base_query(ctx, "gas_lp_expense_recipients").order("name").limit(limit).execute().data or []
     recipient_ids = [int(row["id"]) for row in items]
     accounts = (_base_query(ctx, "gas_lp_expense_recipient_accounts")
@@ -1150,7 +1154,24 @@ def list_reimbursement_recipients(limit: int = Query(default=300, ge=1, le=500),
         by_recipient[int(account["recipient_id"])].append(account)
     for item in items:
         item["accounts"] = by_recipient.get(int(item["id"]), [])
-    return {"items": items}
+    return items
+
+
+@router.get("/gastos/admin-catalogs")
+def administrative_expense_catalogs(
+    authorization: str = Header(default=""),
+    x_perfil_id: str = Header(default="", alias="X-Perfil-ID"),
+):
+    """Load direct-expense catalogs with a single company authorization check."""
+    ctx = _ctx(authorization, "", "", x_perfil_id)
+    if ctx.get("expense_module") != "control_administrativo" or not ctx.get("is_admin"):
+        raise HTTPException(403, "Catálogos disponibles solo en Control administrativo.")
+    return {
+        "bootstrap": {"groups": [], "facilities": [], "expense_zones": _expense_zones(ctx)},
+        "concepts": _base_query(ctx, "gas_lp_expense_concepts").order("name").limit(300).execute().data or [],
+        "suppliers": _base_query(ctx, "gas_lp_expense_suppliers").order("commercial_name").limit(300).execute().data or [],
+        "recipients": _expense_recipient_items(ctx, 300),
+    }
 
 
 @router.post("/gastos/reimbursement-recipients", status_code=201)

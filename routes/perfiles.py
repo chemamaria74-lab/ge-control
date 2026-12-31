@@ -468,6 +468,7 @@ async def list_perfiles(
         description="Crea un perfil default solo para flujos legacy/migracion.",
     ),
     module: str = Query("", description="Filtra perfiles operativos por módulo."),
+    include_subscription: bool = Query(True, description="Incluye el resumen de suscripción."),
 ):
     user_id, token = _auth(authorization)
     module = _clean_module(module)
@@ -479,10 +480,10 @@ async def list_perfiles(
         if nuevo:
             perfiles = [nuevo]
 
-    return JSONResponse(content={
-        "perfiles": perfiles,
-        "subscription": _subscription_usage(user_id, access_token=token, module=module),
-    })
+    result = {"perfiles": perfiles}
+    if include_subscription:
+        result["subscription"] = _subscription_usage(user_id, access_token=token, module=module)
+    return JSONResponse(content=result)
 
 
 @router.post("/perfiles", summary="Crear nuevo perfil de empresa")
