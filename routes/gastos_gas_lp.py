@@ -1974,7 +1974,7 @@ def lookup_expense_invoices(search: str = Query(min_length=2, max_length=100),
                             token: str = Query(default=""), authorization: str = Header(default=""),
                             x_flotilla_access: str = Header(default="", alias="X-Flotilla-Access"),
                             x_perfil_id: str = Header(default="", alias="X-Perfil-ID")):
-    """Read-only historical lookup, independent of the current payment tab/month."""
+    """Read-only lookup of invoices with payments, independent of payment month."""
     ctx = _ctx(authorization, x_flotilla_access, token, x_perfil_id)
     if not ctx["is_admin"]:
         raise HTTPException(403, "Solo Gastos y pagos puede consultar el historial.")
@@ -1998,7 +1998,7 @@ def lookup_expense_invoices(search: str = Query(min_length=2, max_length=100),
             return {"items": [], "truncated": False}
         query = query.in_("id", invoice_ids)
     else:
-        query = query.ilike("invoice_number", pattern)
+        query = query.ilike("invoice_number", pattern).or_("status.eq.paid,paid_amount_mxn.gt.0")
     rows = query.order("created_at", desc=True).order("id", desc=True).limit(cap + 1).execute().data or []
     truncated = len(rows) > cap
     rows = rows[:cap]
