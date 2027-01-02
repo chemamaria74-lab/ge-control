@@ -1345,7 +1345,7 @@
     </div>
     <p id="weeklyPriceRange" aria-live="polite"></p>
   </div>
-  <details class="weekly-section weekly-price-help">
+  <details id="weeklyPriceManual" class="weekly-section weekly-price-help">
     <summary>Cargar PDF manualmente</summary>
     <form id="weeklyPriceForm">
       <label for="weeklyPricePdf">PDF de precios de la CNE</label>
@@ -1368,6 +1368,7 @@
       <button type="button" class="btn-save" id="weeklyPriceShare" hidden>Compartir imagen</button>
       <button type="button" class="btn-save" id="weeklyPricePublish">Publicar precios para ventas</button>
       <button type="button" class="btn-save" id="weeklyPriceDownload"><i class="fa-solid fa-download" aria-hidden="true"></i> Descargar PNG</button>
+      <button type="button" class="btn-save weekly-price-clear" id="weeklyPriceClearResult" title="Quitar la vista previa sin borrar precios publicados"><i class="fa-solid fa-trash-can" aria-hidden="true"></i> Borrar carga</button>
     </div>
     <table>
       <caption id="weeklyPriceCaption"></caption>
