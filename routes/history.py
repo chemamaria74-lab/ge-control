@@ -9,6 +9,7 @@ import io
 import zipfile
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 from typing import Optional
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -251,9 +252,15 @@ def _invoice_xml_root(row: dict) -> Optional[ET.Element]:
 
 def _invoice_date(row: dict) -> str:
     md = _metadata(row)
-    for value in (md.get("fecha_emision"), md.get("fecha_cfdi"), row.get("fecha_timbrado"), row.get("created_at")):
+    for value in (md.get("fecha_emision"), md.get("fecha_cfdi"), row.get("fecha_emision"), row.get("fecha_timbrado"), row.get("created_at")):
         text = str(value or "")
         if len(text) >= 10:
+            try:
+                parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+                if parsed.tzinfo is not None:
+                    return parsed.astimezone(ZoneInfo("America/Mexico_City")).date().isoformat()
+            except ValueError:
+                pass
             return text[:10]
     return _xml_attr(_invoice_xml_root(row), "Fecha")[:10]
 
@@ -555,7 +562,7 @@ def _remove_snapshot_rows_reassigned_to_other_facility(
     }
 
 
-def _history_invoice_records(uid: str, token: str, periodo: str, perfil_id: int, facility_id: Optional[int]) -> dict:
+def _history_invoice_records(uid: str, token: str, periodo: str, perfil_id: int, facility_id: Optional[int], *, strict: bool = False) -> dict:
     try:
         scope = resolve_profile_scope(uid, "gas_lp", perfil_id, access_token=token)
         profile = scope.get("profile") or {}
@@ -580,17 +587,17 @@ def _history_invoice_records(uid: str, token: str, periodo: str, perfil_id: int,
         # junio quedaban fuera del reporte aunque sí existieran en Asistente.
         next_period = _next_period(periodo)
         if len(periodo) == 7 and next_period:
-            q = (
-                q.gte("fecha_emision", f"{periodo}-01T00:00:00-06:00")
-                 .lt("fecha_emision", f"{next_period}-01T00:00:00-06:00")
-            )
-        rows = (
-            q.order("fecha_emision", desc=False)
-             .limit(GAS_LP_HISTORY_FACTURAS_LIMIT)
-             .execute()
-             .data
-            or []
-        )
+            q = q.gte("fecha_emision", f"{periodo}-01T00:00:00-06:00").lt("fecha_emision", f"{next_period}-01T00:00:00-06:00")
+        elif len(periodo) == 4 and periodo.isdigit():
+            q = q.gte("fecha_emision", f"{periodo}-01-01T00:00:00-06:00").lt("fecha_emision", f"{int(periodo)+1}-01-01T00:00:00-06:00")
+        rows, offset = [], 0
+        q = q.order("fecha_emision").order("id")
+        while True:
+            batch = q.range(offset, offset + 499).execute().data or []
+            rows.extend(batch)
+            if len(batch) < 500:
+                break
+            offset += 500
 
         entradas: list[dict] = []
         salidas: list[dict] = []
@@ -602,6 +609,8 @@ def _history_invoice_records(uid: str, token: str, periodo: str, perfil_id: int,
                 uuid = _invoice_uuid(row).strip().upper()
                 if uuid:
                     cancelled_uuids.add(uuid)
+                continue
+            if not _invoice_uuid(row).strip() or _safe_float(row.get("volumen_litros")) <= 0:
                 continue
             fecha = _invoice_date(row)
             if not fecha.startswith(periodo):
@@ -656,6 +665,8 @@ def _history_invoice_records(uid: str, token: str, periodo: str, perfil_id: int,
         }
     except Exception as e:
         logger.warning("history_invoice_records: %s", e)
+        if strict:
+            raise
         return {"entradas": [], "salidas": [], "cancelled_uuids": []}
 
 

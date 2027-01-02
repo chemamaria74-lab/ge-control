@@ -951,6 +951,7 @@
   <!-- Balance anual table -->
   <div class="chart-wrap" id="balanceWrap">
     <div class="chart-title"><i class="fa-solid fa-table-list" style="margin-right:.35rem"></i><span data-i18n="bal.titulo">Tabla de Balance Anual — Auditoría de Inventario</span></div>
+    <p style="font-size:.72rem;color:#64748b;margin:4px 0 10px">Movimientos registrados y CFDI vigentes, sin duplicar autoconsumos. El JSON guardado se compara por instalación; cualquier diferencia queda visible.</p>
     <div style="overflow-x:auto">
       <table id="balanceTable" style="width:100%;border-collapse:collapse;font-size:.78rem">
         <thead>
@@ -962,7 +963,8 @@
             <th style="padding:.45rem .6rem;text-align:right;border-bottom:1px solid #e2e8f0;color:#92400e"><span data-en="(-) Self-Consumption (L)">(-) Autoconsumo (L)</span></th>
             <th style="padding:.45rem .6rem;text-align:right;border-bottom:1px solid #e2e8f0">(=) Inv. Final Calculado</th>
             <th style="padding:.45rem .6rem;text-align:right;border-bottom:1px solid #e2e8f0">Inv. Final Guardado</th>
-            <th style="padding:.45rem .6rem;text-align:center;border-bottom:1px solid #e2e8f0">Status</th>
+            <th style="padding:.45rem .6rem;text-align:right;border-bottom:1px solid #e2e8f0">JSON guardado (L)</th>
+            <th style="padding:.45rem .6rem;text-align:center;border-bottom:1px solid #e2e8f0">Estado</th>
           </tr>
         </thead>
         <tbody id="balanceTbody"></tbody>

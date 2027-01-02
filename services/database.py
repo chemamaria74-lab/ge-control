@@ -340,32 +340,35 @@ def get_records(user_id: str, periodo: str,
 def get_records_for_year(user_id: str, year: int | str,
                          facility_id: Optional[int] = None,
                          perfil_id: Optional[int] = None) -> dict[str, dict]:
-    """Carga los doce meses en una sola consulta para analítica anual."""
+    """Carga todo el año, sin truncar al máximo de filas de PostgREST."""
     year_str = str(year)
     result = {
         f"{year_str}-{month:02d}": {"entradas": [], "salidas": []}
         for month in range(1, 13)
     }
-    try:
-        q = (get_supabase_admin().table("records")
-             .select("id,tipo,periodo,fecha,volumen_litros,uuid,rfc_contraparte,"
-                     "nombre_contraparte,importe,file_path,es_autoconsumo")
-             .eq("user_id", user_id)
-             .gte("periodo", f"{year_str}-01")
-             .lte("periodo", f"{year_str}-12"))
-        if facility_id is not None:
-            q = q.eq("facility_id", facility_id)
-        if perfil_id is not None:
-            q = q.eq("perfil_id", perfil_id)
-        for row in q.order("fecha").execute().data or []:
-            period = str(row.get("periodo") or row.get("fecha") or "")[:7]
-            bucket = result.get(period)
-            if bucket is None:
-                continue
-            key = "entradas" if row.get("tipo") == "entrada" else "salidas"
-            bucket[key].append(row)
-    except Exception as e:
-        logger.warning("get_records_for_year: %s", e)
+    q = (get_supabase_admin().table("records")
+         .select("id,tipo,periodo,fecha,volumen_litros,uuid,rfc_contraparte,"
+                 "nombre_contraparte,importe,file_path,es_autoconsumo,facility_id")
+         .eq("user_id", user_id)
+         .gte("periodo", f"{year_str}-01")
+         .lte("periodo", f"{year_str}-12")
+         .in_("tipo", ["entrada", "salida"]))
+    if facility_id is not None:
+        q = q.eq("facility_id", facility_id)
+    if perfil_id is not None:
+        q = q.eq("perfil_id", perfil_id)
+    page_size = 500
+    offset = 0
+    q = q.order("id")
+    while True:
+        batch = q.range(offset, offset + page_size - 1).execute().data or []
+        for row in batch:
+            bucket = result.get(str(row.get("periodo") or row.get("fecha") or "")[:7])
+            if bucket is not None and row.get("tipo") in {"entrada", "salida"}:
+                bucket["entradas" if row["tipo"] == "entrada" else "salidas"].append(row)
+        if len(batch) < page_size:
+            break
+        offset += page_size
     return result
 
 
@@ -604,7 +607,7 @@ def update_report_totals(
 
 def get_reports(user_id: str, periodo: Optional[str] = None,
                 facility_id: Optional[int] = None,
-                perfil_id: Optional[int] = None, *, columns: str = "*") -> list:
+                perfil_id: Optional[int] = None, *, columns: str = "*", year: Optional[str] = None) -> list:
     try:
         q = get_supabase_admin().table("reports").select(columns).eq("user_id", user_id)
         if periodo:
@@ -613,9 +616,21 @@ def get_reports(user_id: str, periodo: Optional[str] = None,
             q = q.eq("facility_id", facility_id)
         if perfil_id is not None:
             q = q.eq("perfil_id", perfil_id)
+        if year is not None:
+            q = q.gte("periodo", f"{year}-01").lte("periodo", f"{year}-12")
+            rows, offset = [], 0
+            q = q.order("created_at", desc=True).order("id", desc=True)
+            while True:
+                batch = q.range(offset, offset + 99).execute().data or []
+                rows.extend(batch)
+                if len(batch) < 100:
+                    return rows
+                offset += 100
         return q.order("created_at", desc=True).execute().data or []
     except Exception as e:
         logger.warning("get_reports: %s", e)
+        if year is not None:
+            raise
         return []
 
 

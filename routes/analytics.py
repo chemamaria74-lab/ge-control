@@ -31,6 +31,7 @@ CORRECCIONES vs versión anterior:
 """
 import calendar
 import logging
+import json
 from collections import defaultdict
 from datetime import datetime
 from typing import Optional
@@ -179,116 +180,160 @@ async def get_ventas_analytics(
             capacidad = round(float(fac["capacidad_tanque"]), 2)
     capacidad_alerta = round(capacidad + CAPACIDAD_ALERTA_MARGEN_LITROS, 2) if capacidad else None
 
-    try:
-        all_reports = get_reports(data_user_id, facility_id=facility_id, perfil_id=perfil_id)
-    except Exception as e:
-        logger.exception("Error obteniendo reportes de analytics")
-        raise HTTPException(500, str(e))
-
-    # Filtrar por año y quedarse con el más reciente por mes
     year_str = str(year)
-    by_month: dict = {}
+    from routes.history import _history_invoice_records, _merge_derived_records, _totals_from_records
+    try:
+        all_reports = get_reports(
+            data_user_id, facility_id=facility_id, perfil_id=perfil_id, year=year_str,
+            columns="id,facility_id,periodo,inventario_inicial,total_recepciones,total_entregas,"
+                    "vol_existencias,importe_entregas,importe_recepciones,status,closed_at,json_content,created_at",
+        )
+        stored_by_period = get_records_for_year(
+            data_user_id, year_str, facility_id=facility_id, perfil_id=perfil_id,
+        )
+        derived_year = _history_invoice_records(uid, token, year_str, perfil_id, facility_id, strict=True)
+    except Exception:
+        logger.exception("Error obteniendo movimientos completos para analytics")
+        raise HTTPException(503, "No se pudo consultar el balance completo. Reintenta para evitar cifras parciales.")
+
+    def facility_key(row):
+        value = row.get("facility_id")
+        return str(value if value is not None else facility_id) if value is not None or facility_id is not None else "sin_instalacion"
+
+    # Último reporte por mes Y por instalación (no un único reporte de la empresa).
+    by_month = defaultdict(dict)
     for rep in all_reports:
-        periodo = rep.get("periodo", "")
-        if not periodo.startswith(year_str):
+        periodo = str(rep.get("periodo") or "")
+        if periodo[:4] != year_str:
             continue
         try:
             mes = int(periodo[5:7])
-        except (ValueError, IndexError):
+        except (ValueError, TypeError):
             continue
-        # all_reports ya viene ordenado por created_at DESC → el primero es el más reciente
-        if mes not in by_month:
-            by_month[mes] = rep
+        by_month[mes].setdefault(facility_key(rep), rep)
 
-    # Las facturas del portal de asistentes/conciliación existen antes de cerrar
-    # el reporte SAT. Consultarlas una sola vez por año permite que el Dashboard
-    # muestre esos meses de inmediato, con los mismos filtros de Historial
-    # (canceladas, Carta Porte y traspasos por instalación).
-    derived_by_month: dict[int, dict] = defaultdict(lambda: {
-        "entradas": [], "salidas": [], "cancelled_uuids": set(),
+    def json_totals(rep):
+        raw = rep.get("json_content")
+        if not raw:
+            return None
+        try:
+            payload = json.loads(raw) if isinstance(raw, str) else raw
+            monthly_report = payload["Producto"][0]["ReporteDeVolumenMensual"]
+            return (
+                float(monthly_report["Recepciones"]["SumaVolumenRecepcionMes"]["ValorNumerico"]),
+                float(monthly_report["Entregas"]["SumaVolumenEntregadoMes"]["ValorNumerico"]),
+            )
+        except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+            return None
+
+    cancelled = sorted({
+        str(value or "").strip().upper()
+        for value in derived_year.get("cancelled_uuids") or []
+        if str(value or "").strip()
     })
-    try:
-        from routes.history import _history_invoice_records
-        derived_year = _history_invoice_records(uid, token, year_str, perfil_id, facility_id)
-        cancelled = {
-            str(value or "").strip().upper()
-            for value in derived_year.get("cancelled_uuids") or []
-            if str(value or "").strip()
-        }
-        for month in range(1, 13):
-            derived_by_month[month]["cancelled_uuids"].update(cancelled)
-        for tipo in ("entradas", "salidas"):
-            for row in derived_year.get(tipo) or []:
-                try:
-                    month = int(str(row.get("fecha") or "")[5:7])
-                except (TypeError, ValueError):
-                    continue
-                if 1 <= month <= 12:
-                    derived_by_month[month][tipo].append(row)
-    except Exception as e:
-        logger.warning("analytics facturas vigentes: %s", e)
-
-    stored_by_period = get_records_for_year(
-        data_user_id, year_str, facility_id=facility_id, perfil_id=perfil_id,
-    )
+    derived_by_month = defaultdict(lambda: {"entradas": [], "salidas": []})
+    for tipo in ("entradas", "salidas"):
+        for row in derived_year.get(tipo) or []:
+            try:
+                month = int(str(row.get("fecha") or "")[5:7])
+            except (TypeError, ValueError):
+                continue
+            if 1 <= month <= 12:
+                derived_by_month[month][tipo].append(row)
 
     monthly = []
     for m in range(1, 13):
-        r = by_month.get(m)
+        period = f"{year_str}-{m:02d}"
+        reports = dict(by_month[m])
+        merged = _merge_derived_records(
+            stored_by_period.get(period, {"entradas": [], "salidas": []}),
+            {**derived_by_month[m], "cancelled_uuids": cancelled},
+        )
+        per_facility = defaultdict(lambda: {"entradas": [], "salidas": []})
+        for kind in ("entradas", "salidas"):
+            for row in merged[kind]:
+                per_facility[facility_key(row)][kind].append(row)
+        # No sumar un cierre general histórico encima de cierres por instalación.
+        legacy_excluded = "sin_instalacion" in reports and len(reports) > 1
+        if legacy_excluded:
+            reports.pop("sin_instalacion")
+        missing_reports = set(per_facility) - set(reports)
+        totals = defaultdict(float)
+        fallback_count = 0
+        json_count = 0
+        json_rec = json_ent = 0.0
+        json_diff = False
+        closure_diff = False
+        opening = closing = 0.0
+        opening_known = closing_known = bool(reports) and not missing_reports and not legacy_excluded
 
-        live_totals = None
-        try:
-            from routes.history import _merge_derived_records, _totals_from_records
-            period = f"{year_str}-{m:02d}"
-            stored_records = stored_by_period.get(period, {"entradas": [], "salidas": []})
-            derived = derived_by_month[m]
-            merged = _merge_derived_records(stored_records, {
-                "entradas": derived["entradas"],
-                "salidas": derived["salidas"],
-                "cancelled_uuids": sorted(derived["cancelled_uuids"]),
-            })
-            if merged["entradas"] or merged["salidas"]:
-                live_totals = _totals_from_records(merged)
-        except Exception as e:
-            logger.warning("analytics movimientos %s-%02d: %s", year, m, e)
+        for key in set(per_facility) | set(reports):
+            report = reports.get(key)
+            movements = per_facility.get(key)
+            live = _totals_from_records(movements) if movements else None
+            if live:
+                for field in ("total_entradas", "total_salidas", "total_autoconsumo", "importe_entradas", "importe_salidas"):
+                    totals[field] += float(live[field])
+            elif report:
+                # Una instantánea sin desglose operativo no demuestra que el
+                # autoconsumo fuera cero; conservar sus totales como referencia.
+                for field, column in (("total_entradas", "total_recepciones"), ("total_salidas", "total_entregas"),
+                                      ("importe_entradas", "importe_recepciones"), ("importe_salidas", "importe_entregas")):
+                    totals[field] += float(report.get(column) or 0)
+                if float(report.get("total_recepciones") or 0) or float(report.get("total_entregas") or 0):
+                    fallback_count += 1
 
-        inv_ini        = round(float(r["inventario_inicial"]), 2) if r else None
-        litros_r       = round(float(live_totals["total_entradas"]), 2) if live_totals else (round(float(r["total_recepciones"]), 2) if r else 0.0)
-        litros_e_total = round(float(live_totals["total_salidas"]), 2) if live_totals else (round(float(r["total_entregas"]), 2) if r else 0.0)
-        litros_ac      = round(float(live_totals["total_autoconsumo"]), 2) if live_totals else 0.0
-        litros_e_cfdi  = round(litros_e_total - litros_ac, 2) if litros_e_total > 0 else 0.0
-        inv_fin        = round(float(r["vol_existencias"]),    2) if r else None
-        pesos_e        = round(float(live_totals["importe_salidas"]), 2) if live_totals else (round(float(r.get("importe_entregas", 0) or 0), 2) if r else 0.0)
-        pesos_r        = round(float(live_totals["importe_entradas"]), 2) if live_totals else (round(float(r.get("importe_recepciones", 0) or 0), 2) if r else 0.0)
+            if not report:
+                continue
+            if report.get("inventario_inicial") is None:
+                opening_known = False
+            else:
+                opening += float(report["inventario_inicial"])
+            if report.get("vol_existencias") is None:
+                closing_known = False
+            else:
+                closing += float(report["vol_existencias"])
+            saved = json_totals(report)
+            if saved is not None:
+                json_count += 1
+                json_rec += saved[0]
+                json_ent += saved[1]
+                if live and (abs(float(live["total_entradas"]) - saved[0]) > 0.01
+                             or abs(float(live["total_salidas"]) - saved[1]) > 0.01):
+                    json_diff = True
+            if live and report.get("inventario_inicial") is not None and report.get("vol_existencias") is not None:
+                closure_diff |= abs(float(report["inventario_inicial"]) + float(live["total_entradas"]) -
+                                    float(live["total_salidas"]) - float(report["vol_existencias"])) > 1.0
 
-        if r and inv_ini is not None and inv_fin is not None:
-            calc_val   = round(inv_ini + litros_r - litros_e_total, 2)
-            balance_ok = abs(calc_val - inv_fin) <= 1.0
-        else:
-            calc_val   = None
-            balance_ok = None
-
-        inv_fin_exceeds_cap  = bool(capacidad_alerta and inv_fin  is not None and inv_fin  > capacidad_alerta)
-        inv_calc_exceeds_cap = bool(capacidad_alerta and calc_val is not None and calc_val > capacidad_alerta)
-
+        inv_ini = round(opening, 2) if opening_known else None
+        inv_fin = round(closing, 2) if closing_known else None
+        litros_r = round(totals["total_entradas"], 2)
+        litros_e_total = round(totals["total_salidas"], 2)
+        litros_ac = round(totals["total_autoconsumo"], 2)
+        litros_e_cfdi = round(litros_e_total - litros_ac, 2) if not fallback_count else None
+        calc_val = round(inv_ini + litros_r - litros_e_total, 2) if inv_ini is not None else None
+        balance_ok = (abs(calc_val - inv_fin) <= 1.0 and not closure_diff and not json_diff
+                      if calc_val is not None and inv_fin is not None and not fallback_count else None)
+        partial = bool(missing_reports or fallback_count or legacy_excluded)
+        is_closed = bool(reports) and not missing_reports and not legacy_excluded and all(
+            report_is_closed(report, period) for report in reports.values()
+        )
         monthly.append({
-            "mes":                m,
-            "label":              MESES[m - 1],
-            "litros":             litros_e_total,
-            "litros_cfdi":        litros_e_cfdi,
-            "litros_autoconsumo": litros_ac,
-            "pesos":              pesos_e,
-            "litros_rec":         litros_r,
-            "pesos_rec":          pesos_r,
-            "inv_final":          inv_fin,
-            "inv_inicial":        inv_ini,
-            "inv_calc":           calc_val,
-            "balance_ok":         balance_ok,
-            "has_report":         bool(r),
-            "has_activity":       bool(r or live_totals),
-            "is_closed":          report_is_closed(r, f"{year_str}-{m:02d}"),
-            "exceeds_cap":        inv_fin_exceeds_cap,
-            "calc_exceeds_cap":   inv_calc_exceeds_cap,
+            "mes": m, "label": MESES[m - 1],
+            "litros": litros_e_total, "litros_cfdi": litros_e_cfdi,
+            "litros_autoconsumo": litros_ac, "autoconsumo_parcial": bool(fallback_count),
+            "pesos": round(totals["importe_salidas"], 2),
+            "litros_rec": litros_r, "pesos_rec": round(totals["importe_entradas"], 2),
+            "inv_final": inv_fin, "inv_inicial": inv_ini, "inv_calc": calc_val,
+            "balance_ok": balance_ok, "has_report": bool(reports),
+            "has_activity": bool(reports or per_facility), "is_closed": is_closed,
+            "exceeds_cap": bool(capacidad_alerta and inv_fin is not None and inv_fin > capacidad_alerta),
+            "calc_exceeds_cap": bool(capacidad_alerta and calc_val is not None and calc_val > capacidad_alerta),
+            "json_recepciones": round(json_rec, 2) if json_count else None,
+            "json_entregas": round(json_ent, 2) if json_count else None,
+            "json_parcial": json_count != len(reports) or bool(missing_reports or legacy_excluded),
+            "json_diferencia": json_diff,
+            "datos_parciales": partial, "instalaciones_sin_cierre": len(missing_reports),
         })
 
     return JSONResponse(content={
