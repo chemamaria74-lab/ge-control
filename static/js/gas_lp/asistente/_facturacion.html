@@ -142,7 +142,13 @@
         <div class="section-title">
           <div><h2>Autoconsumos del mes</h2><p class="muted" style="margin:4px 0 0">Movimientos capturados para la empresa asignada.</p></div>
           <div class="toolbar">
-            <input id="autoconsumoMes" type="month" aria-label="Mes de autoconsumos" onchange="cargarAutoconsumos()">
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap" role="group" aria-label="Mes de autoconsumos">
+              <select id="autoconsumoMesNombre" aria-label="Mes" onchange="cambiarMesAutoconsumo()" lang="es-MX">
+                <option value="01">Enero</option><option value="02">Febrero</option><option value="03">Marzo</option><option value="04">Abril</option><option value="05">Mayo</option><option value="06">Junio</option><option value="07">Julio</option><option value="08">Agosto</option><option value="09">Septiembre</option><option value="10">Octubre</option><option value="11">Noviembre</option><option value="12">Diciembre</option>
+              </select>
+              <select id="autoconsumoAnio" aria-label="Año" onchange="cambiarMesAutoconsumo()"></select>
+              <input id="autoconsumoMes" type="hidden">
+            </div>
             <button class="btn ghost" type="button" onclick="cargarAutoconsumos()"><i class="fa-solid fa-rotate"></i> Actualizar</button>
           </div>
         </div>

@@ -5,7 +5,7 @@
           <p class="muted" style="margin:4px 0 0">Consulta y filtra las facturas timbradas de la empresa asignada.</p>
         </div>
         <div class="toolbar">
-          <div><label>Mes de timbrado</label><input id="facturaMes" type="month" onchange="applyMonthFilter()"><small class="muted" style="display:block;margin-top:3px">La fecha fiscal de emisión puede pertenecer al mes anterior.</small></div>
+          <div><label>Mes de timbrado</label><div style="display:flex;gap:8px;flex-wrap:wrap" role="group" aria-label="Mes de timbrado"><select id="facturaMesNombre" aria-label="Mes" lang="es-MX" onchange="cambiarMesFacturas()"><option value="01">Enero</option><option value="02">Febrero</option><option value="03">Marzo</option><option value="04">Abril</option><option value="05">Mayo</option><option value="06">Junio</option><option value="07">Julio</option><option value="08">Agosto</option><option value="09">Septiembre</option><option value="10">Octubre</option><option value="11">Noviembre</option><option value="12">Diciembre</option></select><select id="facturaAnio" aria-label="Año" onchange="cambiarMesFacturas()"></select><input id="facturaMes" type="hidden"></div><small class="muted" style="display:block;margin-top:3px">La fecha fiscal de emisión puede pertenecer al mes anterior.</small></div>
           <div><label>Exportar día</label><input id="facturaExportDia" type="date"></div>
           <button class="btn ghost" type="button" onclick="exportFacturasDiaExcel()"><i class="fa-solid fa-file-excel"></i> Excel</button>
           <div class="invoice-load-actions" role="group" aria-label="Consulta de facturas del mes">
@@ -14,12 +14,14 @@
           </div>
         </div>
       </div>
-      <div class="filters month-filters">
+      <div class="filters month-filters" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr))">
         <div><label>Cliente</label><select id="facturaClienteFilter" onchange="applyFacturasFilters()"><option value="">Todos los clientes</option></select></div>
         <div><label>Día</label><input id="facturaDia" type="date" onchange="applyFacturasFilters()"></div>
         <div><label>Folio</label><input id="facturaFolio" type="search" placeholder="Ej. 35 o P-12" oninput="applyFacturasFilters()"></div>
         <div><label>Estado fiscal</label><select id="facturaEstado" onchange="applyFacturasFilters()"><option value="">Todos</option><option value="vigente">Vigente</option><option value="pendiente">Pendiente complemento</option><option value="cancelada">Cancelada</option></select></div>
         <div><label>Forma de pago</label><select id="facturaForma" onchange="applyFacturasFilters()"><option value="">Todas</option><option value="01">01 Efectivo</option><option value="02">02 Cheque</option><option value="03">03 Transferencia</option><option value="04">04 Tarjeta de crédito</option><option value="28">28 Tarjeta de débito</option><option value="99">99 Por definir</option></select></div>
+        <div><label>Instalación</label><select id="facturaInstalacionFilter" onchange="applyFacturasFilters()"><option value="">Todas</option></select></div>
+        <div><label>Método de pago</label><select id="facturaMetodoFilter" onchange="applyFacturasFilters()"><option value="">Todos</option><option value="PUE">PUE · Una sola exhibición</option><option value="PPD">PPD · Pago diferido</option></select></div>
         <div><label>Tipo</label><select id="facturaTipo" onchange="applyFacturasFilters()"><option value="">Todos</option><option value="factura">Facturas</option><option value="complemento">Complementos de pago</option><option value="traspaso">Traspasos</option></select></div>
       </div>
       <div class="table-wrap facturas-table-wrap"><table class="facturas-table"><thead><tr><th class="date-cell">Fecha de timbrado</th><th class="op-cell">Operación</th><th class="facility-cell">Instalación</th><th class="client-cell">Cliente/Destino</th><th class="liters-cell">Litros</th><th class="money-cell">Total</th><th class="pay-cell">Pago</th><th class="assistant-cell">Realizado por</th><th class="status-cell">Estado fiscal</th><th class="uuid-cell">Folio</th><th class="docs-cell">Docs</th></tr></thead><tbody id="facturasRows"><tr><td colspan="11">Selecciona un mes y presiona Cargar mes.</td></tr></tbody></table></div>

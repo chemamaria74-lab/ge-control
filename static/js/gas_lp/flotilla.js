@@ -64,6 +64,8 @@
       if($('directionDownloads')) $('directionDownloads').hidden=internal;
       if($('zonePdfDownload')) $('zonePdfDownload').hidden=internal;
       if(!internal){
+        const captureTab=document.querySelector('[data-manager-tab="capture"]');
+        if(captureTab) captureTab.hidden=false;
         document.querySelector('[data-manager-tab="expenses"]')?.remove();
         $('managerExpensesPanel')?.remove();
         $('fleetPortalTitle').textContent='Supervisión · Flotilla';
@@ -620,10 +622,108 @@
     $('officeExpenseEnd').value=localDate(today);
   }
 
+
+  const captureState={source:'motive',page:0,rows:[],details:new Map(),pending:new Set(),loaded:false,generation:0,loading:false,fuelAvailable:true};
+  const captureDate=value=>{
+    if(!value)return 'Sin registro';
+    const date=new Date(value);
+    return Number.isNaN(date.getTime())?'Sin dato válido':new Intl.DateTimeFormat('es-MX',{timeZone:'America/Mexico_City',dateStyle:'short',timeStyle:'short'}).format(date);
+  };
+  const captureRole=value=>({driver:'Chofer',fleet_user:'Usuario de flotilla',admin:'Administrador',asistente_facturacion:'Asistente de facturación',asistente_operativo:'Asistente operativo',flotilla_gerente:'Gerente',flotilla_direccion:'Dirección',conciliacion:'Conciliación',planta:'Planta',solo_lectura:'Solo lectura'}[value]||value||'Sin rol');
+  const latestCapture=(...values)=>values.filter(v=>v&&Number.isFinite(Date.parse(v))).sort((a,b)=>Date.parse(b)-Date.parse(a))[0]||null;
+  function captureAgo(value){
+    if(!value)return '<span>Sin dato</span>';
+    const days=Math.floor((Date.now()-Date.parse(value))/86400000);
+    if(!Number.isFinite(days)||days<0)return '<span>Revisar fecha</span>';
+    const color=days>=7?'#b91c1c':days>=3?'#92400e':'#166534';
+    const label=days===0?'Menos de 24 h':days===1?'Hace 1 día':`Hace ${days} días`;
+    return `<strong style="color:${color}">${label}</strong>`;
+  }
+  function captureRows(){
+    const search=($('captureSearch').value||'').trim().toLocaleLowerCase('es-MX');
+    return captureState.rows.filter(r=>($('captureStatus').value==='all'||!['inactive','deactivated','disabled'].includes(String(r.status||'').toLowerCase()))
+      &&(!search||[r.name,r.company,captureRole(r.role)].join(' ').toLocaleLowerCase('es-MX').includes(search)));
+  }
+  function renderCapture(){
+    const rows=captureRows(),isMotive=captureState.source==='motive',pageSize=15;
+    captureState.page=Math.min(captureState.page,Math.max(0,Math.ceil(rows.length/pageSize)-1));
+    const visible=rows.slice(captureState.page*pageSize,(captureState.page+1)*pageSize);
+    $('capturePage').textContent=rows.length?`${captureState.page*pageSize+1}–${Math.min((captureState.page+1)*pageSize,rows.length)} de ${rows.length}`:'0 usuarios';
+    $('capturePrev').disabled=captureState.page===0;
+    $('captureNext').disabled=(captureState.page+1)*pageSize>=rows.length;
+    if(captureState.source==='expenses'){
+      $('captureResults').innerHTML=visible.length?`<table><thead><tr><th>Registró (nombre en archivo)</th><th>Último gasto registrado en el archivo</th></tr></thead><tbody>${visible.map(r=>`<tr><td><strong>${esc(r.name)}</strong></td><td>${esc(captureDate(r.last_expense))}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">Sin gastos importados en los últimos 90 días.</div>';
+      return [];
+    }
+    const columns=isMotive?['Última actividad web','Última actividad móvil','Inicio de sesión web','Inicio de sesión móvil','Última compra de combustible','Fecha de captura (si existe)','Último gasto Motive Card']:['Último acceso','Última factura','Último complemento','Último vale'];
+    const dateCell=(value,detail,missing=false)=>value?esc(captureDate(value)):missing?'No disponible':detail?'Sin registro':'Consultando…';
+    $('captureResults').innerHTML=visible.length?`<table><thead><tr><th>Usuario</th><th>Rol / empresa</th><th>Estado</th>${columns.map(v=>`<th>${v}</th>`).join('')}<th>Inactividad de acceso</th></tr></thead><tbody>${visible.map(r=>{
+      const detail=captureState.details.get(String(r.id));
+      const x={...r,...Object.fromEntries(Object.entries(detail||{}).filter(([,value])=>value!==null&&value!==undefined))};
+      const role=esc(captureRole(r.role));
+      const active=String(r.status||'').toLowerCase()==='active';
+      const label=active?'Activo':r.status?'Inactivo / '+esc(String(r.status)==='deactivated'?'desactivado':r.status):'Sin estado';
+      const dates=isMotive?[
+        dateCell(x.web_active,detail,detail?.error),dateCell(x.mobile_active,detail,detail?.error),
+        dateCell(x.web_sign_in,detail,detail?.error),dateCell(x.mobile_sign_in,detail,detail?.error),
+        r.last_fuel?esc(captureDate(r.last_fuel)):captureState.fuelAvailable?'Sin registro (90 días)':'No disponible',
+        r.last_fuel_capture?esc(captureDate(r.last_fuel_capture)):'No informado',
+        dateCell(x.last_card,detail,detail?.error||x.last_card_unavailable)
+      ]:[esc(captureDate(r.last_access)),dateCell(x.last_invoice,detail,detail?.error||x.last_invoice_unavailable),dateCell(x.last_payment,detail,detail?.error||x.last_payment_unavailable),dateCell(x.last_voucher,detail,detail?.error||x.last_voucher_unavailable)];
+      const last=isMotive?latestCapture(x.web_active,x.mobile_active,x.web_sign_in,x.mobile_sign_in):r.last_access;
+      return `<tr><td><strong>${esc(r.name||'Usuario sin nombre')}</strong></td><td>${role}${r.company?'<br>'+esc(r.company):''}</td><td>${label}</td>${dates.map(v=>`<td>${v}</td>`).join('')}<td>${captureAgo(last)}</td></tr>`;
+    }).join('')}</tbody></table>`:'<div class="empty">No hay usuarios que coincidan con los filtros.</div>';
+    return visible;
+  }
+  async function loadCaptureDetails(){
+    const visible=renderCapture(),generation=captureState.generation,source=captureState.source;
+    const queue=visible.filter(r=>!captureState.details.has(String(r.id))&&!captureState.pending.has(String(r.id)));
+    queue.forEach(r=>captureState.pending.add(String(r.id)));
+    await Promise.all(Array.from({length:Math.min(4,queue.length)},async()=>{
+      while(queue.length&&generation===captureState.generation){
+        const r=queue.shift(),key=String(r.id);
+        let result;
+        try{result=await api(`/capture-supervision/${source}/${encodeURIComponent(key)}`);}
+        catch(_error){result={error:true};}
+        if(generation!==captureState.generation)return;
+        captureState.pending.delete(key);
+        captureState.details.set(key,result);
+        renderCapture();
+      }
+    }));
+  }
+  async function loadCapture(){
+    if(state.identity?.identity_type!=='official')return;
+    const generation=++captureState.generation;
+    captureState.source=$('captureSource').value;
+    captureState.page=0;captureState.rows=[];captureState.details=new Map();captureState.pending=new Set();captureState.loaded=false;captureState.loading=true;
+    $('captureRefresh').disabled=true;
+    $('captureMessage').textContent='Consultando usuarios…';
+    $('captureResults').innerHTML='';$('capturePage').textContent='';$('capturePrev').disabled=true;$('captureNext').disabled=true;
+    try{
+      const data=await api('/capture-supervision/'+captureState.source,{cache:'no-store'});
+      if(generation!==captureState.generation)return;
+      captureState.rows=(data.users||[]).sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'es'));
+      captureState.fuelAvailable=data.fuel_available!==false;
+      captureState.loaded=true;
+      $('captureMessage').textContent=captureState.source==='motive'
+        ? 'Compras de los últimos 90 días atribuidas al usuario que las registró. Motive Card refleja transacciones sincronizadas, no capturas manuales. La sesión no prueba que se haya registrado un gasto.'+(captureState.fuelAvailable?'':' Motive no pudo entregar las compras.')
+        : captureState.source==='expenses'?'Datos de APP Gastos importados a GE Control de los últimos 90 días. La fecha corresponde al gasto, no necesariamente al momento de captura; no se vinculan nombres con cuentas de Motive sin un ID.':'Usuarios internos de todas las empresas. Los registros se atribuyen por ID de usuario; no se incluyen capturas sin identificación. Horario de México.';
+      await loadCaptureDetails();
+    }catch(error){
+      if(generation!==captureState.generation)return;
+      $('captureMessage').textContent=error.message||'No fue posible consultar la actividad de usuarios.';
+    }finally{
+      if(generation===captureState.generation){captureState.loading=false;$('captureRefresh').disabled=false;}
+    }
+  }
+
   function switchManagerWorkspace(name){
     const inventory=name==='inventory',expenses=name==='expenses';
     $('managerGpsPanel').hidden=name!=='gps';
     $('managerInventoryPanel').hidden=!inventory;
+    if($('managerCapturePanel')) $('managerCapturePanel').hidden=name!=='capture';
+    if(name==='capture'&&!captureState.loaded&&!captureState.loading)loadCapture();
     const expensesPanel=$('managerExpensesPanel');
     if(expensesPanel) expensesPanel.hidden=!expenses;
     document.querySelectorAll('[data-manager-tab]').forEach(button=>{
@@ -775,6 +875,12 @@
     host.className='empty';
     host.textContent='Selecciona el mes y presiona “Consultar”.';
   });
+  $('captureSource').onchange=loadCapture;
+  $('captureRefresh').onclick=loadCapture;
+  $('captureSearch').oninput=()=>{captureState.page=0;if(captureState.loaded)loadCaptureDetails();};
+  $('captureStatus').onchange=()=>{captureState.page=0;if(captureState.loaded)loadCaptureDetails();};
+  $('capturePrev').onclick=()=>{captureState.page=Math.max(0,captureState.page-1);loadCaptureDetails();};
+  $('captureNext').onclick=()=>{captureState.page++;loadCaptureDetails();};
   $('loadManagerInventory').onclick=loadManagerInventory;
   $('loadOfficeExpenses').onclick=loadOfficeExpenses;
   $('expenseCompany').onchange=()=>{
