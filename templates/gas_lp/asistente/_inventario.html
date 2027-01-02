@@ -3,16 +3,16 @@
         <button class="subtab-btn active" id="inventory-tab-estaciones" type="button" onclick="switchInventoryTab('estaciones')"><i class="fa-solid fa-chart-line"></i> Inventario por instalación</button>
         <button class="subtab-btn" id="inventory-tab-fisico" type="button" onclick="switchInventoryTab('fisico')"><i class="fa-solid fa-clipboard-check"></i> Control físico</button>
       </nav>
-      <div class="card">
+      <div class="card ge-month-history">
         <div class="section-title">
           <div>
             <h2 id="assistantInventoryTitle">Inventario de instalaciones</h2>
-            <p class="muted" id="assistantInventoryDescription">Consulta por mes el inventario teórico calculado con las ventas y los traspasos registrados.</p>
+            <p class="muted" style="margin:4px 0 0" id="assistantInventoryDescription">Consulta por mes el inventario teórico calculado con las ventas y los traspasos registrados.</p>
           </div>
-        </div>
-        <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-bottom:12px">
+          <div class="toolbar ge-inventory-period">
           <div><label for="assistantStationMonth">Mes</label><input id="assistantStationMonth" type="month"></div>
           <button class="btn" type="button" onclick="loadAssistantStationControl()"><i class="fa-solid fa-magnifying-glass"></i> Buscar</button>
+          </div>
         </div>
         <div id="assistantStationControl" class="muted">Selecciona el mes y presiona Buscar para consultar la información.</div>
       </div>

@@ -136,6 +136,13 @@ def _inject_legal_branding(html: str, *, software_module: str = "") -> str:
             html = html.replace("</body>", f"{footer_html}\n</body>", 1)
         elif "</html>" in html:
             html = html.replace("</html>", f"{footer_html}\n</html>", 1)
+    if "/static/js/ge-localized-dates.js" not in html and "</head>" in html:
+        html = html.replace(
+            "</head>",
+            '<link rel="stylesheet" href="/static/css/ge-localized-dates.css?v=20270102">\n'
+            '<script defer src="/static/js/ge-localized-dates.js?v=20270102"></script>\n</head>',
+            1,
+        )
     if "geApplyLegalFooterLang" not in html:
         if "</body>" in html:
             html = html.replace("</body>", f"{LEGAL_FOOTER_SYNC_JS}\n</body>", 1)

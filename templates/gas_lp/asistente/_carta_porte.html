@@ -34,15 +34,15 @@
           <div id="cpTodayHistory"></div>
         </div>
       </div>
-      <div id="cp-panel-todas" class="billing-subpanel">
+      <div id="cp-panel-todas" class="billing-subpanel ge-month-history">
         <div class="card">
           <div class="section-title">
             <div>
               <h2>Todas las Cartas Porte</h2>
-              <p class="muted" style="margin:4px 0 0">Histórico mensual con deslizador horizontal para revisar documentos.</p>
+              <p class="muted" style="margin:4px 0 0">Histórico mensual de documentos.</p>
             </div>
             <div class="toolbar">
-              <input id="cpHistoryMes" type="month" onchange="loadFacturas(this.value, {surfaceError:true, cartaPorte:true, force:true})">
+              <input id="cpHistoryMes" type="month" aria-label="Mes de Carta Porte" onchange="loadFacturas(this.value, {surfaceError:true, cartaPorte:true, force:true})">
               <button class="btn ghost" type="button" onclick="loadFacturas(cpHistoryMes?.value || '', {surfaceError:true, cartaPorte:true, force:true})"><i class="fa-solid fa-list"></i> Cargar todas</button>
             </div>
           </div>
