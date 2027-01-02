@@ -47,19 +47,17 @@ async function loadVentasAnalytics() {
   if (facId) url += '&facility_id=' + facId;
   const cacheKey = `${perfilId() || 0}:${year}:${facId || 'all'}`;
   try {
-    const cached = ventasAnalyticsCache.get(cacheKey);
-    let data = cached && Date.now() - cached.at < VENTAS_ANALYTICS_CACHE_TTL ? cached.data : null;
-    if (!data) {
-      const res = await fetch(url, { headers: authHeader() });
-      data = await res.json();
-      if (!res.ok) throw new Error(data.detail || 'No fue posible consultar el Dashboard.');
-      ventasAnalyticsCache.set(cacheKey, {at: Date.now(), data});
-    }
+    const res = await fetch(url, { headers: authHeader(), cache: 'no-store' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'No fue posible consultar el Dashboard.');
+    if (cacheKey !== `${perfilId() || 0}:${document.getElementById('ventasYear').value}:${parseInt(document.getElementById('ventasFacility')?.value || '') || 'all'}`) return;
+    ventasAnalyticsCache.set(cacheKey, {at: Date.now(), data});
     document.getElementById('ventasSearchPrompt').style.display = 'none';
     document.getElementById('ventasResults').style.display = '';
     renderVentasCharts(data.monthly || [], data.capacidad || null, data.capacidad_alerta || null);
     st.textContent = 'Consulta realizada ' + new Date().toLocaleTimeString('es-MX', {hour:'2-digit', minute:'2-digit'});
   } catch(e) {
+    resetVentasSearchView();
     st.textContent = e.message || 'Error al consultar datos.';
   } finally {
     if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-magnifying-glass" style="margin-right:.35rem"></i> Buscar'; }
@@ -311,7 +309,7 @@ function renderVentasCharts(monthly, capacidad, capacidadAlerta) {
   if (capacidad) {
     const hdr = document.createElement('tr');
     hdr.id = 'balanceCapHdr';
-    hdr.innerHTML = '<td colspan="8" style="padding:.3rem .6rem;background:#f8fafc;color:#475569;font-size:.73rem;border-bottom:1px solid #e2e8f0">' +
+    hdr.innerHTML = '<td colspan="9" style="padding:.3rem .6rem;background:#f8fafc;color:#475569;font-size:.73rem;border-bottom:1px solid #e2e8f0">' +
       'Capacidad física del tanque: <strong>' + fmtNum(capacidad, 2) + ' L</strong> — ' +
       'Margen operativo de alerta: <strong>100,000.00 L</strong>. Se resaltará en rojo únicamente al superar ' + fmtNum(capacidadAlerta || (capacidad + 100000), 2) + ' L.' +
       '</td>';
@@ -330,7 +328,9 @@ function renderVentasCharts(monthly, capacidad, capacidadAlerta) {
     const capCellStyle = 'background:#fee2e2;color:#991b1b;font-weight:700;';
 
     let statusCell = '<td style="text-align:center;font-size:.75rem;color:#94a3b8">—</td>';
-    if (m.is_closed) {
+    if (m.datos_parciales) {
+      statusCell = '<td style="text-align:center;font-size:.72rem;color:#b45309;font-weight:800" title="Faltan cierres o registros detallados de alguna instalación">Datos parciales</td>';
+    } else if (m.is_closed) {
       if (m.balance_ok === true && !calcOver && !finOver) {
         statusCell = '<td style="text-align:center;font-size:.72rem;color:#15803d;font-weight:800" title="Mes cerrado; ya no admite cambios"><i class="fa-solid fa-circle-check" style="margin-right:.25rem"></i>Cerrado</td>';
       } else if (calcOver || finOver) {
@@ -353,13 +353,14 @@ function renderVentasCharts(monthly, capacidad, capacidadAlerta) {
       '<td style="' + tdR + '#1e40af">'  + (m.inv_inicial !== null ? fmtNum(m.inv_inicial, 2) : '—') + '</td>' +
       '<td style="' + tdR + '#15803d">'  + (hasData ? fmtNum(m.litros_rec, 2) : '—') + '</td>' +
       // Entregas CFDI (rojo)
-      '<td style="' + tdR + '#9a3412">'  + (hasData ? fmtNum(litrosCfdi, 2) : '—') + '</td>' +
+      '<td style="' + tdR + '#9a3412">'  + (hasData && litrosCfdi !== null ? fmtNum(litrosCfdi, 2) : '—') + '</td>' +
       // Autoconsumo (ámbar si hay, guión si no)
       (hasAc
-        ? '<td style="' + tdR + '#92400e;background:#fffbeb;font-weight:700">' + fmtNum(m.litros_autoconsumo, 2) + ' <span title="Autoconsumo registrado" style="font-size:.7rem">AC</span></td>'
-        : '<td style="' + tdR + '#94a3b8">—</td>') +
+        ? '<td style="' + tdR + '#92400e;background:#fffbeb;font-weight:700">' + fmtNum(m.litros_autoconsumo, 2) + (m.autoconsumo_parcial ? ' <small>parcial</small>' : '') + '</td>'
+        : '<td style="' + tdR + '#94a3b8">' + (m.autoconsumo_parcial ? 'Sin desglose' : hasData ? '0.00' : '—') + '</td>') +
       '<td style="padding:.38rem .6rem;border-bottom:1px solid #f1f5f9;text-align:right;' + (calcOver ? capCellStyle : 'color:#374151;') + '">' + (m.inv_calc !== null ? fmtNum(m.inv_calc, 2) : '—') + '</td>' +
       '<td style="padding:.38rem .6rem;border-bottom:1px solid #f1f5f9;text-align:right;font-weight:600;' + (finOver ? capCellStyle : 'color:#374151;') + '">' + (m.has_report && m.inv_final !== null ? fmtNum(m.inv_final, 2) : '—') + '</td>' +
+      '<td style="padding:.38rem .6rem;text-align:right;color:' + (m.json_diferencia ? '#b45309' : '#526277') + '">' + (m.json_recepciones != null && m.json_entregas != null ? '<div>Rec. ' + fmtNum(m.json_recepciones,2) + '</div><div>Ent. ' + fmtNum(m.json_entregas,2) + '</div>' + (m.json_parcial ? '<small>Parcial</small>' : '') + (m.json_diferencia ? '<small style="display:block;font-weight:700">Diferencia</small>' : '') : '—') + '</td>' +
       statusCell;
     tbody.appendChild(tr);
   });

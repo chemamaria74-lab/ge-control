@@ -66,3 +66,68 @@ def test_annual_dashboard_uses_company_owner_records_and_capacity_margin(monkeyp
     assert payload["capacidad"] == 229000
     assert payload["capacidad_alerta"] == 329000
     assert payload["capacidad_margen"] == 100000
+
+
+def test_annual_dashboard_consolidates_installations_and_compares_json(monkeypatch):
+    def snapshot(rec, ent):
+        return {"Producto": [{"ReporteDeVolumenMensual": {
+            "Recepciones": {"SumaVolumenRecepcionMes": {"ValorNumerico": rec}},
+            "Entregas": {"SumaVolumenEntregadoMes": {"ValorNumerico": ent}},
+        }}]}
+    reports = [
+        {"periodo": "2026-11", "facility_id": 2, "inventario_inicial": 1000,
+         "vol_existencias": 1000, "status": "closed", "json_content": snapshot(200, 200)},
+        {"periodo": "2026-11", "facility_id": 9, "inventario_inicial": 500,
+         "vol_existencias": 550, "status": "closed", "json_content": snapshot(100, 50)},
+    ]
+    records = {"2026-11": {"entradas": [
+        {"tipo": "entrada", "facility_id": 2, "volumen_litros": 200, "uuid": "IN-1"},
+        {"tipo": "entrada", "facility_id": 9, "volumen_litros": 100, "uuid": "IN-2"},
+    ], "salidas": [
+        {"tipo": "salida", "facility_id": 2, "volumen_litros": 200, "uuid": "SALE-1"},
+        {"tipo": "salida", "facility_id": 2, "volumen_litros": 25, "uuid": "AUTO-1", "es_autoconsumo": True},
+        {"tipo": "salida", "facility_id": 9, "volumen_litros": 50, "uuid": "SALE-2"},
+        {"tipo": "salida", "facility_id": 9, "volumen_litros": 99, "uuid": "CANCELLED"},
+    ]}}
+    monkeypatch.setattr(analytics, "_auth", lambda _: ("admin", "token"))
+    monkeypatch.setattr(analytics, "_require_perfil", lambda *_: 3)
+    monkeypatch.setattr(analytics, "resolve_tenant_context", lambda *_: SimpleNamespace(data_user_id="owner"))
+    monkeypatch.setattr(analytics, "get_reports", lambda *_, **__: reports)
+    monkeypatch.setattr(analytics, "get_records_for_year", lambda *_, **__: records)
+    monkeypatch.setattr(history, "_history_invoice_records", lambda *_, **__: {
+        "entradas": [], "salidas": [
+            {"tipo": "salida", "fecha": "2026-11-10", "facility_id": 2, "volumen_litros": 200, "uuid": "SALE-1"}
+        ], "cancelled_uuids": ["CANCELLED"],
+    })
+    result = json.loads(asyncio.run(analytics.get_ventas_analytics(
+        year=2026, facility_id=None, authorization="Bearer token", x_perfil_id="3"
+    )).body)["monthly"][10]
+    assert result["inv_inicial"] == 1500
+    assert result["inv_final"] == 1550
+    assert result["litros_rec"] == 300
+    assert result["litros_cfdi"] == 250
+    assert result["litros_autoconsumo"] == 25
+    assert result["inv_calc"] == 1525
+    assert result["json_entregas"] == 250
+    assert result["json_diferencia"] is True
+    assert result["balance_ok"] is False
+
+
+def test_annual_records_pages_beyond_server_limit(monkeypatch):
+    from services import database
+    rows = [{"id": i, "tipo": "salida", "periodo": "2026-11",
+             "volumen_litros": 1, "es_autoconsumo": i == 1200} for i in range(1201)]
+    class Query:
+        def __getattr__(self, name):
+            if name in {"table", "select", "eq", "gte", "lte", "in_", "order"}:
+                return lambda *_, **__: self
+            raise AttributeError(name)
+        def range(self, first, last):
+            self.batch = rows[first:last + 1]
+            return self
+        def execute(self):
+            return SimpleNamespace(data=self.batch)
+    monkeypatch.setattr(database, "get_supabase_admin", Query)
+    result = database.get_records_for_year("owner", 2026, perfil_id=3)
+    assert len(result["2026-11"]["salidas"]) == 1201
+    assert result["2026-11"]["salidas"][-1]["es_autoconsumo"] is True
