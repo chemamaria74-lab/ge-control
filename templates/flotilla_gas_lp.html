@@ -74,6 +74,22 @@
     @media(max-width:1050px){.capture-toolbar{grid-template-columns:minmax(0,1fr) minmax(125px,.35fr)}.capture-source-field{grid-column:1/-1}}
     @media(max-width:640px){.capture-controls{padding:16px}.capture-heading{gap:8px;align-items:center}.capture-heading h2{font-size:20px}.capture-heading p{font-size:12px}.capture-refresh{padding:10px;font-size:12px}.capture-toolbar{gap:12px;margin-top:17px}.capture-sources button{font-size:11px;padding:9px 5px}.capture-summary{grid-template-columns:1fr;gap:8px}.capture-metric{padding:12px 16px}.capture-metric strong{font-size:24px}.capture-list-heading{padding:15px;flex-direction:column;gap:8px}.capture-feedback{margin:12px;padding:15px;align-items:flex-start}.capture-pagination{padding:12px 15px}.capture-table{min-width:650px}}
 
+    /* Compact on desktop; wrap without pushing filters or the page off-screen. */
+    .fleet-shell,.manager-workspace-panel{min-width:0;max-width:100%;box-sizing:border-box}
+    .manager-portal-intro{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0 12px}
+    .fleet-intro-title{min-width:0;flex:1}.fleet-intro-title h2{font-size:clamp(21px,2.3vw,29px);margin:0 0 4px}.fleet-intro-title p{margin:0;color:#756d66;font-size:12px}
+    .manager-company-card{flex:0 1 auto;margin:0;padding:9px 13px;gap:12px;box-shadow:none;border-radius:9px;min-width:0}
+    .manager-company-card span{font-size:10px}.manager-company-card strong{font-size:17px;margin:2px 0 0;overflow-wrap:anywhere}.manager-company-rfc{font-size:10px!important;padding:5px 8px}
+    .manager-workspace-tabs{margin-bottom:12px;overflow-x:auto;max-width:100%}.manager-workspace-tab{padding:10px 12px 9px;font-size:13px;white-space:nowrap}
+    #managerCapturePanel{gap:10px}.capture-controls{padding:12px 15px}.capture-heading{align-items:center;gap:8px}.capture-heading h2{font-size:20px}.capture-heading p{margin:2px 0;font-size:12px}
+    .capture-heading-actions{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:6px}.capture-refresh,.capture-heading-actions .capture-action{min-height:34px;padding:7px 10px;font-size:12px}
+    .capture-toolbar{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) minmax(92px,.4fr);gap:8px;margin-top:9px}.capture-toolbar label,.capture-source-field{gap:3px}.capture-label{font-size:11px}
+    .capture-sources{min-height:34px;padding:3px;gap:3px}.capture-sources button{padding:6px;font-size:12px;min-width:0;white-space:normal}.capture-toolbar select,.capture-search-box{min-height:34px;font-size:12px;padding-inline:8px}.capture-search-box input{padding:6px 0}
+    .capture-summary{gap:8px}.capture-metric{padding:9px 12px;gap:6px}.capture-metric strong{font-size:22px;margin-top:2px}.capture-metric span{font-size:11px}.capture-metric i{width:30px;height:30px;border-radius:8px}
+    .capture-list-heading{padding:10px 15px;gap:8px;align-items:center}.capture-list-heading h3{font-size:16px}.capture-list-heading p{margin:3px 0 0;font-size:11px}.capture-updated{white-space:normal;flex-shrink:0}
+    .capture-feedback{margin:10px;min-height:90px;padding:14px;gap:10px}.capture-feedback p{margin:4px 0 7px}.capture-import-status{font-size:12px;margin:5px 0;color:#625b56}
+    @media(max-width:780px){.manager-portal-intro{flex-wrap:wrap}.manager-company-card{flex-direction:row;align-items:center;flex-wrap:wrap}.capture-toolbar{grid-template-columns:minmax(0,1fr) minmax(90px,.4fr)}.capture-source-field{grid-column:1/-1}.capture-summary{grid-template-columns:repeat(3,minmax(0,1fr))}}
+    @media(max-width:480px){.fleet-intro-title,.manager-company-card{flex-basis:100%}.capture-heading{align-items:flex-start;flex-wrap:wrap}.capture-heading-actions{justify-content:flex-start}.capture-summary{grid-template-columns:1fr}.capture-metric{align-items:center}.capture-list-heading{align-items:flex-start;flex-direction:column}.capture-toolbar{grid-template-columns:minmax(0,1fr) minmax(85px,.4fr)}}
   </style>
 </head>
 <body>
@@ -101,8 +117,8 @@
 
   <main class="fleet-shell">
     <section class="manager-portal-intro">
-      <h2 id="fleetWorkspaceTitle">Portal de Flotilla</h2>
-      <p id="fleetWorkspaceDescription">Consulta la operación de la empresa y de tu zona asignada.</p>
+      <div class="fleet-intro-title"><h2 id="fleetWorkspaceTitle">Portal de Flotilla</h2>
+      <p id="fleetWorkspaceDescription">Consulta la operación de la empresa y de tu zona asignada.</p></div>
       <div class="manager-company-card"><div><span id="fleetCompanyLabel">Empresa asignada</span><strong id="managerCompanyName">Cargando…</strong></div><span class="manager-company-rfc" id="managerCompanyRfc">RFC —</span></div>
     </section>
     <nav class="manager-workspace-tabs" id="managerWorkspaceTabs" aria-label="Secciones del portal de Flotilla">
@@ -227,8 +243,9 @@
       <section class="fleet-card capture-controls">
         <div class="capture-heading">
           <div><h2>Supervisión de captura</h2><p>Últimos accesos y registros por usuario.</p></div>
-          <button class="btn-primary capture-refresh" id="captureRefresh" type="button"><i class="fa-solid fa-rotate"></i> Actualizar</button>
+          <div class="capture-heading-actions"><button class="capture-action" id="captureImport" type="button" hidden><i class="fa-solid fa-file-import"></i> Importar APP Gastos</button><input id="captureImportFile" type="file" accept=".xlsx" hidden><button class="btn-primary capture-refresh" id="captureRefresh" type="button"><i class="fa-solid fa-rotate"></i> Actualizar</button></div>
         </div>
+        <p id="captureImportStatus" class="capture-import-status" role="status" hidden></p>
         <div class="capture-toolbar">
           <div class="capture-source-field">
             <span class="capture-label">Sistema</span>
@@ -271,6 +288,6 @@
   <div class="drawer-backdrop" id="drawerBackdrop"></div>
 
   <script src="/static/js/session_timeout.js?v=inactivity-fix-20260901"></script>
-  <script src="/static/js/gas_lp/flotilla.js?v=20270102-capture-design-2"></script>
+  <script src="/static/js/gas_lp/flotilla.js?v=20270102-capture-compact-data-3"></script>
 </body>
 </html>

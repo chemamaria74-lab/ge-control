@@ -500,13 +500,14 @@ def _capture_supervision_context(authorization: str, flotilla_access: str) -> di
     return ctx
 
 
-def _capture_motive_scope(ctx: dict[str, Any]) -> None:
+def _capture_motive_scope(ctx: dict[str, Any]) -> int:
     # The existing Motive client uses one environment-level key. Fail closed
     # if that key cannot be assigned unambiguously to this tenant.
-    rows = (get_supabase_admin().table("fleet_integrations").select("tenant_id")
+    rows = (get_supabase_admin().table("fleet_integrations").select("id,tenant_id")
             .eq("provider", "motive").eq("status", "active").limit(2).execute().data or [])
     if len(rows) != 1 or str(rows[0]["tenant_id"]) != ctx["tenant_id"] or not motive_is_configured():
         raise HTTPException(409, "No hay una conexión de Motive exclusiva y verificable para este cliente.")
+    return int(rows[0]["id"])
 
 
 def _capture_user_fields(user: dict[str, Any]) -> dict[str, Any]:
@@ -577,16 +578,46 @@ def capture_supervision_motive(
     x_flotilla_access: str = Header(default="", alias="X-Flotilla-Access"),
 ):
     ctx = _capture_supervision_context(authorization, x_flotilla_access)
-    _capture_motive_scope(ctx)
+    integration_id = _capture_motive_scope(ctx)
+    sb = get_supabase_admin()
+    tenant = ctx["tenant_id"]
+    roster = {}
+    roster_error = None
     try:
         items = motive_get_all_pages("/v1/users", collection_key="users", timezone_header="UTC", max_pages=50)
+        for item in items:
+            user = item.get("user", item) if isinstance(item, dict) else {}
+            if isinstance(user, dict) and str(user.get("id") or "").isdigit():
+                roster[str(user["id"])] = _capture_user_fields(user)
+        if not roster:
+            roster_error = "Motive no devolvió usuarios en el catálogo."
     except MotiveAPIError as exc:
-        raise HTTPException(502, "No se pudo consultar el catálogo de usuarios de Motive.") from exc
-    roster = {}
-    for item in items:
-        user = item.get("user", item) if isinstance(item, dict) else {}
-        if isinstance(user, dict) and str(user.get("id") or "").isdigit():
-            roster[str(user["id"])] = _capture_user_fields(user)
+        roster_error = str(exc)
+    if roster_error:
+        # Fallback only to this tenant's existing, synchronized driver IDs.
+        # last_seen_at is NOT a login; never substitute it for a user session.
+        drivers = _collect(sb.table("fleet_drivers").select("motive_id,display_name,status")
+                    .eq("tenant_id", tenant).eq("integration_id", integration_id).order("motive_id"))
+        for driver in drivers:
+            if driver.get("motive_id") is not None:
+                roster[str(driver["motive_id"])] = {
+                    "id": driver["motive_id"], "name": driver.get("display_name") or "Chofer sin nombre",
+                    "role": "driver", "status": driver.get("status") or "unknown",
+                }
+    # Actual dated inspections, independent of sign-in and purchase permissions.
+    # Read the latest 90 days from the same integration, with stable ordering.
+    inspection_start = (datetime.now(ZoneInfo("America/Mexico_City")).date() - timedelta(days=89)).isoformat()
+    inspection_available = True
+    try:
+        inspections = _collect(sb.table("fleet_inspections").select("id,motive_driver_id,inspected_at")
+                       .eq("tenant_id", tenant).eq("integration_id", integration_id)
+                       .gte("inspected_at", inspection_start).order("inspected_at", desc=True).order("id", desc=True))
+        for inspection in inspections:
+            row = roster.get(str(inspection.get("motive_driver_id")))
+            if row is not None and not row.get("last_inspection"):
+                row["last_inspection"] = inspection.get("inspected_at")
+    except Exception:
+        inspection_available = False
     # The public purchase endpoint exposes the transaction date and uploader;
     # do not substitute the assigned driver for the person who entered it.
     today = datetime.now(ZoneInfo("America/Mexico_City")).date()
@@ -619,6 +650,8 @@ def capture_supervision_motive(
     except MotiveAPIError:
         fuel_available = False
     return {"users": list(roster.values()), "fuel_available": fuel_available,
+            "roster_available": roster_error is None, "roster_error": roster_error,
+            "inspection_available": inspection_available,
             "fuel_window_days": 90, "observed_at": datetime.now(timezone.utc).isoformat()}
 
 
@@ -643,7 +676,12 @@ def capture_supervision_expenses(
         # Source has names, not account IDs: do not link to a Motive user by guess.
         if name not in recent:
             recent[name] = {"id": str(row["id"]), "name": name, "last_expense": row.get("occurred_at")}
-    return {"users": list(recent.values())}
+    latest = (sb.table("fleet_expenses").select("occurred_at")
+              .eq("tenant_id", ctx["tenant_id"]).eq("source", "motive_maintenance_export")
+              .order("occurred_at", desc=True).limit(1).execute().data or [])
+    return {"users": list(recent.values()), "records_in_period": len(rows),
+            "unattributed": sum(not str(row.get("submitted_by") or "").strip() for row in rows),
+            "latest_imported_expense": latest[0].get("occurred_at") if latest else None}
 
 
 @router.get("/flotilla/capture-supervision/motive/{user_id}")
@@ -1806,12 +1844,16 @@ def _event_time_analysis(data: dict[str, Any]) -> dict[str, Any]:
 @router.post("/flotilla/import/expenses")
 async def import_expenses(
     file: UploadFile = File(...), authorization: str = Header(default=""),
+    app_gastos_only: bool = Query(default=False),
     x_flotilla_access: str = Header(default="", alias="X-Flotilla-Access"),
 ):
-    ctx = _context(authorization, x_flotilla_access)
+    ctx = (_capture_supervision_context(authorization, x_flotilla_access) if app_gastos_only
+           else _context(authorization, x_flotilla_access))
     if ctx.get("identity_type") == "internal":
         raise HTTPException(403, "La importación de gastos solo puede realizarla el administrador.")
     filename = str(file.filename or "").lower()
+    if app_gastos_only and not filename.endswith(".xlsx"):
+        raise HTTPException(400, "Sube el Excel original con la hoja APP Gastos.")
     if not filename.endswith((".csv", ".xlsx")):
         raise HTTPException(400, "Sube el CSV de mantenimiento Motive o el XLSX de gastos CREDES.")
     content = await file.read(12 * 1024 * 1024 + 1)
@@ -1821,8 +1863,10 @@ async def import_expenses(
         rows = parse_maintenance_csv(content) if filename.endswith(".csv") else parse_expense_workbook(content)
     except Exception as exc:
         raise HTTPException(400, "No se pudo leer el archivo. Verifica que sea el reporte original.") from exc
+    if app_gastos_only:
+        rows = [row for row in rows if row.get("source") == "motive_maintenance_export"]
     if not rows:
-        raise HTTPException(400, "No encontramos gastos válidos en el archivo.")
+        raise HTTPException(400, "No encontramos gastos válidos en APP Gastos." if app_gastos_only else "No encontramos gastos válidos en el archivo.")
     admin = get_supabase_admin()
     integration = _integration(admin, ctx["tenant_id"])
     vehicles = admin.table("fleet_vehicles").select("id,vehicle_number").eq("tenant_id", ctx["tenant_id"]).execute().data or []

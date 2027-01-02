@@ -624,7 +624,7 @@
 
 
 
-  const captureState={source:'ge',page:0,rows:[],details:new Map(),pending:new Set(),loaded:false,generation:0,loading:false,fuelAvailable:true};
+  const captureState={source:'ge',page:0,rows:[],details:new Map(),pending:new Set(),loaded:false,generation:0,loading:false,fuelAvailable:true,rosterAvailable:true,inspectionAvailable:true,expenseMeta:{}};
   const captureDate=value=>{
     if(!value)return 'Sin registro';
     if(/^\d{4}-\d{2}-\d{2}$/.test(String(value)))return String(value).split('-').reverse().join('/');
@@ -650,6 +650,7 @@
   function captureStatusChip(value){
     const status=String(value||'').toLowerCase();
     if(status==='active')return '<span class="capture-pill good"><i class="fa-solid fa-circle"></i> Activo</span>';
+    if(status==='unknown')return '<span class="capture-pill">No confirmado</span>';
     if(['inactive','deactivated','disabled'].includes(status))return '<span class="capture-pill">Inactivo</span>';
     return `<span class="capture-pill">${esc(status||'Sin estado')}</span>`;
   }
@@ -665,14 +666,14 @@
     const host=$('captureSummary');host.hidden=false;
     if(captureState.source==='expenses'){
       const recent=rows.filter(r=>{const days=captureAge(r.last_expense);return days!==null&&days<7;}).length;
-      host.innerHTML=captureMetric('Nombres en el archivo',rows.length,'fa-users')+captureMetric('Gasto en últimos 7 días',recent,'fa-receipt','good')+captureMetric('Periodo consultado','90 días','fa-calendar-days');
+      host.innerHTML=captureMetric('Personas identificadas',rows.length,'fa-users')+captureMetric('Con gasto en últimos 7 días',recent,'fa-receipt','good')+captureMetric('Gastos importados (90 días)',captureState.expenseMeta.records_in_period??0,'fa-calendar-days','',captureState.expenseMeta.unattributed?`${captureState.expenseMeta.unattributed} sin autor identificado`:'');
       return;
     }
     const records=rows.map(captureRecord);
     const known=records.filter(r=>captureAge(captureLast(r))!==null);
     const stale=known.filter(r=>captureAge(captureLast(r))>=7).length;
     const active=records.filter(r=>String(r.status||'').toLowerCase()==='active').length;
-    host.innerHTML=captureMetric('Usuarios en la vista',rows.length,'fa-users')+captureMetric('Cuentas activas',active,'fa-user-check','good')+captureMetric('7 días o más sin acceso',known.length?stale:'—','fa-clock','warn',`Fecha conocida: ${known.length} de ${rows.length}`);
+    host.innerHTML=captureMetric('Usuarios en la vista',rows.length,'fa-users')+captureMetric('Cuentas activas',captureState.source==='motive'&&!captureState.rosterAvailable?'—':active,'fa-user-check','good')+captureMetric('7 días o más sin acceso',known.length?stale:'—','fa-clock','warn',`Fecha conocida: ${known.length} de ${rows.length}`);
   }
   function captureFeedback(kind,title,message,actions=''){
     return `<div class="capture-feedback ${kind}"><div class="capture-feedback-icon"><i class="fa-solid ${kind==='loading'?'fa-spinner fa-spin':kind==='error'?'fa-triangle-exclamation':'fa-magnifying-glass'}"></i></div><div><h4>${esc(title)}</h4><p>${esc(message)}</p>${actions?`<div class="capture-feedback-actions">${actions}</div>`:''}</div></div>`;
@@ -696,18 +697,27 @@
     $('capturePage').textContent=rows.length?`Mostrando ${captureState.page*pageSize+1}–${Math.min((captureState.page+1)*pageSize,rows.length)} de ${rows.length}`:'';
     $('capturePrev').disabled=captureState.page===0;
     $('captureNext').disabled=(captureState.page+1)*pageSize>=rows.length;
-    if(!visible.length){$('captureResults').innerHTML=captureFeedback('empty','No encontramos registros','Prueba cambiando el filtro de estado o buscando otro nombre.');return [];}
+    if(!visible.length){
+      let title='No encontramos registros',message='Prueba cambiando el filtro de estado o buscando otro nombre.',actions='';
+      if(captureState.source==='expenses'&&!captureState.rows.length){
+        const meta=captureState.expenseMeta;
+        title=meta.latest_imported_expense?'Sin autores identificados en el periodo':'Todavía no se ha importado APP Gastos';
+        message=meta.latest_imported_expense?'Último gasto del archivo: '+captureDate(meta.latest_imported_expense)+'. Importa un reporte reciente que incluya quién registró cada gasto.':'Sube el Excel que contiene la hoja APP Gastos para consultar los últimos registros. GE Control no ha recibido gastos de esta fuente.';
+        actions='<button class="capture-action" type="button" data-capture-import><i class="fa-solid fa-file-import"></i> Importar Excel</button>';
+      }
+      $('captureResults').innerHTML=captureFeedback('empty',title,message,actions);return [];
+    }
     if(captureState.source==='expenses'){
       $('captureResults').innerHTML=`<table class="capture-table"><thead><tr><th>Registró</th><th>Fecha del último gasto</th></tr></thead><tbody>${visible.map(r=>`<tr><td>${capturePerson(r,true)}</td><td>${captureDatum('Gasto importado',r.last_expense,true)}</td></tr>`).join('')}</tbody></table>`;
       return [];
     }
-    const cols=isMotive?['Usuario','Estado','Actividad','Inicio de sesión','Compras y gastos','Inactividad']:['Usuario','Estado','Último acceso','Última factura','Complemento','Vale','Inactividad'];
+    const cols=isMotive?['Usuario','Estado','Actividad web/móvil','Inicio de sesión','Compras e inspecciones','Inactividad']:['Usuario','Estado','Último acceso','Última factura','Complemento','Vale','Inactividad'];
     $('captureResults').innerHTML=`<table class="capture-table"><thead><tr>${cols.map(v=>`<th>${esc(v)}</th>`).join('')}</tr></thead><tbody>${visible.map(r=>{
-      const detail=captureState.details.get(String(r.id)),x=captureRecord(r),error=detail?.error;
+      const detail=captureState.details.get(String(r.id)),x=captureRecord(r),error=detail?.error,rosterUnavailable=isMotive&&!captureState.rosterAvailable;
       const dates=isMotive?[
-        `<div class="capture-detail">${captureDatum('Web',x.web_active,detail,error)}${captureDatum('Móvil',x.mobile_active,detail,error)}</div>`,
-        `<div class="capture-detail">${captureDatum('Web',x.web_sign_in,detail,error)}${captureDatum('Móvil',x.mobile_sign_in,detail,error)}</div>`,
-        `<div class="capture-detail">${captureDatum('Combustible (90 días)',r.last_fuel,true,!captureState.fuelAvailable)}${captureDatum('Fecha de captura',r.last_fuel_capture,true,false,'No informado')}${captureDatum('Motive Card',x.last_card,detail,error||x.last_card_unavailable)}</div>`
+        `<div class="capture-detail">${captureDatum('Web',x.web_active,detail,error||rosterUnavailable)}${captureDatum('Móvil',x.mobile_active,detail,error||rosterUnavailable)}</div>`,
+        `<div class="capture-detail">${captureDatum('Web',x.web_sign_in,detail,error||rosterUnavailable)}${captureDatum('Móvil',x.mobile_sign_in,detail,error||rosterUnavailable)}</div>`,
+        `<div class="capture-detail">${captureDatum('Combustible (90 días)',r.last_fuel,true,!captureState.fuelAvailable)}${captureDatum('Fecha de captura',r.last_fuel_capture,true,!captureState.fuelAvailable,'No informado')}${captureDatum('Inspección (90 días)',r.last_inspection,true,!captureState.inspectionAvailable)}${captureDatum('Motive Card',x.last_card,detail,error||rosterUnavailable||x.last_card_unavailable)}</div>`
       ]:[
         captureDatum('Acceso',r.last_access,true),captureDatum('Factura',x.last_invoice,detail,error||x.last_invoice_unavailable),
         captureDatum('Complemento',x.last_payment,detail,error||x.last_payment_unavailable),captureDatum('Vale',x.last_voucher,detail,error||x.last_voucher_unavailable)
@@ -718,6 +728,7 @@
   }
   async function loadCaptureDetails(){
     const visible=renderCapture(),generation=captureState.generation,source=captureState.source;
+    if(source==='motive'&&!captureState.rosterAvailable)return;
     const queue=visible.filter(r=>!captureState.details.has(String(r.id))&&!captureState.pending.has(String(r.id)));
     queue.forEach(r=>captureState.pending.add(String(r.id)));
     await Promise.all(Array.from({length:Math.min(4,queue.length)},async()=>{
@@ -739,6 +750,9 @@
     captureState.source=$('captureSource').value;
     document.querySelectorAll('[data-capture-source]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.captureSource===captureState.source)));
     $('captureStatus').disabled=captureState.source==='expenses';
+    $('captureImport').hidden=captureState.source!=='expenses';
+    $('captureImportStatus').hidden=true;
+    $('captureStatus').options[0].textContent='Activos';
     $('captureListTitle').textContent=captureState.source==='expenses'?'Gastos importados':captureState.source==='motive'?'Actividad en Motive':'Actividad en GE Control';
     captureState.page=0;captureState.rows=[];captureState.details=new Map();captureState.pending=new Set();captureState.loaded=false;captureState.loading=true;
     $('captureRefresh').disabled=true;
@@ -750,10 +764,14 @@
       if(generation!==captureState.generation)return;
       captureState.rows=(data.users||[]).sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'es'));
       captureState.fuelAvailable=data.fuel_available!==false;
+      captureState.rosterAvailable=data.roster_available!==false;
+      captureState.inspectionAvailable=data.inspection_available!==false;
+      captureState.expenseMeta=data;
+      if(captureState.source==='motive'&&!captureState.rosterAvailable)$('captureStatus').options[0].textContent='No desactivados';
       captureState.loaded=true;
       $('captureUpdated').textContent='Consulta: '+captureDate(data.observed_at||new Date().toISOString());$('captureUpdated').hidden=false;
       $('captureMessage').textContent=captureState.source==='motive'
-        ? 'Compras de los últimos 90 días atribuidas al usuario que las registró. Motive Card refleja transacciones sincronizadas, no capturas manuales. La sesión no prueba que se haya registrado un gasto.'+(captureState.fuelAvailable?'':' Motive no pudo entregar las compras.')
+        ? (captureState.rosterAvailable?'Sesiones informadas por Motive.':'Catálogo de usuarios no disponible: '+(data.roster_error||'sin respuesta')+' Mostramos choferes sincronizados; no se puede confirmar acceso ni estado de cuenta.')+' Compras atribuidas por ID del capturista e inspecciones registradas (90 días).'+(captureState.fuelAvailable?'':' Compras no disponibles.')
         : captureState.source==='expenses'?'Datos de APP Gastos importados a GE Control de los últimos 90 días. La fecha corresponde al gasto, no necesariamente al momento de captura; no se vinculan nombres con cuentas de Motive sin un ID.':'Usuarios internos de todas las empresas. Los registros se atribuyen por ID de usuario; no se incluyen capturas sin identificación. Horario de México.';
       await loadCaptureDetails();
     }catch(error){
@@ -924,8 +942,23 @@
   });
   $('captureSource').onchange=loadCapture;
   document.querySelectorAll('[data-capture-source]').forEach(button=>button.addEventListener('click',()=>{if($('captureSource').value!==button.dataset.captureSource){$('captureSource').value=button.dataset.captureSource;loadCapture();}}));
-  $('captureResults').addEventListener('click',event=>{if(event.target.closest('[data-capture-retry]'))loadCapture();else if(event.target.closest('[data-capture-go-ge]')){$('captureSource').value='ge';loadCapture();}});
+  $('captureResults').addEventListener('click',event=>{if(event.target.closest('[data-capture-retry]'))loadCapture();else if(event.target.closest('[data-capture-import]'))$('captureImportFile').click();else if(event.target.closest('[data-capture-go-ge]')){$('captureSource').value='ge';loadCapture();}});
   $('captureRefresh').onclick=loadCapture;
+  $('captureImport').onclick=()=>$('captureImportFile').click();
+  $('captureImportFile').onchange=async()=>{
+    const input=$('captureImportFile'),file=input.files?.[0];
+    if(!file)return;
+    const status=$('captureImportStatus'),button=$('captureImport');
+    if(button.disabled){input.value='';return;}
+    if(!file.name.toLowerCase().endsWith('.xlsx')){status.textContent='Selecciona el Excel con la hoja APP Gastos.';status.hidden=false;input.value='';return;}
+    const form=new FormData();form.append('file',file);
+    button.disabled=true;status.hidden=false;status.textContent='Importando APP Gastos…';
+    try{
+      const result=await api('/import/expenses?app_gastos_only=true',{method:'POST',body:form});
+      if(captureState.source==='expenses'){await loadCapture();status.textContent='Registros del archivo procesados: '+result.imported+'.';status.hidden=false;}
+    }catch(error){if(captureState.source==='expenses'){status.textContent=error.message||'No se pudo importar el archivo.';status.hidden=false;}}
+    finally{button.disabled=false;input.value='';}
+  };
   $('captureSearch').oninput=()=>{captureState.page=0;if(captureState.loaded)loadCaptureDetails();};
   $('captureStatus').onchange=()=>{captureState.page=0;if(captureState.loaded)loadCaptureDetails();};
   $('capturePrev').onclick=()=>{captureState.page=Math.max(0,captureState.page-1);loadCaptureDetails();};
