@@ -40,6 +40,31 @@ function resolveAutoconsumoConfirm(confirmed){
   if(resolve) resolve(Boolean(confirmed));
 }
 
+function prepararMesAutoconsumo(){
+  const value = document.getElementById('autoconsumoMes');
+  const month = document.getElementById('autoconsumoMesNombre');
+  const year = document.getElementById('autoconsumoAnio');
+  if(!value) return;
+  if(!value.value) value.value=todayKey().slice(0,7);
+  if(!month || !year) return;
+  const [selectedYear,selectedMonth]=value.value.split('-');
+  const currentYear=Number(todayKey().slice(0,4));
+  const first=Math.min(currentYear-10,Number(selectedYear)||currentYear);
+  const last=Math.max(currentYear+2,Number(selectedYear)||currentYear);
+  if(!year.options.length || !Array.from(year.options).some(option=>option.value===selectedYear)){
+    year.replaceChildren(...Array.from({length:last-first+1},(_,i)=>new Option(String(last-i),String(last-i))));
+  }
+  year.value=selectedYear;
+  month.value=selectedMonth;
+}
+function cambiarMesAutoconsumo(){
+  const month=document.getElementById('autoconsumoMesNombre').value;
+  const year=document.getElementById('autoconsumoAnio').value;
+  if(!month||!year)return;
+  document.getElementById('autoconsumoMes').value=`${year}-${month}`;
+  cargarAutoconsumos();
+}
+
 function prepararAutoconsumo(){
   const select = document.getElementById('autoconsumoFacility');
   if(!select) return;
@@ -51,7 +76,7 @@ function prepararAutoconsumo(){
   }).join('');
   if(previous && [...select.options].some(option => option.value === previous)) select.value = previous;
   if(!autoconsumoFecha.value) autoconsumoFecha.value = localDateTimeValue();
-  if(!autoconsumoMes.value) autoconsumoMes.value = todayKey().slice(0,7);
+  prepararMesAutoconsumo();
   cargarAutoconsumos();
 }
 

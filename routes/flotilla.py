@@ -14,7 +14,7 @@ from fastapi import APIRouter, BackgroundTasks, File, Header, HTTPException, Que
 from fastapi.responses import StreamingResponse
 
 from routes.auth import obtener_accesos_usuario, verify_token
-from services.motive import MotiveAPIError, motive_is_configured
+from services.motive import MotiveAPIError, motive_is_configured, motive_get, motive_get_all_pages
 from services.motive_sync import (
     queue_motive_sync, sync_motive_tenant,
     sync_vehicle_mileage_range, sync_vehicle_utilization_range,
@@ -490,6 +490,189 @@ def fleet_session(
             "scope": "tenant" if ctx.get("identity_type") == "official" else "profile",
         },
     }
+
+
+
+def _capture_supervision_context(authorization: str, flotilla_access: str) -> dict[str, Any]:
+    ctx = _context(authorization, flotilla_access)
+    if ctx.get("identity_type") != "official" or str(ctx.get("role")).lower() != "admin":
+        raise HTTPException(403, "Solo Supervisión puede consultar la actividad de usuarios.")
+    return ctx
+
+
+def _capture_motive_scope(ctx: dict[str, Any]) -> None:
+    # The existing Motive client uses one environment-level key. Fail closed
+    # if that key cannot be assigned unambiguously to this tenant.
+    rows = (get_supabase_admin().table("fleet_integrations").select("tenant_id")
+            .eq("provider", "motive").eq("status", "active").limit(2).execute().data or [])
+    if len(rows) != 1 or str(rows[0]["tenant_id"]) != ctx["tenant_id"] or not motive_is_configured():
+        raise HTTPException(409, "No hay una conexión de Motive exclusiva y verificable para este cliente.")
+
+
+def _capture_user_fields(user: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": user.get("id"),
+        "name": " ".join(str(user.get(k) or "").strip() for k in ("first_name", "last_name")).strip() or str(user.get("username") or "Usuario sin nombre"),
+        "role": user.get("role"), "status": user.get("status"),
+        "web_active": user.get("web_last_active_at"),
+        "mobile_active": user.get("mobile_last_active_at"),
+        "web_sign_in": user.get("web_current_sign_in_at") or user.get("web_last_sign_in_at"),
+        "mobile_sign_in": user.get("mobile_current_sign_in_at") or user.get("mobile_last_sign_in_at"),
+    }
+
+
+@router.get("/flotilla/capture-supervision/ge")
+def capture_supervision_ge(
+    authorization: str = Header(default=""),
+    x_flotilla_access: str = Header(default="", alias="X-Flotilla-Access"),
+):
+    ctx = _capture_supervision_context(authorization, x_flotilla_access)
+    sb = get_supabase_admin()
+    tenant = ctx["tenant_id"]
+    companies = _collect(sb.table("perfiles_empresa").select("id,nombre").eq("tenant_id", tenant).order("id"))
+    labels = {str(row["id"]): row.get("nombre") for row in companies}
+    rows = _collect(sb.table("internal_users")
+                    .select("id,code,display_name,perfil_id,role,status,last_access_at")
+                    .eq("tenant_id", tenant).eq("section", "gas_lp").order("id"))
+    return {"users": [{
+        "id": row["id"], "name": row.get("display_name") or row.get("code"),
+        "company": labels.get(str(row.get("perfil_id"))) or "Empresa no identificada",
+        "role": row.get("role"), "status": row.get("status"), "last_access": row.get("last_access_at"),
+    } for row in rows]}
+
+
+@router.get("/flotilla/capture-supervision/ge/{user_id}")
+def capture_supervision_ge_detail(
+    user_id: int, authorization: str = Header(default=""),
+    x_flotilla_access: str = Header(default="", alias="X-Flotilla-Access"),
+):
+    ctx = _capture_supervision_context(authorization, x_flotilla_access)
+    sb = get_supabase_admin()
+    tenant = ctx["tenant_id"]
+    users = (sb.table("internal_users").select("id,perfil_id")
+             .eq("tenant_id", tenant).eq("section", "gas_lp").eq("id", user_id).limit(1).execute().data or [])
+    if not users:
+        raise HTTPException(404, "Usuario no encontrado en este cliente.")
+    profile = users[0]["perfil_id"]
+    result = {}
+    for key, table, profile_key, actor_key in (
+        ("last_invoice", "gas_lp_facturas", "perfil_id", "created_by_internal"),
+        ("last_payment", "gas_lp_complementos_pago", "perfil_id", "created_by_internal"),
+        ("last_voucher", "gas_lp_expense_vouchers", "profile_id", "created_by_internal_user_id"),
+    ):
+        try:
+            rows = (sb.table(table).select("created_at").eq("tenant_id", tenant)
+                    .eq(profile_key, profile).eq(actor_key, user_id)
+                    .order("created_at", desc=True).limit(1).execute().data or [])
+            result[key] = rows[0].get("created_at") if rows else None
+        except Exception:
+            result[key] = None
+            result[key + "_unavailable"] = True
+    return result
+
+
+@router.get("/flotilla/capture-supervision/motive")
+def capture_supervision_motive(
+    authorization: str = Header(default=""),
+    x_flotilla_access: str = Header(default="", alias="X-Flotilla-Access"),
+):
+    ctx = _capture_supervision_context(authorization, x_flotilla_access)
+    _capture_motive_scope(ctx)
+    try:
+        items = motive_get_all_pages("/v1/users", collection_key="users", timezone_header="UTC", max_pages=50)
+    except MotiveAPIError as exc:
+        raise HTTPException(502, "No se pudo consultar el catálogo de usuarios de Motive.") from exc
+    roster = {}
+    for item in items:
+        user = item.get("user", item) if isinstance(item, dict) else {}
+        if isinstance(user, dict) and str(user.get("id") or "").isdigit():
+            roster[str(user["id"])] = _capture_user_fields(user)
+    # The public purchase endpoint exposes the transaction date and uploader;
+    # do not substitute the assigned driver for the person who entered it.
+    today = datetime.now(ZoneInfo("America/Mexico_City")).date()
+    start = today - timedelta(days=89)
+    fuel_available = True
+    try:
+        purchases = motive_get_all_pages("/v1/fuel_purchases", collection_key="fuel_purchases",
+                    params={"start_date": start.isoformat(), "end_date": today.isoformat()},
+                    timezone_header="UTC", max_pages=100)
+        for item in purchases:
+            purchase = item.get("fuel_purchase", item) if isinstance(item, dict) else {}
+            uploader = purchase.get("uploader") if isinstance(purchase, dict) else None
+            if not isinstance(uploader, dict):
+                continue
+            row = roster.get(str(uploader.get("id")))
+            if row is None:
+                continue
+            for key, field in (("last_fuel", "purchased_at"), ("last_fuel_capture", "created_at")):
+                value = purchase.get(field)
+                # Compare instants, not lexical timestamps with differing UTC offsets.
+                try:
+                    instant = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+                    if not instant.tzinfo:
+                        continue
+                    normalized = instant.astimezone(timezone.utc).isoformat()
+                except (ValueError, TypeError):
+                    continue
+                if normalized > (row.get(key) or ""):
+                    row[key] = normalized
+    except MotiveAPIError:
+        fuel_available = False
+    return {"users": list(roster.values()), "fuel_available": fuel_available,
+            "fuel_window_days": 90, "observed_at": datetime.now(timezone.utc).isoformat()}
+
+
+
+@router.get("/flotilla/capture-supervision/expenses")
+def capture_supervision_expenses(
+    authorization: str = Header(default=""),
+    x_flotilla_access: str = Header(default="", alias="X-Flotilla-Access"),
+):
+    """Last dated expense from the existing imported Motive APP Gastos data."""
+    ctx = _capture_supervision_context(authorization, x_flotilla_access)
+    sb = get_supabase_admin()
+    date_start = (datetime.now(ZoneInfo("America/Mexico_City")).date() - timedelta(days=89)).isoformat()
+    rows = _collect(sb.table("fleet_expenses").select("id,submitted_by,occurred_at")
+                    .eq("tenant_id", ctx["tenant_id"]).eq("source", "motive_maintenance_export")
+                    .gte("occurred_at", date_start).order("occurred_at", desc=True).order("id", desc=True))
+    recent = {}
+    for row in rows:
+        name = str(row.get("submitted_by") or "").strip()
+        if not name:
+            continue
+        # Source has names, not account IDs: do not link to a Motive user by guess.
+        if name not in recent:
+            recent[name] = {"id": str(row["id"]), "name": name, "last_expense": row.get("occurred_at")}
+    return {"users": list(recent.values())}
+
+
+@router.get("/flotilla/capture-supervision/motive/{user_id}")
+def capture_supervision_motive_detail(
+    user_id: int, authorization: str = Header(default=""),
+    x_flotilla_access: str = Header(default="", alias="X-Flotilla-Access"),
+):
+    ctx = _capture_supervision_context(authorization, x_flotilla_access)
+    _capture_motive_scope(ctx)
+    try:
+        payload = motive_get(f"/v1/users/{user_id}", timezone_header="UTC")
+    except MotiveAPIError as exc:
+        raise HTTPException(502, "No se pudo consultar la actividad de este usuario en Motive.") from exc
+    user = payload.get("user", payload)
+    if isinstance(payload.get("users"), list):
+        user = next((item.get("user", item) for item in payload["users"] if isinstance(item, dict)), {})
+    if not isinstance(user, dict) or str(user.get("id")) != str(user_id):
+        raise HTTPException(502, "Motive no devolvió una ficha de usuario válida.")
+    result = _capture_user_fields(user)
+    # Card transactions have a stable driver ID, but they are not evidence
+    # of a manual expense upload or the time a person opened the app.
+    try:
+        rows = (get_supabase_admin().table("fleet_expenses").select("occurred_at")
+                .eq("tenant_id", ctx["tenant_id"]).eq("source", "motive_card")
+                .eq("submitted_by", str(user_id)).order("occurred_at", desc=True).limit(1).execute().data or [])
+        result["last_card"] = rows[0].get("occurred_at") if rows else None
+    except Exception:
+        result["last_card_unavailable"] = True
+    return result
 
 
 @router.get("/flotilla/overview")

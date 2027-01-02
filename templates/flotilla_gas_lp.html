@@ -69,6 +69,7 @@
     <nav class="manager-workspace-tabs" id="managerWorkspaceTabs" aria-label="Secciones del portal de Flotilla">
       <button class="manager-workspace-tab active" type="button" data-manager-tab="gps" aria-selected="true"><i class="fa-solid fa-satellite-dish"></i> GPS</button>
       <button class="manager-workspace-tab" type="button" data-manager-tab="inventory" aria-selected="false"><i class="fa-solid fa-chart-line"></i> Inventario</button>
+      <button class="manager-workspace-tab" type="button" data-manager-tab="capture" aria-selected="false" hidden><i class="fa-solid fa-user-clock"></i> Supervisión de captura</button>
       <button class="manager-workspace-tab" type="button" data-manager-tab="expenses" aria-selected="false"><i class="fa-solid fa-receipt"></i> Gastos de oficina</button>
     </nav>
     <div class="manager-workspace-panel" id="managerGpsPanel">
@@ -182,6 +183,28 @@
       </section>
     </section>
 
+
+    <section class="manager-workspace-panel inventory-shell" id="managerCapturePanel" hidden>
+      <section class="fleet-card inventory-toolbar">
+        <div><h2>Supervisión de captura</h2><p>Consulta el último acceso y los últimos registros atribuibles a cada usuario.</p></div>
+        <div class="inventory-controls">
+          <label>Sistema<select id="captureSource"><option value="motive">Motive</option><option value="ge">GE Control</option><option value="expenses">APP Gastos importados</option></select></label>
+          <label>Buscar usuario<input id="captureSearch" type="search" placeholder="Nombre o empresa"></label>
+          <label>Estado<select id="captureStatus"><option value="active">Activos</option><option value="all">Todos</option></select></label>
+          <button class="btn-primary" id="captureRefresh" type="button"><i class="fa-solid fa-rotate"></i> Actualizar</button>
+        </div>
+      </section>
+      <section class="fleet-card inventory-content-card">
+        <p id="captureMessage" role="status" aria-live="polite">Selecciona un sistema para consultar los usuarios.</p>
+        <div id="captureResults" class="inventory-table"></div>
+        <div style="display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap;margin-top:14px">
+          <button class="btn secondary" id="capturePrev" type="button" disabled>Anterior</button>
+          <span id="capturePage"></span>
+          <button class="btn secondary" id="captureNext" type="button" disabled>Siguiente</button>
+        </div>
+      </section>
+    </section>
+
     <section class="manager-workspace-panel inventory-shell" id="managerExpensesPanel" hidden>
       <section class="fleet-card inventory-toolbar">
         <div><span class="eyebrow"><i class="fa-solid fa-receipt"></i> Gastos de oficina</span><h2>Gastos capturados en GE Control</h2><p>Facturas, caja chica, materiales, vales, refacciones y demás registros administrativos de tu zona.</p></div>
@@ -200,6 +223,6 @@
   <div class="drawer-backdrop" id="drawerBackdrop"></div>
 
   <script src="/static/js/session_timeout.js?v=inactivity-fix-20260901"></script>
-  <script src="/static/js/gas_lp/flotilla.js?v=20261129-supervision-tabs"></script>
+  <script src="/static/js/gas_lp/flotilla.js?v=20270102-capture-supervision"></script>
 </body>
 </html>
