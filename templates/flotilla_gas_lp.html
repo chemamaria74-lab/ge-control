@@ -35,6 +35,45 @@
     .inventory-shell{gap:14px}.inventory-toolbar{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:15px 18px}.inventory-toolbar h2{margin:2px 0 0;font-size:22px}.inventory-toolbar p{margin:3px 0 0;color:#756d66;font-size:13px}.inventory-content-card{padding:16px 18px}.inventory-view-tabs{gap:7px;margin-bottom:12px}.inventory-view-tab{padding:9px 13px;border-radius:9px;font-size:13px}.inventory-station{padding:0;overflow:hidden}.inventory-station-head{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:14px 17px;border-bottom:1px solid #eee8e1}.inventory-station-head h3{margin:0;font-size:18px}.inventory-status-pill{padding:6px 10px;border-radius:999px;font-size:11px;font-weight:900}.inventory-station-body{display:grid;grid-template-columns:minmax(230px,.36fr) minmax(420px,.64fr);gap:18px;padding:17px}.inventory-level-card{padding:17px;border-radius:11px;background:#f7f3ed}.inventory-level-card small{display:block;color:#756d66}.inventory-level-card>strong{display:block;margin:4px 0 2px;color:#7a1e2c;font-size:28px}.inventory-capacity-track{height:10px;margin:14px 0 7px;border-radius:999px;background:#e5ddd4;overflow:hidden}.inventory-capacity-track i{display:block;height:100%;border-radius:inherit;background:#7a1e2c}.inventory-mini-stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}.inventory-mini-stats .inventory-stat{padding:9px;border:1px solid #e8e0d8;border-radius:8px;background:#fff}.inventory-mini-stats .inventory-stat small{font-size:10px}.inventory-mini-stats .inventory-stat strong{font-size:14px}.inventory-chart-wrap{min-width:0}.inventory-chart-title{display:flex;justify-content:space-between;color:#756d66;font-size:11px;font-weight:800}.inventory-chart{height:180px;margin-top:8px}.inventory-legend{padding-top:6px;color:#756d66;font-size:10px;text-align:center}.inventory-table{margin-top:0;padding:0 17px 17px}.inventory-message{margin-top:9px;font-size:12px}.inventory-auto-status{color:#756d66;font-size:11px;font-weight:700}
     @media(max-width:850px){.inventory-station-body{grid-template-columns:1fr}.inventory-toolbar{align-items:flex-start;flex-direction:column}}
     @media(max-width:700px){body{overflow-x:hidden}.fleet-shell{width:calc(100% - 12px)}.manager-portal-intro{padding-top:2px}.manager-portal-intro h2{font-size:27px}.manager-company-card{margin-top:14px}.manager-workspace-tabs{margin-bottom:14px}.fleet-card{border-radius:10px}.section-head{padding:14px}.report-heading h3{font-size:25px;line-height:1.08}.report-heading p{font-size:13px;line-height:1.35}.report-downloads{gap:8px}.download-product{padding:12px}.dashboard-grid{gap:10px;padding:6px}.dashboard-panel{min-height:0;padding:14px;border-radius:10px}.panel-title{align-items:flex-start;margin-bottom:10px;padding-bottom:10px}.panel-title h4{font-size:17px;line-height:1.2}.panel-title>span{display:none}.bar-row,.manager-fixed-zone .bar-row{grid-template-columns:minmax(0,1fr) auto!important;gap:8px;padding:9px 4px}.bar-track{display:none}.bar-label b{font-size:13px;white-space:normal;overflow:visible}.bar-label small{font-size:11px;white-space:normal}.bar-row>strong{font-size:11px;white-space:nowrap}.simple-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px;padding:10px 3px}.simple-row b{white-space:normal;overflow:visible;overflow-wrap:anywhere}.simple-row small{white-space:normal;overflow-wrap:anywhere;line-height:1.35}.simple-row strong{font-size:11px;white-space:normal}.expense-summary{padding:12px}.expense-summary strong{font-size:clamp(23px,8vw,28px);overflow-wrap:anywhere}.expense-detail-list .simple-row{padding:10px}.activity-desktop{display:none}.activity-mobile{display:grid}.activity-mobile-unit{padding:11px 5px;border-bottom:1px solid #eee8e1}.activity-mobile-unit>div:first-child{display:grid;gap:2px}.activity-mobile-unit small{color:var(--muted);font-size:10px}.activity-mobile-days{display:grid!important;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin-top:9px}.activity-mobile-days>span{display:grid;justify-items:center;gap:4px;min-width:0}.activity-mobile-days>span small{font-size:8px;white-space:nowrap}.activity-mobile-days .activity-day{width:100%;min-width:0;min-height:55px;padding-inline:1px}.activity-mobile-days .activity-day>span{font-size:7px}.activity-mobile-days .activity-day>small{font-size:7px}.activity-mobile-days .activity-load{width:80%;max-width:31px}.activity-group-title{margin-top:7px}.activity-detail-head{align-items:stretch;flex-direction:column}.activity-detail-head button{width:100%}.activity-detail-kpis{grid-template-columns:1fr 1fr}.activity-legend{gap:8px;display:grid}.inventory-toolbar,.inventory-content-card{padding:13px}.inventory-controls{width:100%}.inventory-controls label{flex:1}.inventory-controls input,.inventory-controls button{width:100%}.inventory-view-tabs{display:grid;grid-template-columns:1fr 1fr}.inventory-view-tab{padding:9px 7px;font-size:11px}.inventory-station-body{padding:12px}.inventory-chart{height:auto;min-height:160px}.donut-layout{gap:10px;padding-inline:0}.donut-chart{width:125px}.donut-legend-row span{white-space:normal}.inspection-view-tabs{display:grid;grid-template-columns:1fr 1fr}.inspection-view-tab:last-child{grid-column:1/-1}}
+  
+    /* Capture supervision: scoped to this workspace only. */
+    #managerCapturePanel{min-width:0;display:grid;gap:18px;max-width:100%}
+    #managerCapturePanel[hidden],#managerCapturePanel [hidden]{display:none!important}
+    #managerCapturePanel .fleet-card{min-width:0;overflow:hidden}
+    .capture-controls{padding:24px}
+    .capture-heading,.capture-list-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:20px}
+    .capture-heading h2,.capture-list-heading h3{margin:0;color:#191716;line-height:1.2}
+    .capture-heading h2{font-size:25px}.capture-list-heading h3{font-size:19px}
+    .capture-heading p,.capture-list-heading p{margin:6px 0 0;color:#716861;font-size:13px;line-height:1.5}
+    .capture-refresh{white-space:nowrap;min-height:44px;flex-shrink:0}
+    .capture-toolbar{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr) minmax(140px,.45fr);gap:18px;align-items:end;margin-top:23px}
+    .capture-toolbar label,.capture-source-field{display:grid;gap:7px;min-width:0}.capture-label{font-size:12px;font-weight:800;color:#514b46}
+    .capture-sources{display:flex;flex-wrap:wrap;gap:4px;padding:4px;border-radius:11px;background:#f1eeea;min-height:44px}
+    .capture-sources button{border:1px solid transparent;background:transparent;color:#625b56;border-radius:8px;padding:9px 12px;font:inherit;font-size:13px;font-weight:800;cursor:pointer;flex:1;white-space:nowrap}
+    .capture-sources button[aria-pressed="true"]{background:#fff;color:#7a1e2c;border-color:#e4dad4;box-shadow:0 2px 5px #38231a0a}
+    .capture-sources button:hover{color:#7a1e2c}.capture-sources i{margin-right:4px}
+    .capture-toolbar select,.capture-search-box{width:100%;min-height:44px;border:1px solid #dcd4cc;border-radius:9px;padding:0 12px;background:#fff;color:#211f1d;font:inherit;font-size:14px;box-sizing:border-box}
+    .capture-search-box{display:flex;align-items:center;gap:9px;color:#81766e}
+    .capture-search-box input{width:100%;min-width:0;outline:none;border:0;background:transparent;font:inherit;color:#201d1b;padding:10px 0}
+    .capture-toolbar :focus-visible,.capture-search-box:focus-within,.capture-pagination button:focus-visible,.capture-action:focus-visible{outline:2px solid #a34754;outline-offset:2px}
+    .capture-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+    .capture-metric{background:#fff;border:1px solid #e3dbd3;border-radius:12px;padding:18px 20px;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;min-width:0}
+    .capture-metric span{display:block;font-size:12px;color:#6e645c;font-weight:750}.capture-metric strong{font-size:30px;line-height:1.2;display:block;margin-top:4px;color:#231f1c;font-variant-numeric:tabular-nums}.capture-metric small{display:block;font-size:11px;color:#81766e;margin-top:4px;line-height:1.35}.capture-metric i{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;background:#f8eeef;color:#7a1e2c;flex:none}
+    .capture-metric.warn i{background:#fff4e3;color:#a26316}.capture-metric.good i{background:#e9f5ee;color:#24704a}
+    .capture-content{padding:0!important}.capture-list-heading{padding:20px 24px;border-bottom:1px solid #eee8e2}.capture-updated{font-size:11px;color:#6b645e;white-space:nowrap;padding:7px 10px;border-radius:7px;background:#f3f0ed}
+    .capture-results{min-width:0;overflow:auto}.capture-table{width:100%;border-collapse:collapse;min-width:700px}
+    .capture-table th{font-size:11px;letter-spacing:.025em;color:#625d58;font-weight:850;background:#f7f5f2;text-align:left;padding:12px 15px;white-space:nowrap}
+    .capture-table td{padding:15px;vertical-align:top;border-bottom:1px solid #eee8e2;font-size:13px;color:#282421;line-height:1.4}
+    .capture-table tr:last-child td{border-bottom:0}.capture-table tbody tr:hover{background:#fdfbf9}
+    .capture-person{display:flex;align-items:flex-start;gap:10px;min-width:155px}.capture-avatar{width:36px;height:36px;border-radius:9px;display:grid;place-items:center;font-size:12px;font-weight:900;background:#f6e9eb;color:#7a1e2c;flex:none}
+    .capture-person strong{display:block;max-width:230px;overflow-wrap:anywhere;font-size:13px;color:#211c19}.capture-person small{display:block;color:#756e67;font-size:11px;margin-top:3px;line-height:1.4}
+    .capture-pill{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border-radius:20px;font-size:11px;font-weight:800;white-space:nowrap;background:#f2efec;color:#6b625b}.capture-pill.good{background:#e9f6ee;color:#236b43}.capture-pill.warn{background:#fff2d9;color:#945809}.capture-pill.bad{background:#fce9e8;color:#a82c32}.capture-pill i{font-size:8px}
+    .capture-detail{display:grid;gap:8px}.capture-datum{display:grid;gap:1px;min-width:104px}.capture-datum small{color:#7b7169;font-size:10px;font-weight:700}.capture-datum strong{font-weight:700;font-size:12px;white-space:nowrap}.capture-datum .capture-muted{font-weight:500;color:#8c8278}
+    .capture-pagination{padding:14px 24px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid #eee8e2;color:#756b63;font-size:12px}.capture-pagination>div{display:flex;gap:8px}.capture-pagination button,.capture-action{border:1px solid #ded4ce;border-radius:8px;background:#fff;font:inherit;font-size:12px;font-weight:800;color:#7a1e2c;padding:9px 12px;cursor:pointer}.capture-pagination button:disabled{opacity:.42;cursor:not-allowed}
+    .capture-feedback{margin:18px;min-height:154px;padding:24px;display:flex;align-items:center;justify-content:center;gap:16px;text-align:left;border:1px dashed #e3d8d0;border-radius:12px;background:#faf8f6}.capture-feedback.error{background:#fff8f2;border:1px solid #efdac5}.capture-feedback-icon{width:48px;height:48px;border-radius:12px;background:#f1e9e3;color:#7a1e2c;display:grid;place-items:center;font-size:19px;flex:none}.capture-feedback.error .capture-feedback-icon{color:#a35f16;background:#f8ead9}.capture-feedback h4{margin:0;font-size:16px;color:#302721}.capture-feedback p{margin:6px 0 12px;font-size:13px;line-height:1.5;color:#756b64}.capture-feedback-actions{display:flex;gap:8px;flex-wrap:wrap}
+    @media(max-width:1050px){.capture-toolbar{grid-template-columns:minmax(0,1fr) minmax(125px,.35fr)}.capture-source-field{grid-column:1/-1}}
+    @media(max-width:640px){.capture-controls{padding:16px}.capture-heading{gap:8px;align-items:center}.capture-heading h2{font-size:20px}.capture-heading p{font-size:12px}.capture-refresh{padding:10px;font-size:12px}.capture-toolbar{gap:12px;margin-top:17px}.capture-sources button{font-size:11px;padding:9px 5px}.capture-summary{grid-template-columns:1fr;gap:8px}.capture-metric{padding:12px 16px}.capture-metric strong{font-size:24px}.capture-list-heading{padding:15px;flex-direction:column;gap:8px}.capture-feedback{margin:12px;padding:15px;align-items:flex-start}.capture-pagination{padding:12px 15px}.capture-table{min-width:650px}}
+
   </style>
 </head>
 <body>
@@ -184,23 +223,32 @@
     </section>
 
 
-    <section class="manager-workspace-panel inventory-shell" id="managerCapturePanel" hidden>
-      <section class="fleet-card inventory-toolbar">
-        <div><h2>Supervisión de captura</h2><p>Consulta el último acceso y los últimos registros atribuibles a cada usuario.</p></div>
-        <div class="inventory-controls">
-          <label>Sistema<select id="captureSource"><option value="motive">Motive</option><option value="ge">GE Control</option><option value="expenses">APP Gastos importados</option></select></label>
-          <label>Buscar usuario<input id="captureSearch" type="search" placeholder="Nombre o empresa"></label>
-          <label>Estado<select id="captureStatus"><option value="active">Activos</option><option value="all">Todos</option></select></label>
-          <button class="btn-primary" id="captureRefresh" type="button"><i class="fa-solid fa-rotate"></i> Actualizar</button>
+    <section class="manager-workspace-panel capture-shell" id="managerCapturePanel" hidden>
+      <section class="fleet-card capture-controls">
+        <div class="capture-heading">
+          <div><h2>Supervisión de captura</h2><p>Últimos accesos y registros por usuario.</p></div>
+          <button class="btn-primary capture-refresh" id="captureRefresh" type="button"><i class="fa-solid fa-rotate"></i> Actualizar</button>
+        </div>
+        <div class="capture-toolbar">
+          <div class="capture-source-field">
+            <span class="capture-label">Sistema</span>
+            <div class="capture-sources" role="group" aria-label="Sistema">
+              <button type="button" data-capture-source="ge" aria-pressed="true"><i class="fa-solid fa-building"></i> GE Control</button>
+              <button type="button" data-capture-source="motive" aria-pressed="false"><i class="fa-solid fa-satellite-dish"></i> Motive</button>
+              <button type="button" data-capture-source="expenses" aria-pressed="false"><i class="fa-solid fa-receipt"></i> APP Gastos</button>
+            </div>
+            <select id="captureSource" hidden aria-label="Sistema"><option value="ge" selected>GE Control</option><option value="motive">Motive</option><option value="expenses">APP Gastos importados</option></select>
+          </div>
+          <label class="capture-search"><span class="capture-label">Buscar usuario</span><span class="capture-search-box"><i class="fa-solid fa-magnifying-glass"></i><input id="captureSearch" type="search" placeholder="Nombre o empresa"></span></label>
+          <label class="capture-status-field"><span class="capture-label">Estado</span><select id="captureStatus"><option value="active">Activos</option><option value="all">Todos</option></select></label>
         </div>
       </section>
-      <section class="fleet-card inventory-content-card">
-        <p id="captureMessage" role="status" aria-live="polite">Selecciona un sistema para consultar los usuarios.</p>
-        <div id="captureResults" class="inventory-table"></div>
-        <div style="display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap;margin-top:14px">
-          <button class="btn secondary" id="capturePrev" type="button" disabled>Anterior</button>
-          <span id="capturePage"></span>
-          <button class="btn secondary" id="captureNext" type="button" disabled>Siguiente</button>
+      <div id="captureSummary" class="capture-summary" hidden></div>
+      <section class="fleet-card capture-content">
+        <div class="capture-list-heading"><div><h3 id="captureListTitle">Actividad de usuarios</h3><p id="captureMessage" role="status" aria-live="polite">Selecciona un sistema para consultar los usuarios.</p></div><span id="captureUpdated" class="capture-updated" hidden></span></div>
+        <div id="captureResults" class="capture-results"></div>
+        <div id="capturePagination" class="capture-pagination" hidden>
+          <span id="capturePage"></span><div><button id="capturePrev" type="button" disabled><i class="fa-solid fa-chevron-left"></i> Anterior</button><button id="captureNext" type="button" disabled>Siguiente <i class="fa-solid fa-chevron-right"></i></button></div>
         </div>
       </section>
     </section>
@@ -223,6 +271,6 @@
   <div class="drawer-backdrop" id="drawerBackdrop"></div>
 
   <script src="/static/js/session_timeout.js?v=inactivity-fix-20260901"></script>
-  <script src="/static/js/gas_lp/flotilla.js?v=20270102-capture-supervision"></script>
+  <script src="/static/js/gas_lp/flotilla.js?v=20270102-capture-design-2"></script>
 </body>
 </html>
