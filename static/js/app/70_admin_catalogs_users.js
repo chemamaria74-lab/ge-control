@@ -667,6 +667,18 @@ async function saveFleetProfileSettings() {
   showGasAdminUserView();
 }
 
+// Supabase stores last_access_at in UTC. Display it in the business time zone.
+function formatInternalLastAccessGasLp(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'America/Mexico_City',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).format(date);
+}
+
 function renderInternalUsersGasLp() {
   const tbody = document.getElementById('gasInternalTbody');
   const empty = document.getElementById('gasInternalEmpty');
@@ -704,7 +716,7 @@ function renderInternalUsersGasLp() {
       <td style="padding:.55rem .8rem;font-weight:600;font-family:monospace">${u.code || '—'}</td>
       <td style="padding:.55rem .8rem">${access}</td>
       <td style="padding:.55rem .8rem">${badge}</td>
-      <td style="padding:.55rem .8rem;color:#94a3b8;font-size:.78rem">${u.last_access_at ? String(u.last_access_at).slice(0,16).replace('T',' ') : '—'}</td>
+      <td style="padding:.55rem .8rem;color:#94a3b8;font-size:.78rem">${formatInternalLastAccessGasLp(u.last_access_at)}</td>
       <td style="padding:.55rem .8rem;display:flex;gap:.35rem;flex-wrap:wrap">
         <button onclick="resetInternalPinGasLp(${Number(u.id)})" style="padding:.32rem .65rem;border:1px solid #cbd5e1;background:#fff;border-radius:7px;font-size:.76rem;cursor:pointer">Nueva contraseña</button>
         <button onclick="setInternalStatusGasLp(${Number(u.id)}, '${active ? 'inactive' : 'active'}')" style="padding:.32rem .65rem;border:1px solid ${active?'#fca5a5':'#86efac'};background:${active?'#fff1f2':'#f0fdf4'};color:${active?'#dc2626':'#15803d'};border-radius:7px;font-size:.76rem;cursor:pointer">${active ? 'Desactivar' : 'Activar'}</button>
