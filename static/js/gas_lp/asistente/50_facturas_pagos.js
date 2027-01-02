@@ -674,7 +674,72 @@ function renderTodayFacturas(){
     return `<tr><td class="today-time">${esc(horaRealizada)}</td><td class="today-client"><span class="today-client-name" title="${esc(v.destino)}">${esc(v.destino)}</span>${docLabel}${v.assistantBadge}</td><td class="today-total">${money(v.total)}</td><td class="today-pay">${esc(v.pago)}</td><td class="today-docs">${v.docs}</td></tr>`;
   }).join('') : '<tr><td colspan="5">Sin documentos fiscales realizados hoy.</td></tr>';
 }
+
+function sincronizarMesFacturas(){
+  const value=document.getElementById('facturaMes');
+  const month=document.getElementById('facturaMesNombre');
+  const year=document.getElementById('facturaAnio');
+  if(!value||!month||!year)return;
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(value.value))value.value=todayKey().slice(0,7);
+  const [selectedYear,selectedMonth]=value.value.split('-');
+  const current=Number(todayKey().slice(0,4));
+  const first=Math.min(current-10,Number(selectedYear)),last=Math.max(current+2,Number(selectedYear));
+  if(!year.options.length||!Array.from(year.options).some(option=>option.value===selectedYear)){
+    year.replaceChildren(...Array.from({length:last-first+1},(_,i)=>new Option(String(last-i),String(last-i))));
+  }
+  year.value=selectedYear;month.value=selectedMonth;
+}
+function cambiarMesFacturas(){
+  const month=document.getElementById('facturaMesNombre').value;
+  const year=document.getElementById('facturaAnio').value;
+  if(!month||!year)return;
+  document.getElementById('facturaMes').value=`${year}-${month}`;
+  applyMonthFilter();
+}
+function facturaMetodoFiscal(f){
+  if(f.__kind==='complemento'||isCartaPorteDocument(f))return '';
+  const md=f.metadata||{},info=f.payment_info||{};
+  return String(f.metodo_pago||info.metodo_pago||md.metodo_pago||'').trim().toUpperCase();
+}
+function facturaInstalacionKey(name){
+  return String(name||'').trim().replace(/\s+/g,' ').toLocaleUpperCase('es-MX');
+}
+function facturaInstalaciones(f,relatedById=new Map(),relatedByUuid=new Map()){
+  if(f.__kind==='complemento'){
+    const refs=Array.isArray(f.facturas)?f.facturas:[];
+    const invoices=refs.map(ref=>relatedById.get(String(ref.factura_id||''))||relatedByUuid.get(String(ref.uuid||ref.uuid_sat||ref.factura_uuid||'').toUpperCase())).filter(Boolean);
+    return [...new Set(invoices.flatMap(invoice=>facturaInstalaciones(invoice)))];
+  }
+  const md=f.metadata||{},cp=facturaCartaPorteSummary(f);
+  const facilities=(typeof FACILITIES!=='undefined'&&Array.isArray(FACILITIES))?FACILITIES:[];
+  const fromId=id=>facilities.find(row=>id!=null&&String(row.id)===String(id))?.nombre||facilities.find(row=>id!=null&&String(row.id)===String(id))?.name||'';
+  const origin=f.origen_nombre||fromId(f.facility_id||f.origen_facility_id||md.facility_id||md.origen_facility_id)||md.origen_nombre||cp.origen_nombre;
+  const transfer=isCartaPorteDocument(f)||f.tipo_operacion==='traspaso'||md.tipo_operacion==='traspaso'||f.is_transfer||md.is_transfer;
+  const dest=transfer?(f.destino_nombre||fromId(f.destino_facility_id||md.destino_facility_id)||md.destino_nombre||cp.destino_nombre):'';
+  return [...new Set([origin,dest].map(name=>String(name||'').trim()).filter(name=>name&&name!=='—'))];
+}
+function facturaInstalacionOptions(rows,month,byId,byUuid){
+  const select=document.getElementById('facturaInstalacionFilter');
+  if(!select)return;
+  const previous=select.value,options=new Map();
+  const facilities=(typeof FACILITIES!=='undefined'&&Array.isArray(FACILITIES))?FACILITIES:[];
+  const add=name=>{const key=facturaInstalacionKey(name);if(key&&!options.has(key))options.set(key,name);};
+  facilities.forEach(row=>add(row.nombre||row.name));
+  rows.forEach(f=>{
+    const date=f.__kind==='complemento'?mexicoDateKey(f.fecha_timbrado||f.fecha_pago):facturaRealizadaDateKey(f);
+    if(month&&!String(date||'').startsWith(month))return;
+    facturaInstalaciones(f,byId,byUuid).forEach(add);
+  });
+  select.innerHTML='<option value="">Todas</option>'+[...options.entries()].sort((a,b)=>a[1].localeCompare(b[1],'es')).map(([key,label])=>`<option value="${esc(key)}">${esc(label)}</option>`).join('')+'<option value="__UNKNOWN__">Sin instalación identificada</option>';
+  if(previous==='__UNKNOWN__'||options.has(previous))select.value=previous;
+}
+
 function applyFacturasFilters(){
+  sincronizarMesFacturas();
+  const documents=fiscalDocumentRows();
+  const byId=new Map(FACTURAS.map(f=>[String(f.id),f]));
+  const byUuid=new Map(FACTURAS.filter(f=>f.uuid_sat).map(f=>[String(f.uuid_sat).toUpperCase(),f]));
+  facturaInstalacionOptions(documents,document.getElementById('facturaMes')?.value||'',byId,byUuid);
   if(!FACTURAS_LOADED && !COMPLEMENTOS.length){
     renderFacturasTable([], facturasRows, 'Utiliza el buscador para consultar facturas.');
     return;
@@ -685,8 +750,10 @@ function applyFacturasFilters(){
   const folioQuery = String(document.getElementById('facturaFolio')?.value || '').trim().toLowerCase();
   const fiscalState = document.getElementById('facturaEstado')?.value || '';
   const paymentForm = document.getElementById('facturaForma')?.value || '';
+  const metodo = document.getElementById('facturaMetodoFilter')?.value || '';
+  const instalacion = document.getElementById('facturaInstalacionFilter')?.value || '';
   const tipo = document.getElementById('facturaTipo')?.value || '';
-  const rows = fiscalDocumentRows().filter(f => {
+  const rows = documents.filter(f => {
     const isComp = f.__kind === 'complemento';
     const key = isComp ? mexicoDateKey(f.fecha_timbrado || f.fecha_pago) : facturaRealizadaDateKey(f);
     const v = isComp ? complementoView(f) : facturaView(f);
@@ -703,6 +770,11 @@ function applyFacturasFilters(){
     if(day && key !== day) return false;
     if(folioQuery && !String(v.search || v.folio || '').toLowerCase().includes(folioQuery)) return false;
     if(paymentForm && form !== paymentForm) return false;
+    if(metodo && facturaMetodoFiscal(f)!==metodo) return false;
+    if(instalacion){
+      const keys=facturaInstalaciones(f,byId,byUuid).map(facturaInstalacionKey);
+      if(instalacion==='__UNKNOWN__'?keys.length>0:!keys.includes(instalacion))return false;
+    }
     if(fiscalState === 'cancelada' && !canceled) return false;
     if(fiscalState === 'pendiente' && !pending) return false;
     if(fiscalState === 'vigente' && (canceled || pending)) return false;
