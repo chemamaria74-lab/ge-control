@@ -12,6 +12,7 @@
 
   let ready = null;
   let revision = 0;
+  let publishing = false;
   let zonesProfile=null,zonesRevision=0,attemptedProfile=null;
   const zonesList=node('weeklyZonesList'),zonesStatus=node('weeklyZonesStatus'),zonesSave=node('weeklyZonesSave'),autoSwitch=node('weeklyAutoSwitch');
   const apiError=(data,fallback)=>typeof data.detail==='string'?data.detail:fallback;
@@ -101,17 +102,24 @@
     share.hidden = true;
     result.hidden = true;
     rows.replaceChildren();
+    node('weeklyPriceCaption').textContent = '';
+    node('weeklyPriceSource').hidden = true;
+    node('weeklyPriceSource').removeAttribute('href');
     status.textContent = '';
   }
 
   form.addEventListener('change', clearResult);
-  node('weeklyPriceClear').addEventListener('click', () => {
+  function clearLoadedPdf() {
+    if (publishing) return;
     const input = node('weeklyPricePdf');
     input.value = '';
     clearResult();
-    status.textContent = 'Carga borrada. Puedes seleccionar otro PDF.';
+    status.textContent = 'Carga borrada. Puedes seleccionar otro PDF o buscar nuevamente en la CNE. Los precios publicados no se modificaron.';
+    node('weeklyPriceManual').open = true;
     input.focus();
-  });
+  }
+  node('weeklyPriceClear').addEventListener('click', clearLoadedPdf);
+  node('weeklyPriceClearResult').addEventListener('click', clearLoadedPdf);
   const dateInput = node('weeklyPriceDate');
   const search = node('weeklyPriceSearch');
   const upload = form.querySelector('[type="submit"]');
@@ -167,6 +175,8 @@
     const started = revision;
     const current = () => revision === started && profile === perfilId() && dateInput.value === selectedDate
       && node('weeklyPricePdf').files[0] === file;
+    publishing = publish;
+    node('weeklyPriceClear').disabled = node('weeklyPriceClearResult').disabled = publishing;
     search.disabled = upload.disabled = node('weeklyPricePublish').disabled = true;
     const progress = fromCne ? 'Buscando el PDF oficial de esa semana…' : 'Leyendo precios del PDF…';
     status.textContent = progress;
@@ -210,6 +220,8 @@
     } catch (error) {
       if (current()) status.textContent = error.message;
     } finally {
+      publishing = false;
+      node('weeklyPriceClear').disabled = node('weeklyPriceClearResult').disabled = false;
       search.disabled = upload.disabled = node('weeklyPricePublish').disabled = false;
       if (status.textContent === progress) status.textContent = '';
     }
